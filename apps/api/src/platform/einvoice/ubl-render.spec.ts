@@ -25,6 +25,7 @@ function line(id: number, qty: string, price: string, discountPct: string, rate:
 const invoice = (over: Partial<UblDocument> = {}): UblDocument => ({
   kind: 'invoice',
   track: 'GENERAL_SALES',
+  trade: 'LOCAL',
   paymentTerms: 'receivable',
   id: 'SI-2025-000001',
   uuid: '6f1c1d8a-3a52-4d6a-9d5e-1f2a3b4c5d6e',
@@ -67,9 +68,14 @@ describe('JoFotara UBL renderer', () => {
   });
 
   it('a cash invoice is 012; an income-track invoice is 011 and has no tax blocks', () => {
-    expect(typeName({ track: 'GENERAL_SALES', paymentTerms: 'cash' })).toBe('012');
+    expect(typeName({ track: 'GENERAL_SALES', trade: 'LOCAL', paymentTerms: 'cash' })).toBe('012');
+    expect(typeName({ track: 'GENERAL_SALES', trade: 'EXPORT', paymentTerms: 'cash' })).toBe('112');
+    expect(typeName({ track: 'GENERAL_SALES', trade: 'EXPORT', paymentTerms: 'receivable' })).toBe('122');
+    expect(typeName({ track: 'GENERAL_SALES', trade: 'DEVELOPMENT_ZONE', paymentTerms: 'cash' })).toBe('212');
+    expect(typeName({ track: 'GENERAL_SALES', trade: 'DEVELOPMENT_ZONE', paymentTerms: 'receivable' })).toBe('222');
     const income = invoice({
       track: 'INCOME',
+      trade: 'DEVELOPMENT_ZONE',
       paymentTerms: 'cash',
       lines: [line(1, '2', '5.000', '0', '0', 'Z'), line(2, '1', '3.000', '10', '0', 'Z')].map((l) => ({
         ...l,

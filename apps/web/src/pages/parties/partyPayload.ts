@@ -1,4 +1,10 @@
-import type { CreatePartyDto, NationalIdKind, PartyType, UpdatePartyDto } from '@erp/api-client';
+import type {
+  CreatePartyDto,
+  CustomerTaxTreatment,
+  NationalIdKind,
+  PartyType,
+  UpdatePartyDto,
+} from '@erp/api-client';
 
 /**
  * The party form's values, as antd's `onFinish` hands them over. The edit
@@ -10,6 +16,9 @@ export interface PartyFormValues {
   nameAr: string;
   nameEn?: string | null;
   partyType: PartyType;
+  taxTreatment?: CustomerTaxTreatment;
+  taxExemptionRef?: string | null;
+  taxExemptionExpiresAt?: string | null;
   taxNumber?: string | null;
   nationalId?: string | null;
   nationalIdKind: NationalIdKind;
@@ -33,6 +42,9 @@ export function partyUpdateBody(v: PartyFormValues): UpdatePartyDto {
     nameAr: v.nameAr,
     nameEn: cleared(v.nameEn),
     partyType: v.partyType,
+    taxTreatment: v.taxTreatment ?? 'STANDARD',
+    taxExemptionRef: cleared(v.taxExemptionRef),
+    taxExemptionExpiresAt: cleared(v.taxExemptionExpiresAt),
     taxNumber: cleared(v.taxNumber),
     nationalId: cleared(v.nationalId),
     nationalIdKind: v.nationalIdKind,
@@ -52,6 +64,9 @@ export function partyCreateBody(v: PartyFormValues): CreatePartyDto {
     nameAr: v.nameAr,
     nameEn: absent(v.nameEn),
     partyType: v.partyType,
+    taxTreatment: v.taxTreatment ?? 'STANDARD',
+    taxExemptionRef: absent(v.taxExemptionRef),
+    taxExemptionExpiresAt: absent(v.taxExemptionExpiresAt),
     taxNumber: absent(v.taxNumber),
     nationalId: absent(v.nationalId),
     nationalIdKind: v.nationalIdKind,

@@ -55,6 +55,7 @@ interface Props {
   serverAmounts?: readonly (ServerInvoiceLineAmounts | undefined)[];
   serverSummary?: ServerInvoiceSummary;
   serverPreviewRequired?: boolean;
+  zeroRated?: boolean;
 }
 
 export interface ServerInvoiceLineAmounts {
@@ -72,13 +73,13 @@ export interface ServerInvoiceSummary {
   grandTotal: string;
 }
 
-function amountsFor(l: InvoiceLineDraft, items: InvoiceItemOption[], pricesIncludeTax: boolean): LineAmounts {
+function amountsFor(l: InvoiceLineDraft, items: InvoiceItemOption[], pricesIncludeTax: boolean, zeroRated: boolean): LineAmounts {
   const item = items.find((i) => i.id === l.itemId);
   return lineAmounts({
     qty: l.qty,
     price: l.price ?? item?.price,
     discountPct: l.discountPct,
-    taxRate: item?.taxRate,
+    taxRate: zeroRated ? '0' : item?.taxRate,
     pricesIncludeTax,
   });
 }
@@ -102,6 +103,7 @@ export function InvoiceLinesGrid({
   serverAmounts,
   serverSummary,
   serverPreviewRequired = false,
+  zeroRated = false,
 }: Props) {
   const { t } = useTranslation();
   const gridRef = useRef<HTMLTableElement>(null);
@@ -200,7 +202,7 @@ export function InvoiceLinesGrid({
 
   // The server prices the invoice with the company setting (ADR-017): the live totals follow it.
   const pricesIncludeTax = useCompany().data?.pricesIncludeTax === true;
-  const lineTotals = lines.map((l) => amountsFor(l, itemOptions, pricesIncludeTax));
+  const lineTotals = lines.map((l) => amountsFor(l, itemOptions, pricesIncludeTax, zeroRated));
   const discountTotal = sum(lineTotals.map((a) => a.discount));
   const totals = {
     net: sum(lineTotals.map((a) => a.net)),

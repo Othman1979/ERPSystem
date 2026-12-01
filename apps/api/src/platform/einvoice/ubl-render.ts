@@ -4,13 +4,14 @@
  * the printed and the submitted documents match to the fils.
  *
  * The element layout follows `renderDocument` in jofotara-kit 0.3.0
- * (MIT, https://github.com/balwahidi/jofotara-kit), which models the ISTD
- * technical guide v1.4; every document is checked with that kit's
- * `validate()` before it is sent. Special sales (013/023) are out of scope.
+ * (MIT, https://github.com/balwahidi/jofotara-kit); invoice type names follow
+ * the ISTD technical guide v1.5. Transit, foreign-trade and free-zone types
+ * remain out of scope.
  */
 import { Decimal } from '../../common/decimal/decimal.utils.js';
 
 export type EInvoiceTrackCode = 'INCOME' | 'GENERAL_SALES';
+export type UblTrade = 'LOCAL' | 'EXPORT' | 'DEVELOPMENT_ZONE';
 export type TaxCategoryCode = 'S' | 'Z' | 'O';
 export type BuyerScheme = 'NIN' | 'PN' | 'TN';
 
@@ -34,6 +35,7 @@ export interface UblLine {
 export interface UblDocument {
   kind: 'invoice' | 'credit-note';
   track: EInvoiceTrackCode;
+  trade: UblTrade;
   paymentTerms: 'cash' | 'receivable';
   id: string;
   uuid: string;
@@ -67,9 +69,11 @@ const esc = (s: string) =>
 /** Money as posted: three decimals (the manual fixes no decimal count). */
 const money = (v: Decimal) => v.toFixed(3);
 const jo = (tag: string, v: Decimal) => `<cbc:${tag} currencyID="JO">${money(v)}</cbc:${tag}>`;
-/** 0 + payment (1 cash, 2 receivable) + track (1 income, 2 general sales), p.9. */
-export const typeName = (d: Pick<UblDocument, 'track' | 'paymentTerms'>) =>
-  `0${d.paymentTerms === 'receivable' ? 2 : 1}${d.track === 'INCOME' ? 1 : 2}`;
+/** Trade digit + payment (1 cash, 2 receivable) + track (1 income, 2 general sales), v1.5 p.33. */
+export const typeName = (d: Pick<UblDocument, 'track' | 'trade' | 'paymentTerms'>) =>
+  `${d.track === 'INCOME' ? '0' : d.trade === 'EXPORT' ? '1' : d.trade === 'DEVELOPMENT_ZONE' ? '2' : '0'}${
+    d.paymentTerms === 'receivable' ? 2 : 1
+  }${d.track === 'INCOME' ? 1 : 2}`;
 
 export function totalsOf(lines: UblLine[]): UblTotals {
   const allowance = sum(lines.map((l) => l.discount));
