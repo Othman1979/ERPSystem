@@ -386,17 +386,18 @@ export class SalesOrdersService {
           include: { lines: { orderBy: { lineNo: 'asc' } } },
         });
         const customer = await this.parties.assertActiveCustomer(sq.customerId, tx);
-        if (customer.taxTreatment !== sq.taxTreatment) {
-          throw new DomainError(
-            ErrorCode.CUSTOMER_TAX_TREATMENT_CHANGED,
-            'The customer tax treatment changed; re-save the quote before converting it',
-          );
-        }
         const orderDate = dto.orderDate ? new Date(dto.orderDate) : await this.support.companyTodayDate();
         assertCustomerTaxDocuments(customer, orderDate);
         const zeroRatedCategory = isZeroRatedTreatment(customer.taxTreatment)
           ? await ensureZeroRatedCategory(tx, tenantId)
           : null;
+        const standardQuoteTaxes =
+          customer.taxTreatment === 'STANDARD' && sq.taxTreatment === 'STANDARD'
+            ? sq.lines.map((line) => ({
+                taxCategoryId: line.taxCategoryId,
+                taxRate: new Decimal(line.taxRate.toString()),
+              }))
+            : undefined;
         const lines = await this.priceLines(
           tx,
           sq.lines.map((l) => ({
@@ -410,6 +411,7 @@ export class SalesOrdersService {
           sq.pricesIncludeTax,
           customer.taxTreatment,
           zeroRatedCategory?.id,
+          standardQuoteTaxes,
         );
         lines.forEach((line, index) => {
           line.quoteLineId = sq.lines[index]!.id;
@@ -551,16 +553,20 @@ export class SalesOrdersService {
     pricesIncludeTax: boolean,
     treatment: CustomerTaxTreatment = 'STANDARD',
     zeroRatedCategoryId?: bigint,
+    taxOverrides?: { taxCategoryId: bigint | null; taxRate: Decimal }[],
   ): Promise<OrderLineInput[]> {
     const refs = await this.catalog.itemsForLines(
       dtos.map((l) => BigInt(l.itemId)),
       dtos.filter((l) => l.itemUnitId).map((l) => BigInt(l.itemUnitId!)),
       tx,
     );
-    return dtos.map((l) => {
+    return dtos.map((l, index) => {
       const item = resolveItem(refs, l);
+      const taxOverride = taxOverrides?.[index];
       const pricedItem = isZeroRatedTreatment(treatment)
         ? { ...item, taxCategoryId: zeroRatedCategoryId ?? null, taxRate: new Decimal(0) }
+        : taxOverride
+          ? { ...item, ...taxOverride }
         : item;
       return {
         line: priceLine(pricedItem, l.unitPrice, l.discountPct, pricesIncludeTax),

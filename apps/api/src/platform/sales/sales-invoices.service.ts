@@ -1086,9 +1086,10 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
 
   /**
    * POST sales-orders/:id/invoice (ADR-027 §4): a draft invoice of what is left on each
-   * line of a confirmed or partly invoiced order. The customer, warehouse, branch, cost
-   * centre, prices-include-tax flag and tax come from the order. Several drafts may
-   * exist at once; the posting decides (§4). A line with nothing left is not copied.
+   * line of a confirmed or partly invoiced order. Source prices and the customer, warehouse,
+   * branch, cost centre and prices-include-tax flag come from the order; tax follows the
+   * customer's current treatment. Several drafts may exist at once; posting decides (§4).
+   * A line with nothing left is not copied.
    */
   async createFromOrder(orderId: bigint, dto: CreateInvoiceFromOrderDto) {
     const { tenantId, db } = this.support.tenant();
@@ -1123,12 +1124,6 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
           },
         });
         const customer = await this.parties.assertActiveCustomer(header.customerId, tx);
-        if (customer.taxTreatment !== header.taxTreatment) {
-          throw new DomainError(
-            ErrorCode.CUSTOMER_TAX_TREATMENT_CHANGED,
-            'The customer tax treatment changed; re-save the order before creating an invoice',
-          );
-        }
         assertCustomerTaxDocuments(customer, invoiceDate);
         const zeroRatedCategory = isZeroRatedTreatment(customer.taxTreatment)
           ? await ensureZeroRatedCategory(tx, tenantId)
@@ -1137,6 +1132,23 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
         if (open.length === 0) {
           throw new DomainError(ErrorCode.SALES_ORDER_NOT_INVOICEABLE, 'Nothing is left to invoice on the sales order', { status: order.status });
         }
+        const standardLines =
+          customer.taxTreatment === 'STANDARD' && header.taxTreatment !== 'STANDARD'
+            ? await this.resolveLines(
+                tx,
+                tenantId,
+                companyId,
+                open.map((l) => ({
+                  itemId: l.itemId.toString(),
+                  itemUnitId: l.itemUnitId?.toString(),
+                  qty: unitQtyFloor(leftToInvoice(l.qtyBase, l.invoicedQty), l.factorToBase).toString(),
+                  unitPrice: l.unitPrice.toString(),
+                  discountPct: l.discountPct.toString(),
+                })),
+                header.pricesIncludeTax,
+                customer.taxTreatment,
+              )
+            : null;
         if (header.costCenterId) await this.costCenters.assertUsable(tx, tenantId, companyId, header.costCenterId);
         const dueDate = dto.dueDate
           ? new Date(dto.dueDate)
@@ -1145,22 +1157,31 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
             : null;
 
         const drafts = open.map((l, i) => {
-          const qty = unitQtyFloor(leftToInvoice(l.qtyBase, l.invoicedQty), l.factorToBase);
-          const taxRate = zeroRatedCategory ? new Decimal(0) : l.taxRate;
-          const amounts = computeLineAmounts({
-            qty: qty.toString(),
-            factorToBase: l.factorToBase.toString(),
-            unitPrice: l.unitPrice.toString(),
-            discountPct: l.discountPct.toString(),
-            taxRate: taxRate.toString(),
-            pricesIncludeTax: header.pricesIncludeTax,
-          });
+          const resolved = standardLines?.[i];
+          const qty = resolved
+            ? new Decimal(resolved.dto.qty)
+            : unitQtyFloor(leftToInvoice(l.qtyBase, l.invoicedQty), l.factorToBase);
+          const taxRate = zeroRatedCategory ? new Decimal(0) : resolved?.taxRate ?? l.taxRate;
+          const amounts =
+            resolved?.amounts ??
+            computeLineAmounts({
+              qty: qty.toString(),
+              factorToBase: l.factorToBase.toString(),
+              unitPrice: l.unitPrice.toString(),
+              discountPct: l.discountPct.toString(),
+              taxRate: taxRate.toString(),
+              pricesIncludeTax: header.pricesIncludeTax,
+            });
           return {
             lineNo: i + 1,
             line: l,
             qty,
             amounts,
-            taxCategoryId: zeroRatedCategory?.id ?? l.taxCategoryId,
+            taxCategoryId: zeroRatedCategory
+              ? zeroRatedCategory.id
+              : resolved
+                ? resolved.taxCategoryId
+                : l.taxCategoryId,
             taxRate,
           };
         });
@@ -1994,16 +2015,18 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
         factorToBase = iu.factorToBase;
       }
 
-      const taxCategoryId = isZeroRatedTreatment(treatment)
-        ? (zeroRatedCategoryId ?? null)
-        : l.taxCategoryId
-          ? BigInt(l.taxCategoryId)
-          : (item.taxCategoryId ?? defaultTax?.id ?? null);
-      const taxRate = isZeroRatedTreatment(treatment)
-        ? new Decimal(0)
-        : taxCategoryId
-        ? new Decimal(taxById.get(taxCategoryId)?.rate ?? item.taxCategory?.rate ?? defaultTax?.rate ?? 0)
-        : new Decimal(0);
+    const itemTax = item.taxCategoryId ? taxById.get(item.taxCategoryId) : undefined;
+    const fallbackTax = itemTax ?? defaultTax;
+    const taxCategoryId = isZeroRatedTreatment(treatment)
+      ? (zeroRatedCategoryId ?? null)
+      : l.taxCategoryId
+        ? BigInt(l.taxCategoryId)
+        : (fallbackTax?.id ?? null);
+    const taxRate = isZeroRatedTreatment(treatment)
+      ? new Decimal(0)
+      : l.taxCategoryId
+        ? new Decimal(taxById.get(taxCategoryId!)?.rate ?? item.taxCategory?.rate ?? defaultTax?.rate ?? 0)
+        : new Decimal(fallbackTax?.rate ?? 0);
 
       const qty = new Decimal(l.qty);
       if (qty.lte(0)) throw new DomainError(ErrorCode.VALIDATION, 'Line qty must be > 0');

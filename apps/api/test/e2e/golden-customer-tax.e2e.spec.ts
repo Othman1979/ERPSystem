@@ -53,14 +53,20 @@ const postInvoice = async (body: object) => {
   };
 };
 
-const createConfirmedOrder = async (code: string, treatment: string, orderDate: string) => {
+const createConfirmedOrder = async (
+  code: string,
+  treatment: string,
+  orderDate: string,
+  qty = '1',
+  unitPrice = '10.000',
+) => {
   const customer = await createParty(owner, code, treatment);
   const order = h.ok(
     await h.api().post('/api/v1/sales-orders').set(h.auth(owner)).send({
       orderDate,
       customerId: customer.id,
       warehouseId: warehouse,
-      lines: [{ itemId: item, qty: '1', unitPrice: '10.000' }],
+      lines: [{ itemId: item, qty, unitPrice }],
     }),
     201,
     'create sales order',
@@ -322,57 +328,196 @@ describe('Phase 33 customer tax treatment — CT1–CT10', () => {
     expect(new Decimal(invoice.lines[0].taxRate).eq(0)).toBe(true);
   });
 
-  it('rejects creating an invoice from an EXPORT order after the customer becomes STANDARD', async () => {
-    const { customer, order } = await createConfirmedOrder('CT-ORDER-EXPORT-TO-STANDARD', 'EXPORT', '2025-02-10');
-    expect(order.taxTreatment).toBe('EXPORT');
-    h.ok(
-      await h.api().put(`/api/v1/parties/${customer.id}`).set(h.auth(owner)).send({ taxTreatment: 'STANDARD' }),
-      200,
-      'change customer to STANDARD',
-    );
-    expect(
-      h.err(await h.act(owner, `sales-orders/${order.id}/invoice`, { invoiceDate: '2025-02-10', paymentType: 'CREDIT' })),
-    ).toEqual([409, 'CUSTOMER_TAX_TREATMENT_CHANGED']);
-  });
+  const registerTreatmentChangeTests = () => {
+    it('re-resolves the remaining EXPORT order quantity at the standard tax rate after treatment changes', async () => {
+      const { customer, order } = await createConfirmedOrder(
+        'CT-ORDER-EXPORT-TO-STANDARD',
+        'EXPORT',
+        '2025-02-10',
+        '2',
+        '100.000',
+      );
+      expect(order.taxTreatment).toBe('EXPORT');
+      const firstDraft = h.ok(
+        await h.act(owner, `sales-orders/${order.id}/invoice`, { invoiceDate: '2025-02-10' }),
+        201,
+        'create first export invoice',
+      ) as { id: string };
+      const firstDraftDetails = (await h.get(owner, `sales-invoices/${firstDraft.id}`)).body as {
+        lines: { itemId: string; orderLineId: string; unitPrice: string }[];
+      };
+      const firstLine = firstDraftDetails.lines[0]!;
+      h.ok(
+        await h.updateLocked(owner, 'SALES_INVOICE', firstDraft.id, {
+          invoiceDate: '2025-02-10',
+          customerId: customer.id,
+          warehouseId: warehouse,
+          paymentType: 'CREDIT',
+          lines: [{ itemId: firstLine.itemId, qty: '1', unitPrice: firstLine.unitPrice, orderLineId: firstLine.orderLineId }],
+        }),
+        200,
+        'set first invoice quantity',
+      );
+      const firstPosted = h.ok(
+        await h.act(owner, `sales-invoices/${firstDraft.id}/post`),
+        201,
+        'post first export invoice',
+      ) as { taxTreatment: string; netTotal: string; taxTotal: string; grandTotal: string };
+      expect(firstPosted.taxTreatment).toBe('EXPORT');
+      expect([m3(firstPosted.netTotal), m3(firstPosted.taxTotal), m3(firstPosted.grandTotal)]).toEqual([
+        '100.000',
+        '0.000',
+        '100.000',
+      ]);
+      const partiallyInvoiced = (await h.get(owner, `sales-orders/${order.id}`)).body;
+      expect(partiallyInvoiced.status).toBe('PARTIALLY_INVOICED');
+      expect(new Decimal(partiallyInvoiced.lines[0].invoicedQty).eq(1)).toBe(true);
 
-  it('rejects creating an invoice from a STANDARD order after the customer becomes EXPORT', async () => {
-    const { customer, order } = await createConfirmedOrder('CT-ORDER-STANDARD-TO-EXPORT', 'STANDARD', '2025-02-11');
-    expect(order.taxTreatment).toBe('STANDARD');
-    h.ok(
-      await h.api().put(`/api/v1/parties/${customer.id}`).set(h.auth(owner)).send({ taxTreatment: 'EXPORT' }),
-      200,
-      'change customer to EXPORT',
-    );
-    expect(
-      h.err(await h.act(owner, `sales-orders/${order.id}/invoice`, { invoiceDate: '2025-02-11', paymentType: 'CREDIT' })),
-    ).toEqual([409, 'CUSTOMER_TAX_TREATMENT_CHANGED']);
-  });
+      h.ok(
+        await h.api().put(`/api/v1/parties/${customer.id}`).set(h.auth(owner)).send({ taxTreatment: 'STANDARD' }),
+        200,
+        'change customer to STANDARD',
+      );
+      const remainingDraft = h.ok(
+        await h.act(owner, `sales-orders/${order.id}/invoice`, { invoiceDate: '2025-02-10', paymentType: 'CREDIT' }),
+        201,
+        'create standard invoice for remaining quantity',
+      ) as {
+        id: string;
+        taxTreatment: string;
+        netTotal: string;
+        taxTotal: string;
+        grandTotal: string;
+        lines: { taxCategoryId: string; taxRate: string }[];
+      };
+      expect(remainingDraft.taxTreatment).toBe('STANDARD');
+      expect([m3(remainingDraft.netTotal), m3(remainingDraft.taxTotal), m3(remainingDraft.grandTotal)]).toEqual([
+        '100.000',
+        '16.000',
+        '116.000',
+      ]);
+      expect(remainingDraft.lines[0]!.taxCategoryId).toBe(tax16);
+      expect(new Decimal(remainingDraft.lines[0]!.taxRate).eq(16)).toBe(true);
+      const remainingPosted = h.ok(
+        await h.act(owner, `sales-invoices/${remainingDraft.id}/post`),
+        201,
+        'post standard invoice for remaining quantity',
+      ) as { taxTreatment: string; grandTotal: string };
+      expect(remainingPosted.taxTreatment).toBe('STANDARD');
+      expect(m3(remainingPosted.grandTotal)).toBe('116.000');
+    });
 
-  it('rejects converting an EXPORT quote after the customer becomes STANDARD', async () => {
-    const customer = await createParty(owner, 'CT-QUOTE-EXPORT-TO-STANDARD', 'EXPORT');
-    const quote = h.ok(
-      await h.api().post('/api/v1/sales-quotes').set(h.auth(owner)).send({
-        quoteDate: '2025-02-12',
-        validUntil: '2027-12-31',
-        customerId: customer.id,
-        warehouseId: warehouse,
-        lines: [{ itemId: item, qty: '1', unitPrice: '10.000' }],
-      }),
-      201,
-      'create export quote',
-    ) as { id: string; taxTreatment: string };
-    expect(quote.taxTreatment).toBe('EXPORT');
-    h.ok(await h.act(owner, `sales-quotes/${quote.id}/send`), 201, 'send export quote');
-    h.ok(await h.act(owner, `sales-quotes/${quote.id}/accept`), 201, 'accept export quote');
-    h.ok(
-      await h.api().put(`/api/v1/parties/${customer.id}`).set(h.auth(owner)).send({ taxTreatment: 'STANDARD' }),
-      200,
-      'change customer to STANDARD',
-    );
-    expect(
-      h.err(await h.act(owner, `sales-quotes/${quote.id}/convert`, { warehouseId: warehouse, orderDate: '2025-02-12' })),
-    ).toEqual([409, 'CUSTOMER_TAX_TREATMENT_CHANGED']);
-  });
+    it('re-resolves a STANDARD order using zero-rated O after the customer becomes EXPORT', async () => {
+      const { customer, order } = await createConfirmedOrder('CT-ORDER-STANDARD-TO-EXPORT', 'STANDARD', '2025-02-11');
+      expect(order.taxTreatment).toBe('STANDARD');
+      h.ok(
+        await h.api().put(`/api/v1/parties/${customer.id}`).set(h.auth(owner)).send({ taxTreatment: 'EXPORT' }),
+        200,
+        'change customer to EXPORT',
+      );
+      const draft = h.ok(
+        await h.act(owner, `sales-orders/${order.id}/invoice`, { invoiceDate: '2025-02-11', paymentType: 'CREDIT' }),
+        201,
+        'create export invoice from standard order',
+      ) as {
+        id: string;
+        taxTreatment: string;
+        taxTotal: string;
+        lines: { taxCategoryId: string; taxRate: string }[];
+      };
+      expect(draft.taxTreatment).toBe('EXPORT');
+      expect(new Decimal(draft.taxTotal).eq(0)).toBe(true);
+      expect(draft.lines[0]!.taxCategoryId).toBe(zeroCategory);
+      expect(new Decimal(draft.lines[0]!.taxRate).eq(0)).toBe(true);
+      h.ok(await h.act(owner, `sales-invoices/${draft.id}/post`), 201, 'post export invoice');
+    });
+
+    it('converts an accepted EXPORT quote using the current STANDARD treatment', async () => {
+      const customer = await createParty(owner, 'CT-QUOTE-EXPORT-TO-STANDARD', 'EXPORT');
+      const quote = h.ok(
+        await h.api().post('/api/v1/sales-quotes').set(h.auth(owner)).send({
+          quoteDate: '2025-02-12',
+          validUntil: '2027-12-31',
+          customerId: customer.id,
+          warehouseId: warehouse,
+          lines: [{ itemId: item, qty: '1', unitPrice: '10.000' }],
+        }),
+        201,
+        'create export quote',
+      ) as { id: string; taxTreatment: string };
+      expect(quote.taxTreatment).toBe('EXPORT');
+      h.ok(await h.act(owner, `sales-quotes/${quote.id}/send`), 201, 'send export quote');
+      h.ok(await h.act(owner, `sales-quotes/${quote.id}/accept`), 201, 'accept export quote');
+      h.ok(
+        await h.api().put(`/api/v1/parties/${customer.id}`).set(h.auth(owner)).send({ taxTreatment: 'STANDARD' }),
+        200,
+        'change customer to STANDARD',
+      );
+      const order = h.ok(
+        await h.act(owner, `sales-quotes/${quote.id}/convert`, { warehouseId: warehouse, orderDate: '2025-02-12' }),
+        201,
+        'convert quote using STANDARD treatment',
+      ) as {
+        taxTreatment: string;
+        netTotal: string;
+        taxTotal: string;
+        grandTotal: string;
+        lines: { taxCategoryId: string; taxRate: string }[];
+      };
+      expect(order.taxTreatment).toBe('STANDARD');
+      expect([m3(order.netTotal), m3(order.taxTotal), m3(order.grandTotal)]).toEqual(['10.000', '1.600', '11.600']);
+      expect(order.lines[0]!.taxCategoryId).toBe(tax16);
+      expect(new Decimal(order.lines[0]!.taxRate).eq(16)).toBe(true);
+    });
+
+    it('keeps a STANDARD quote line tax when the item category changes before conversion', async () => {
+      const customer = await createParty(owner, 'CT-QUOTE-STANDARD-SOURCE-TAX');
+      const quote = h.ok(
+        await h.api().post('/api/v1/sales-quotes').set(h.auth(owner)).send({
+          quoteDate: '2025-02-13',
+          validUntil: '2027-12-31',
+          customerId: customer.id,
+          warehouseId: warehouse,
+          lines: [{ itemId: item, qty: '1', unitPrice: '10.000' }],
+        }),
+        201,
+        'create standard quote',
+      ) as { id: string; lines: { taxCategoryId: string; taxRate: string }[] };
+      expect(quote.lines[0]!.taxCategoryId).toBe(tax16);
+      expect(new Decimal(quote.lines[0]!.taxRate).eq(16)).toBe(true);
+      h.ok(await h.act(owner, `sales-quotes/${quote.id}/send`), 201, 'send standard quote');
+      h.ok(await h.act(owner, `sales-quotes/${quote.id}/accept`), 201, 'accept standard quote');
+
+      await boot.db.query('UPDATE items SET tax_category_id = ? WHERE tenant_id = ? AND id = ?', [
+        zeroCategory,
+        tenantA,
+        item,
+      ]);
+      try {
+        const order = h.ok(
+          await h.act(owner, `sales-quotes/${quote.id}/convert`, { warehouseId: warehouse, orderDate: '2025-02-13' }),
+          201,
+          'convert standard quote',
+        ) as {
+          taxTreatment: string;
+          netTotal: string;
+          taxTotal: string;
+          grandTotal: string;
+          lines: { taxCategoryId: string; taxRate: string }[];
+        };
+        expect(order.taxTreatment).toBe('STANDARD');
+        expect([m3(order.netTotal), m3(order.taxTotal), m3(order.grandTotal)]).toEqual(['10.000', '1.600', '11.600']);
+        expect(order.lines[0]!.taxCategoryId).toBe(tax16);
+        expect(new Decimal(order.lines[0]!.taxRate).eq(16)).toBe(true);
+      } finally {
+        await boot.db.query('UPDATE items SET tax_category_id = ? WHERE tenant_id = ? AND id = ?', [
+          tax16,
+          tenantA,
+          item,
+        ]);
+      }
+    });
+  };
 
   it('CT9–CT10 keeps EXPORT zero-rated through quote/order/invoice and preserves deductible input tax', async () => {
     const party = await createParty(owner, 'CT-CYCLE-EXPORT', 'EXPORT');
@@ -411,4 +556,6 @@ describe('Phase 33 customer tax treatment — CT1–CT10', () => {
     expect(trialBalance.balanced).toBe(true);
     expect(h.ok(await h.get(owner, 'stock/verify'), 200, 'stock verification')).toMatchObject({ mismatches: [] });
   });
+
+  registerTreatmentChangeTests();
 });
