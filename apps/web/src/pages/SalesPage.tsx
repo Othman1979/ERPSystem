@@ -1141,10 +1141,11 @@ function InvoiceForm({
           setQuickCreate(null);
           if (pending?.kind === 'item') {
             const option = itemOption(row, lookups.taxRateById, lookups.defaultTaxId);
+            const price = defaultSalesUnitPrice(row, taxTreatment, pricesIncludeTax, option.taxRate);
             setLines((current) =>
               current.map((line) =>
                 line.key === pending.lineKey
-                  ? { ...line, itemId: created.id, ...(line.price == null && option.price != null ? { price: option.price } : {}) }
+                  ? { ...line, itemId: created.id, ...(line.price == null && price != null ? { price } : {}) }
                   : line,
               ),
             );
