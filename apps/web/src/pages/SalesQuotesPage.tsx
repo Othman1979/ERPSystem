@@ -381,7 +381,10 @@ function QuoteEditor({
   const pricesIncludeTax = quote?.pricesIncludeTax ?? company.data?.pricesIncludeTax ?? false;
   const taxRateFor = (item: SalesPriceItem) =>
     taxRateById.get(item.taxCategoryId ?? '') ?? taxRateById.get(defaultTaxId ?? '') ?? '0';
-  const previousTreatment = useRef<CustomerTaxTreatment | undefined>(undefined);
+  const previousTreatment = useRef<CustomerTaxTreatment>(quote?.taxTreatment ?? 'STANDARD');
+  useEffect(() => {
+    previousTreatment.current = quote?.taxTreatment ?? 'STANDARD';
+  }, [quote?.id, quote?.taxTreatment]);
   useEffect(() => {
     if (!customerTaxTreatment) return;
     if (previousTreatment.current && previousTreatment.current !== customerTaxTreatment) {

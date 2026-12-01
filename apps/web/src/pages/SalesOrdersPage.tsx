@@ -367,7 +367,10 @@ function OrderEditor({
   const pricesIncludeTax = order?.pricesIncludeTax ?? company.data?.pricesIncludeTax ?? false;
   const taxRateFor = (item: SalesPriceItem) =>
     taxRateById.get(item.taxCategoryId ?? '') ?? taxRateById.get(defaultTaxId ?? '') ?? '0';
-  const previousTreatment = useRef<CustomerTaxTreatment | undefined>(undefined);
+  const previousTreatment = useRef<CustomerTaxTreatment>(order?.taxTreatment ?? 'STANDARD');
+  useEffect(() => {
+    previousTreatment.current = order?.taxTreatment ?? 'STANDARD';
+  }, [order?.id, order?.taxTreatment]);
   useEffect(() => {
     if (!customerTaxTreatment) return;
     if (previousTreatment.current && previousTreatment.current !== customerTaxTreatment) {

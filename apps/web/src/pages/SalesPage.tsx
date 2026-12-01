@@ -700,7 +700,10 @@ function InvoiceForm({
         price: defaultSalesUnitPrice(row, taxTreatment, pricesIncludeTax, option.taxRate) ?? null,
       };
     });
-  const previousTreatment = useRef<CustomerTaxTreatment | undefined>(undefined);
+  const previousTreatment = useRef<CustomerTaxTreatment>(invoice?.taxTreatment ?? 'STANDARD');
+  useEffect(() => {
+    previousTreatment.current = invoice?.taxTreatment ?? 'STANDARD';
+  }, [invoice?.id, invoice?.taxTreatment]);
   useEffect(() => {
     if (!customerTaxTreatment) return;
     if (previousTreatment.current && previousTreatment.current !== customerTaxTreatment) {

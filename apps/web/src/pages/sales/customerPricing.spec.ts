@@ -22,4 +22,10 @@ describe('customer-specific inclusive price defaults', () => {
       { key: 2, itemId: '1', price: '115.000' },
     ]);
   });
+
+  it('re-defaults a line entered before the first zero-rated customer selection', () => {
+    expect(
+      redefaultSalesPrices([{ itemId: '1', price: '116.000' }], 'STANDARD', 'EXPORT', true, () => item, () => '16'),
+    ).toEqual([{ itemId: '1', price: '100.000' }]);
+  });
 });
