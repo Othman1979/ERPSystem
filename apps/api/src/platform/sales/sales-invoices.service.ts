@@ -1112,9 +1112,23 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
         const lines = await lockOrderLines(tx, tenantId, orderId);
         const header = await tx.salesOrder.findFirstOrThrow({
           where: { id: orderId },
-          select: { branchId: true, customerId: true, warehouseId: true, costCenterId: true, pricesIncludeTax: true, paymentTermsDays: true },
+          select: {
+            branchId: true,
+            customerId: true,
+            taxTreatment: true,
+            warehouseId: true,
+            costCenterId: true,
+            pricesIncludeTax: true,
+            paymentTermsDays: true,
+          },
         });
         const customer = await this.parties.assertActiveCustomer(header.customerId, tx);
+        if (customer.taxTreatment !== header.taxTreatment) {
+          throw new DomainError(
+            ErrorCode.CUSTOMER_TAX_TREATMENT_CHANGED,
+            'The customer tax treatment changed; re-save the order before creating an invoice',
+          );
+        }
         assertCustomerTaxDocuments(customer, invoiceDate);
         const zeroRatedCategory = isZeroRatedTreatment(customer.taxTreatment)
           ? await ensureZeroRatedCategory(tx, tenantId)

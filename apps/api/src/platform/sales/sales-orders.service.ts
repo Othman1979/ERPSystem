@@ -386,6 +386,12 @@ export class SalesOrdersService {
           include: { lines: { orderBy: { lineNo: 'asc' } } },
         });
         const customer = await this.parties.assertActiveCustomer(sq.customerId, tx);
+        if (customer.taxTreatment !== sq.taxTreatment) {
+          throw new DomainError(
+            ErrorCode.CUSTOMER_TAX_TREATMENT_CHANGED,
+            'The customer tax treatment changed; re-save the quote before converting it',
+          );
+        }
         const orderDate = dto.orderDate ? new Date(dto.orderDate) : await this.support.companyTodayDate();
         assertCustomerTaxDocuments(customer, orderDate);
         const zeroRatedCategory = isZeroRatedTreatment(customer.taxTreatment)
