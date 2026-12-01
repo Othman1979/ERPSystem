@@ -79,7 +79,9 @@ function senderFor(xml: string) {
   };
 }
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  jest.restoreAllMocks();
+});
 
 describe('EInvoiceSenderService', () => {
   it.each([
