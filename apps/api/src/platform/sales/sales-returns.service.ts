@@ -61,16 +61,7 @@ export class SalesReturnsService {
    * the sums of its lines).
    */
   async summary(range: SummaryRange, groupBy: SummaryGroupBy): Promise<DocumentSummaryRow[]> {
-    const { db } = this.support.tenant();
-    const companyId = await this.support.companyId(db);
-    // A return belongs to its original invoice's branch (ADR-003 §12). `where` also
-    // filters the line groupBys through `salesReturn: where`.
-    const where = {
-      companyId,
-      status: 'POSTED' as const,
-      returnDate: { gte: range.from, lte: range.to },
-      AND: [{ originalInvoice: branchWhere() }],
-    };
+    const { db, where } = await this.summaryScope(range);
     if (groupBy === 'day' || groupBy === 'month') {
       const groups = await db.salesReturn.groupBy({
         by: ['returnDate'],
@@ -152,6 +143,33 @@ export class SalesReturnsService {
         sums: { qty: g._sum.qtyBase, net: g._sum.netAmount, tax: g._sum.taxAmount, grand: g._sum.lineTotal },
       })),
     );
+  }
+
+  async taxTreatmentSummary(range: SummaryRange) {
+    const { db, where } = await this.summaryScope(range);
+    const groups = await db.salesReturn.groupBy({
+      by: ['taxTreatment'],
+      where,
+      _sum: { netTotal: true },
+    });
+    return groups.map((group) => ({
+      treatment: group.taxTreatment,
+      base: new Decimal(group._sum.netTotal?.toString() ?? '0'),
+    }));
+  }
+
+  private async summaryScope(range: SummaryRange) {
+    const { db } = this.support.tenant();
+    const companyId = await this.support.companyId(db);
+    return {
+      db,
+      where: {
+        companyId,
+        status: 'POSTED' as const,
+        returnDate: { gte: range.from, lte: range.to },
+        AND: [{ originalInvoice: branchWhere() }],
+      } satisfies Prisma.SalesReturnWhereInput,
+    };
   }
 
   /**
@@ -262,6 +280,7 @@ export class SalesReturnsService {
         id: true,
         returnNo: true,
         returnDate: true,
+        taxTreatment: true,
         reason: true,
         originalInvoiceId: true,
         grandTotal: true,
@@ -371,6 +390,7 @@ export class SalesReturnsService {
           returnDate: new Date(dto.returnDate),
           originalInvoiceId: invoice.id,
           customerId: invoice.customerId,
+          taxTreatment: invoice.taxTreatment,
           warehouseId: invoice.warehouseId,
           refundType: dto.refundType,
           cashAccountId: dto.cashAccountId ? BigInt(dto.cashAccountId) : null,

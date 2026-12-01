@@ -302,6 +302,20 @@ export class TaxLedgerAmountsDto {
   input!: string;
 }
 
+export class TaxSummaryByTreatmentDto {
+  @ApiProperty({ type: 'string', enum: ['EXEMPT_ENTITY', 'DEVELOPMENT_ZONE', 'EXPORT'] })
+  treatment!: 'EXEMPT_ENTITY' | 'DEVELOPMENT_ZONE' | 'EXPORT';
+
+  @ApiProperty({ type: 'string', format: 'decimal' })
+  salesBase!: string;
+
+  @ApiProperty({ type: 'string', format: 'decimal' })
+  salesReturnsBase!: string;
+
+  @ApiProperty({ type: 'string', format: 'decimal' })
+  outputBase!: string;
+}
+
 /** The tax summary as JSON (`format=json`, the default). */
 export class TaxSummaryDto {
   @ApiProperty({ type: 'string', format: 'date' })
@@ -315,6 +329,9 @@ export class TaxSummaryDto {
 
   @ApiProperty({ type: () => TaxSummaryAmountsDto })
   totals!: TaxSummaryAmountsDto;
+
+  @ApiProperty({ type: () => TaxSummaryByTreatmentDto, isArray: true })
+  zeroRatedByTreatment!: TaxSummaryByTreatmentDto[];
 
   @ApiProperty({ type: () => TaxLedgerAmountsDto })
   ledger!: TaxLedgerAmountsDto;

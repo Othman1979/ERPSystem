@@ -29,6 +29,7 @@ type Amounts = Record<Field, Decimal>;
 
 const zero = (): Amounts => Object.fromEntries(FIELDS.map((f) => [f, new Decimal(0)])) as Amounts;
 const fixed = (a: Amounts) => Object.fromEntries(FIELDS.map((f) => [f, a[f].toFixed(3)])) as Record<Field, string>;
+const ZERO_RATED_TREATMENTS = ['EXEMPT_ENTITY', 'DEVELOPMENT_ZONE', 'EXPORT'] as const;
 
 /**
  * Sales-tax summary for a period (Phase 8), per (tax category, rate,
@@ -57,11 +58,13 @@ export class TaxSummaryService {
     const range = { from: utcDate(period.from), to: utcDate(period.to) };
     const { tenantId, db } = this.support.tenant();
     const companyId = await this.support.companyId(db);
-    const [si, sr, pi, pr, totals, mapping] = await Promise.all([
+    const [si, sr, pi, pr, siTreatments, srTreatments, totals, mapping] = await Promise.all([
       this.sales.summary(range, 'tax'),
       this.salesReturns.summary(range, 'tax'),
       this.purchases.summary(range, 'tax'),
       this.purchaseReturns.summary(range, 'tax'),
+      this.sales.taxTreatmentSummary(range),
+      this.salesReturns.taxTreatmentSummary(range),
       // The tax accounts' ledger figure on the caller's branches, like the documents above (ADR-003 §12).
       this.ledger.accountTotals({ from: period.from, to: period.to }, { branchScoped: true }),
       this.support.mappingAccounts(db, tenantId, companyId, ['OUTPUT_TAX', 'INPUT_TAX']),
@@ -109,12 +112,25 @@ export class TaxSummaryService {
     };
     const ledgerOutput = movement(mapping.OUTPUT_TAX, 'credit');
     const ledgerInput = movement(mapping.INPUT_TAX, 'debit');
+    const salesByTreatment = new Map(siTreatments.map((row) => [row.treatment, row.base]));
+    const returnsByTreatment = new Map(srTreatments.map((row) => [row.treatment, row.base]));
+    const zeroRatedByTreatment = ZERO_RATED_TREATMENTS.map((treatment) => {
+      const salesBase = salesByTreatment.get(treatment) ?? new Decimal(0);
+      const salesReturnsBase = returnsByTreatment.get(treatment) ?? new Decimal(0);
+      return {
+        treatment,
+        salesBase: salesBase.toFixed(3),
+        salesReturnsBase: salesReturnsBase.toFixed(3),
+        outputBase: salesBase.minus(salesReturnsBase).toFixed(3),
+      };
+    });
 
     return {
       from: period.from,
       to: period.to,
       rows: out,
       totals: fixed(sumAll),
+      zeroRatedByTreatment,
       ledger: { output: ledgerOutput.toFixed(3), input: ledgerInput.toFixed(3) },
       ledgerDifference: {
         output: ledgerOutput.minus(sumAll.outputTax).toFixed(3),

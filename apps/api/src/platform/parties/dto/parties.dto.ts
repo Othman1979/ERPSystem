@@ -2,6 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
+  IsDateString,
   IsIn,
   IsInt,
   IsOptional,
@@ -20,6 +21,7 @@ const PARTY_TYPES = ['CUSTOMER', 'SUPPLIER', 'BOTH'] as const;
 /** An empty filter value (`?partyType=`) counts as "not given", as in the other lists. */
 const blankToUndefined = ({ value }: { value: unknown }) => (value === '' ? undefined : value);
 const MONEY = /^\d+(\.\d{1,3})?$/;
+const TAX_TREATMENTS = ['STANDARD', 'EXEMPT_ENTITY', 'DEVELOPMENT_ZONE', 'EXPORT'] as const;
 
 export class CreatePartyDto {
   @IsString()
@@ -44,6 +46,19 @@ export class CreatePartyDto {
   @IsString()
   @MaxLength(50)
   taxNumber?: string;
+
+  @IsOptional()
+  @IsIn(TAX_TREATMENTS)
+  taxTreatment?: (typeof TAX_TREATMENTS)[number];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  taxExemptionRef?: string;
+
+  @IsOptional()
+  @IsDateString()
+  taxExemptionExpiresAt?: string;
 
   @IsOptional()
   @IsString()
@@ -112,6 +127,21 @@ export class UpdatePartyDto {
   @MaxLength(50)
   /** Null clears it. */
   taxNumber?: string | null;
+
+  @IsOptional()
+  @IsIn(TAX_TREATMENTS)
+  taxTreatment?: (typeof TAX_TREATMENTS)[number];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  /** Null clears it. */
+  taxExemptionRef?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  /** Null clears it. */
+  taxExemptionExpiresAt?: string | null;
 
   @IsOptional()
   @IsString()

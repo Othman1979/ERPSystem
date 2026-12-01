@@ -13,6 +13,9 @@ export function taxSummaryTable(data: TaxSummary, lang: Lang): ReportTable {
     meta: [
       periodMeta(lang, data.from, data.to),
       `${t('فرق الدفاتر', 'Ledger difference')}: ${t('المخرجات', 'output')} ${data.ledgerDifference.output}${t('، ', ', ')}${t('المدخلات', 'input')} ${data.ledgerDifference.input}`,
+      ...data.zeroRatedByTreatment.map((row) =>
+        `${t('المعاملة الضريبية', 'Customer tax treatment')} ${row.treatment}: ${t('المبيعات', 'sales')} ${row.salesBase}${t('، ', ', ')}${t('مرتجعات المبيعات', 'sales returns')} ${row.salesReturnsBase}${t('، ', ', ')}${t('الصافي', 'net')} ${row.outputBase}`,
+      ),
     ],
     fileName: `tax-summary-${data.from}-${data.to}`,
     orientation: 'landscape',

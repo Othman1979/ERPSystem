@@ -385,6 +385,14 @@ export const DEFAULT_UNITS = [
 export const DEFAULT_TAX_CATEGORIES = [
   { code: 'STANDARD', nameAr: 'ضريبة عامة', nameEn: 'Standard', rate: '16.0000', isDefault: true },
   { code: 'ZERO', nameAr: 'معفى / صفرية', nameEn: 'Zero-rated', rate: '0.0000' },
+  {
+    code: 'ZERO_RATED_O',
+    nameAr: 'صفرية (تصدير وجهات معفاة)',
+    nameEn: 'Zero-rated (export / exempt entities)',
+    rate: '0.0000',
+    einvoiceCode: 'O',
+    isDefault: false,
+  },
 ];
 
 export const DEFAULT_PAYMENT_METHODS = [

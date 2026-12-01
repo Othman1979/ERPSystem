@@ -8,6 +8,7 @@ import {
   partiesControllerCreate,
   partiesControllerUpdate,
   type PartyDto,
+  type CustomerTaxTreatment,
   type PartyType,
 } from '@erp/api-client';
 import { FormDialog, FormSection } from './FormDialog';
@@ -35,6 +36,8 @@ export function PartyFormDialog({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [form] = Form.useForm<PartyFormValues>();
+  const partyType = Form.useWatch('partyType', form);
+  const taxTreatment = Form.useWatch('taxTreatment', form) ?? 'STANDARD';
   const [apiMessage, contextHolder] = message.useMessage();
   const saveAndNew = useRef(false);
 
@@ -47,6 +50,9 @@ export function PartyFormDialog({
         nameAr: editing.nameAr,
         nameEn: editing.nameEn ?? undefined,
         partyType: editing.partyType,
+        taxTreatment: editing.taxTreatment ?? 'STANDARD',
+        taxExemptionRef: editing.taxExemptionRef ?? undefined,
+        taxExemptionExpiresAt: editing.taxExemptionExpiresAt?.slice(0, 10) ?? undefined,
         taxNumber: editing.taxNumber ?? undefined,
         nationalId: editing.nationalId ?? undefined,
         nationalIdKind: editing.nationalIdKind ?? 'NIN',
@@ -59,6 +65,7 @@ export function PartyFormDialog({
     } else {
       form.setFieldsValue({
         partyType: 'CUSTOMER',
+        taxTreatment: 'STANDARD',
         nationalIdKind: 'NIN',
         isCashCustomer: false,
         isActive: true,
@@ -83,6 +90,7 @@ export function PartyFormDialog({
         form.resetFields();
         form.setFieldsValue({
           partyType,
+          taxTreatment: 'STANDARD',
           nationalIdKind: 'NIN',
           isCashCustomer: false,
           isActive: true,
@@ -123,7 +131,20 @@ export function PartyFormDialog({
         saving={save.isPending}
         destroyOnHidden
       >
-        <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)}>
+        <Form
+          form={form}
+          layout="vertical"
+          onValuesChange={(changed: Partial<PartyFormValues>) => {
+            if (changed.partyType === 'SUPPLIER') {
+              form.setFieldsValue({
+                taxTreatment: 'STANDARD',
+                taxExemptionRef: undefined,
+                taxExemptionExpiresAt: undefined,
+              });
+            }
+          }}
+          onFinish={(values) => save.mutate(values)}
+        >
           <FormSection
             title={t('common.basicInfo')}
             icon={<IdcardOutlined />}
@@ -167,7 +188,18 @@ export function PartyFormDialog({
           </FormSection>
 
           <FormSection title={t('parties.contact')} icon={<PhoneOutlined />}>
-            <Form.Item name="taxNumber" label={t('parties.taxNumber')}>
+            <Form.Item
+              name="taxNumber"
+              label={t('parties.taxNumber')}
+              rules={
+                taxTreatment === 'DEVELOPMENT_ZONE'
+                  ? [
+                      { required: true, message: t('parties.taxNumberRequired') },
+                      { pattern: /^\d+$/, message: t('parties.taxNumberDigits') },
+                    ]
+                  : []
+              }
+            >
               <Input maxLength={50} />
             </Form.Item>
             <Form.Item label={t('parties.nationalId')} tooltip={t('parties.nationalIdHint')} className="span-2">
@@ -191,6 +223,51 @@ export function PartyFormDialog({
               <Input maxLength={50} />
             </Form.Item>
           </FormSection>
+
+          {(partyType === 'CUSTOMER' || partyType === 'BOTH') && (
+            <FormSection title={t('parties.taxTreatment')} icon={<IdcardOutlined />}>
+              <Form.Item name="taxTreatment" label={t('parties.taxTreatment')} rules={[{ required: true }]}>
+                <Select<CustomerTaxTreatment>
+                  options={['STANDARD', 'EXEMPT_ENTITY', 'DEVELOPMENT_ZONE', 'EXPORT'].map((value) => ({
+                    value,
+                    label: t(`parties.taxTreatment_${value}`),
+                  }))}
+                />
+              </Form.Item>
+              {taxTreatment === 'EXEMPT_ENTITY' && (
+                <>
+                  <Form.Item
+                    name="taxExemptionRef"
+                    label={t('parties.taxExemptionRef')}
+                    rules={[{ required: true, message: t('parties.taxExemptionRefRequired') }]}
+                  >
+                    <Input maxLength={100} />
+                  </Form.Item>
+                  <Form.Item name="taxExemptionExpiresAt" label={t('parties.taxExemptionExpiresAt')}>
+                    <Input type="date" />
+                  </Form.Item>
+                </>
+              )}
+              {taxTreatment === 'DEVELOPMENT_ZONE' && (
+                <>
+                  <Form.Item
+                    name="taxExemptionRef"
+                    label={t('parties.taxExemptionRef')}
+                    rules={[{ required: true, message: t('parties.taxExemptionRefRequired') }]}
+                  >
+                    <Input maxLength={100} />
+                  </Form.Item>
+                  <Form.Item
+                    name="taxExemptionExpiresAt"
+                    label={t('parties.taxExemptionExpiresAt')}
+                    rules={[{ required: true, message: t('parties.taxExemptionExpiresAtRequired') }]}
+                  >
+                    <Input type="date" />
+                  </Form.Item>
+                </>
+              )}
+            </FormSection>
+          )}
 
           <FormSection title={t('parties.terms')} icon={<WalletOutlined />}>
             <Form.Item name="creditLimit" label={t('parties.creditLimit')} className="win-w-num">

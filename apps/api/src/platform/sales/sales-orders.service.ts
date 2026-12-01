@@ -10,7 +10,7 @@ import { orderByOf, pageWindow } from '../../common/paging/page-query.dto.js';
 import { ID_PATTERN } from '../../common/pipes/parse-id.pipe.js';
 import { assertCanApprove, isAuthor, readApprover } from '../../common/procurement/approval.js';
 import { PERMISSIONS } from '../../common/permissions/permissions.js';
-import { Prisma } from '../../generated/prisma/client.js';
+import { Prisma, type CustomerTaxTreatment } from '../../generated/prisma/client.js';
 import { POSTING_TX_OPTIONS } from '../../prisma/transaction-options.js';
 import { CostCentersService } from '../cost-centers/cost-centers.service.js';
 import { ReportsService } from '../journal/reports.service.js';
@@ -19,6 +19,11 @@ import { WarehousesService } from '../inventory/warehouses.service.js';
 import { PartiesService } from '../parties/parties.service.js';
 import { allocateDocumentNo } from '../shared/document-numbering.js';
 import { DocumentSupportService } from '../shared/document-support.service.js';
+import {
+  assertCustomerTaxDocuments,
+  ensureZeroRatedCategory,
+  isZeroRatedTreatment,
+} from '../shared/customer-tax.js';
 import { amountColumns, documentTotals, priceLine, resolveItem, type PricedLine } from '../procurement/procurement-lines.js';
 import { assertStatus } from '../procurement/procurement-locks.js';
 import type {
@@ -50,7 +55,9 @@ import {
 } from './sales-cycle.locks.js';
 import { isStocked } from '../../common/inventory/item-kind.js';
 
-const itemRef = { select: { id: true, code: true, nameAr: true, nameEn: true, baseUnitId: true, itemKind: true } } as const;
+const itemRef = {
+  select: { id: true, code: true, nameAr: true, nameEn: true, baseUnitId: true, itemKind: true, salePrice: true, taxCategoryId: true },
+} as const;
 const unitRef = { include: { unit: { select: { id: true, code: true, nameAr: true } } } } as const;
 const customerRef = { select: { id: true, code: true, nameAr: true, nameEn: true, taxNumber: true, phone: true, address: true } } as const;
 
@@ -67,6 +74,7 @@ interface OrderHeader {
   orderDate: Date;
   expectedDate: Date | null;
   customerId: bigint;
+  taxTreatment: CustomerTaxTreatment;
   warehouseId: bigint;
   costCenterId: bigint | null;
   paymentTermsDays: number | null;
@@ -184,14 +192,24 @@ export class SalesOrdersService {
     const { tenantId, db } = this.support.tenant();
     const companyId = await this.support.companyId(db);
     const customerId = BigInt(dto.customerId);
-    await this.parties.assertActiveCustomer(customerId);
     const branchId = await this.warehouseBranch(dto.warehouseId);
 
     const id = await this.support.withRetry(() =>
       db.$transaction(async (tx) => {
         const settings = await lockCompanySales(tx, tenantId, companyId);
-        const lines = await this.priceLines(tx, dto.lines, settings.pricesIncludeTax);
-        const header = this.header(dto, customerId);
+        const customer = await this.parties.assertActiveCustomer(customerId, tx);
+        assertCustomerTaxDocuments(customer, new Date(dto.orderDate));
+        const zeroRatedCategory = isZeroRatedTreatment(customer.taxTreatment)
+          ? await ensureZeroRatedCategory(tx, tenantId)
+          : null;
+        const lines = await this.priceLines(
+          tx,
+          dto.lines,
+          settings.pricesIncludeTax,
+          customer.taxTreatment,
+          zeroRatedCategory?.id,
+        );
+        const header = this.header(dto, customerId, customer.taxTreatment);
         return this.writeOrder(tx, tenantId, companyId, branchId, settings.pricesIncludeTax, header, lines);
       }, POSTING_TX_OPTIONS),
     );
@@ -205,7 +223,6 @@ export class SalesOrdersService {
     const companyId = await this.support.companyId(db);
     await this.orderOrNotFound(id);
     const customerId = BigInt(dto.customerId);
-    await this.parties.assertActiveCustomer(customerId);
     const branchId = await this.warehouseBranch(dto.warehouseId);
 
     await this.support.withRetry(() =>
@@ -214,10 +231,20 @@ export class SalesOrdersService {
         const row = await lockSalesOrder(tx, tenantId, id);
         assertBranchAllowed(row.branch_id);
         assertStatus('sales order', row.status, ['DRAFT'], 'edited');
-        const lines = await this.priceLines(tx, dto.lines, settings.pricesIncludeTax);
-        const header = this.header(dto, customerId);
+        const customer = await this.parties.assertActiveCustomer(customerId, tx);
+        assertCustomerTaxDocuments(customer, new Date(dto.orderDate));
+        const zeroRatedCategory = isZeroRatedTreatment(customer.taxTreatment)
+          ? await ensureZeroRatedCategory(tx, tenantId)
+          : null;
+        const lines = await this.priceLines(
+          tx,
+          dto.lines,
+          settings.pricesIncludeTax,
+          customer.taxTreatment,
+          zeroRatedCategory?.id,
+        );
+        const header = this.header(dto, customerId, customer.taxTreatment);
         if (header.costCenterId) await this.costCenters.assertUsable(tx, tenantId, companyId, header.costCenterId);
-        await this.parties.assertActiveCustomer(customerId, tx);
         await tx.salesOrderLine.deleteMany({ where: { orderId: id } });
         await tx.salesOrder.update({
           where: { id },
@@ -358,7 +385,37 @@ export class SalesOrdersService {
           where: { id: quoteId },
           include: { lines: { orderBy: { lineNo: 'asc' } } },
         });
-        await this.parties.assertActiveCustomer(sq.customerId, tx);
+        const customer = await this.parties.assertActiveCustomer(sq.customerId, tx);
+        const orderDate = dto.orderDate ? new Date(dto.orderDate) : await this.support.companyTodayDate();
+        assertCustomerTaxDocuments(customer, orderDate);
+        const zeroRatedCategory = isZeroRatedTreatment(customer.taxTreatment)
+          ? await ensureZeroRatedCategory(tx, tenantId)
+          : null;
+        const standardQuoteTaxes =
+          customer.taxTreatment === 'STANDARD' && sq.taxTreatment === 'STANDARD'
+            ? sq.lines.map((line) => ({
+                taxCategoryId: line.taxCategoryId,
+                taxRate: new Decimal(line.taxRate.toString()),
+              }))
+            : undefined;
+        const lines = await this.priceLines(
+          tx,
+          sq.lines.map((l) => ({
+            itemId: l.itemId.toString(),
+            itemUnitId: l.itemUnitId?.toString(),
+            qty: l.qty.toString(),
+            unitPrice: l.unitPrice.toString(),
+            discountPct: l.discountPct.toString(),
+            note: l.note ?? undefined,
+          })),
+          sq.pricesIncludeTax,
+          customer.taxTreatment,
+          zeroRatedCategory?.id,
+          standardQuoteTaxes,
+        );
+        lines.forEach((line, index) => {
+          line.quoteLineId = sq.lines[index]!.id;
+        });
         const costCenterId = dto.costCenterId ? BigInt(dto.costCenterId) : sq.costCenterId;
         if (costCenterId) await this.costCenters.assertUsable(tx, tenantId, companyId, costCenterId);
         const order = await tx.salesOrder.create({
@@ -366,40 +423,30 @@ export class SalesOrdersService {
             tenantId,
             companyId,
             branchId,
-            orderDate: dto.orderDate ? new Date(dto.orderDate) : (await this.support.companyTodayDate()),
+            orderDate,
             expectedDate: dto.expectedDate ? new Date(dto.expectedDate) : null,
             customerId: sq.customerId,
+            taxTreatment: customer.taxTreatment,
             warehouseId: BigInt(warehouseId),
             costCenterId,
             salesQuoteId: quoteId,
             pricesIncludeTax: sq.pricesIncludeTax,
             paymentTermsDays: dto.paymentTermsDays ?? null,
             description: sq.description,
-            netTotal: sq.netTotal,
-            taxTotal: sq.taxTotal,
-            grandTotal: sq.grandTotal,
+            ...documentTotals(lines.map((l) => l.line)),
             createdBy: this.support.userId() ?? null,
           },
         });
         await tx.salesOrderLine.createMany({
-          data: sq.lines.map((l) => ({
+          data: lines.map((l, i) => ({
             tenantId,
             orderId: order.id,
-            lineNo: l.lineNo,
-            quoteLineId: l.id,
-            itemId: l.itemId,
-            itemUnitId: l.itemUnitId,
-            qty: l.qty,
-            qtyBase: l.qtyBase,
-            unitPrice: l.unitPrice,
-            discountPct: l.discountPct,
-            discountAmount: l.discountAmount,
-            netAmount: l.netAmount,
-            taxCategoryId: l.taxCategoryId,
-            taxRate: l.taxRate,
-            taxAmount: l.taxAmount,
-            lineTotal: l.lineTotal,
+            lineNo: i + 1,
+            quoteLineId: l.quoteLineId,
+            itemId: l.line.itemId,
+            itemUnitId: l.line.itemUnitId,
             note: l.note,
+            ...amountColumns(l.line),
           })),
         });
         await this.audit.log({
@@ -474,11 +521,12 @@ export class SalesOrdersService {
     return wh.branchId;
   }
 
-  private header(dto: SalesOrderInputDto, customerId: bigint): OrderHeader {
+  private header(dto: SalesOrderInputDto, customerId: bigint, taxTreatment: CustomerTaxTreatment): OrderHeader {
     return {
       orderDate: new Date(dto.orderDate),
       expectedDate: dto.expectedDate ? new Date(dto.expectedDate) : null,
       customerId,
+      taxTreatment,
       warehouseId: BigInt(dto.warehouseId),
       costCenterId: dto.costCenterId ? BigInt(dto.costCenterId) : null,
       paymentTermsDays: dto.paymentTermsDays ?? null,
@@ -491,6 +539,7 @@ export class SalesOrdersService {
       orderDate: h.orderDate,
       expectedDate: h.expectedDate,
       customerId: h.customerId,
+      taxTreatment: h.taxTreatment,
       warehouseId: h.warehouseId,
       costCenterId: h.costCenterId,
       paymentTermsDays: h.paymentTermsDays,
@@ -498,17 +547,33 @@ export class SalesOrdersService {
     };
   }
 
-  private async priceLines(tx: Prisma.TransactionClient, dtos: SalesLineDto[], pricesIncludeTax: boolean): Promise<OrderLineInput[]> {
+  private async priceLines(
+    tx: Prisma.TransactionClient,
+    dtos: SalesLineDto[],
+    pricesIncludeTax: boolean,
+    treatment: CustomerTaxTreatment = 'STANDARD',
+    zeroRatedCategoryId?: bigint,
+    taxOverrides?: { taxCategoryId: bigint | null; taxRate: Decimal }[],
+  ): Promise<OrderLineInput[]> {
     const refs = await this.catalog.itemsForLines(
       dtos.map((l) => BigInt(l.itemId)),
       dtos.filter((l) => l.itemUnitId).map((l) => BigInt(l.itemUnitId!)),
       tx,
     );
-    return dtos.map((l) => ({
-      line: priceLine(resolveItem(refs, l), l.unitPrice, l.discountPct, pricesIncludeTax),
-      quoteLineId: null,
-      note: l.note ?? null,
-    }));
+    return dtos.map((l, index) => {
+      const item = resolveItem(refs, l);
+      const taxOverride = taxOverrides?.[index];
+      const pricedItem = isZeroRatedTreatment(treatment)
+        ? { ...item, taxCategoryId: zeroRatedCategoryId ?? null, taxRate: new Decimal(0) }
+        : taxOverride
+          ? { ...item, ...taxOverride }
+        : item;
+      return {
+        line: priceLine(pricedItem, l.unitPrice, l.discountPct, pricesIncludeTax),
+        quoteLineId: null,
+        note: l.note ?? null,
+      };
+    });
   }
 
   private async writeOrder(

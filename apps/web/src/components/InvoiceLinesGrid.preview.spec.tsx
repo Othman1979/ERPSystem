@@ -52,4 +52,20 @@ describe('invoice grid server preview', () => {
     expect(host.textContent).toContain(formatAmount('0.048'));
     expect(host.textContent).not.toContain(formatAmount('1.000') + formatAmount('0.000'));
   });
+
+  it('shows zero tax for a zero-rated customer even when the item category is 16%', () => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => root!.render(
+      <InvoiceLinesGrid
+        lines={[{ key: 1, itemId: '1', qty: '2', price: '100.000', discountPct: '0' }]}
+        onChange={() => undefined}
+        itemOptions={[{ id: '1', label: 'Item', price: '100.000', taxRate: '16', itemKind: 'STOCK' }]}
+        zeroRated
+      />,
+    ));
+    expect(host.textContent).toContain(formatAmount('0'));
+    expect(host.textContent).not.toContain(formatAmount('32'));
+  });
 });

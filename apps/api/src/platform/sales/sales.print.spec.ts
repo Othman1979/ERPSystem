@@ -31,4 +31,32 @@ describe('sales invoice print totals', () => {
     expect(print.lines?.rows[0].discount).toBe('0');
     expect(print.totals).toContainEqual({ label: 'Invoice discount', value: '1.000' });
   });
+
+  it('prints the non-standard tax treatment and exemption reference under the customer', () => {
+    const print = salesInvoicePrint({
+      invoiceNo: 'SI-2025-000002',
+      invoiceDate: new Date('2025-01-01T00:00:00.000Z'),
+      dueDate: null,
+      status: 'POSTED',
+      paymentType: 'CREDIT',
+      netTotal: new Decimal('1.000'),
+      taxTotal: new Decimal(0),
+      grandTotal: new Decimal('1.000'),
+      taxTreatment: 'EXEMPT_ENTITY',
+      customer: {
+        code: 'C1',
+        nameAr: 'Customer',
+        nameEn: null,
+        taxNumber: null,
+        taxExemptionRef: 'EX-1',
+        phone: null,
+      },
+      warehouse: null,
+      description: null,
+      lines: [],
+    }, 'en');
+
+    expect(print.fields).toContainEqual({ label: 'Tax treatment', value: 'Exempt entity' });
+    expect(print.fields).toContainEqual({ label: 'Exemption reference', value: 'EX-1' });
+  });
 });
