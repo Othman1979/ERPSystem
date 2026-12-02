@@ -1735,6 +1735,10 @@ textarea:focus-visible,
 
 /* Paper is white: print drops the screen surfaces on purpose. */
 @media print {
+  .goods-note-agreed-price {
+    display: none !important;
+  }
+
   .app-topbar,
   .ribbon {
     display: none !important;

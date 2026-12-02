@@ -37,6 +37,11 @@ export class GoodsNoteLineDto {
   @Matches(UNIT_COST)
   unitCost?: string;
 
+  @ApiPropertyOptional({ type: String, nullable: true })
+  @IsOptional()
+  @Matches(UNIT_COST)
+  agreedPrice?: string | null;
+
   /** ADR-026 §5: the order line this GRN line receives (a GRN with purchaseOrderId only). */
   @IsOptional()
   @IsString()

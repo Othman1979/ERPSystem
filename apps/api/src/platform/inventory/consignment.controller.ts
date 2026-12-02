@@ -21,7 +21,7 @@ export class ConsignmentController {
   constructor(private readonly consignment: ConsignmentService) {}
 
   @Get('consignment/open-sales')
-  @RequirePermission(PERMISSIONS.PURCHASE_MANAGE)
+  @RequirePermission(PERMISSIONS.CONSIGNMENT_SETTLE)
   @ApiPagedResponse(ConsignmentOpenSaleResponseDto, 'Open temporary-receipt sales available for settlement.')
   openSales(@Query() query: ConsignmentOpenSalesQueryDto) {
     return this.consignment.openSales(query);

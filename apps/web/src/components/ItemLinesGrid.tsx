@@ -12,6 +12,7 @@ export interface ItemLineDraft {
   // Decimal strings (InputNumber stringMode), never JS floats.
   qty?: string | null;
   unitCost?: string | null;
+  agreedPrice?: string | null;
   description?: string;
 }
 
@@ -25,6 +26,9 @@ interface Props {
   onItemSearch?: (text: string) => void;
   /** Show the unit-cost column (adjustments IN/OPENING). */
   showCost?: boolean;
+  /** Show the agreed supplier price column (temporary receipts). */
+  showAgreedPrice?: boolean;
+  agreedPriceLabel?: string;
   /** Show the per-line description column. */
   showDescription?: boolean;
   /** Increment to auto-focus the first cell (e.g. when a form opens). */
@@ -41,6 +45,8 @@ export function ItemLinesGrid({
   itemOptions,
   onItemSearch,
   showCost = false,
+  showAgreedPrice = false,
+  agreedPriceLabel,
   showDescription = false,
   focusSignal,
 }: Props) {
@@ -71,13 +77,15 @@ export function ItemLinesGrid({
   const COL_ITEM = 1;
   const COL_QTY = 2;
   const COL_COST = showCost ? 3 : -1;
-  const COL_DESC = showDescription ? (showCost ? 4 : 3) : -1;
+  const COL_AGREED_PRICE = showAgreedPrice ? (showCost ? 4 : 3) : -1;
+  const COL_DESC = showDescription ? 3 + Number(showCost) + Number(showAgreedPrice) : -1;
 
   // Ordered editable columns for row-major Enter navigation.
   const NAV_COLS = [
     COL_ITEM,
     COL_QTY,
     ...(COL_COST !== -1 ? [COL_COST] : []),
+    ...(COL_AGREED_PRICE !== -1 ? [COL_AGREED_PRICE] : []),
     ...(COL_DESC !== -1 ? [COL_DESC] : []),
   ];
 
@@ -162,6 +170,11 @@ export function ItemLinesGrid({
           <th>{t('items.title')}</th>
           <th className="num-cell" style={{ width: 110 }}>{t('stock.qty')}</th>
           {showCost && <th className="num-cell" style={{ width: 120 }}>{t('stock.unitCost')}</th>}
+          {showAgreedPrice && (
+            <th className="num-cell goods-note-agreed-price" style={{ width: 140 }}>
+              {agreedPriceLabel ?? t('consignment.agreedPrice')}
+            </th>
+          )}
           {showDescription && <th>{t('common.description')}</th>}
           <th style={{ width: 36 }} />
         </tr>
@@ -214,6 +227,22 @@ export function ItemLinesGrid({
                 />
               </td>
             )}
+            {showAgreedPrice && (
+              <td className="num-cell goods-note-agreed-price" {...cellProps(row, COL_AGREED_PRICE)}>
+                <InputNumber<string>
+                  aria-label={cellLabel(t, agreedPriceLabel ?? t('consignment.agreedPrice'), row)}
+                  variant="borderless"
+                  stringMode
+                  min="0.000001"
+                  placeholder={agreedPriceLabel ?? t('consignment.agreedPrice')}
+                  value={l.agreedPrice}
+                  onChange={(v) => update(l.key, { agreedPrice: v })}
+                  style={{ width: '100%' }}
+                  size="small"
+                  controls={false}
+                />
+              </td>
+            )}
             {showDescription && (
               <td {...cellProps(row, COL_DESC)}>
                 <Input
@@ -251,4 +280,3 @@ export function ItemLinesGrid({
     </div>
   );
 }
-

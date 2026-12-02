@@ -6,6 +6,7 @@ import { DomainError } from '../../common/errors/domain.error.js';
 import { ErrorCode } from '../../common/errors/error-codes.js';
 import type { RequestContext } from '../../common/cls/cls.types.js';
 import { currentCompanyFilter } from '../../common/cls/current-company.js';
+import { PERMISSIONS } from '../../common/permissions/permissions.js';
 import { findPage } from '../../common/paging/find-page.js';
 import { pageWindow } from '../../common/paging/page-query.dto.js';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -110,6 +111,38 @@ export class ConsignmentService {
         return Number(row?.total ?? 0n);
       },
     });
+    const canViewAgreedPrice =
+      ClsServiceManager.getClsService<RequestContext>().get('permissions')?.has(PERMISSIONS.CONSIGNMENT_PRICE) ?? false;
+    const agreedPriceRows =
+      canViewAgreedPrice && page.items.length > 0
+        ? await db.$queryRaw<{ sale_id: bigint; agreed_price: { toString(): string } | null }[]>`
+            SELECT s.id AS sale_id,
+                   (
+                     SELECT gnl.agreed_price
+                       FROM goods_note_lines gnl
+                       JOIN goods_notes gn
+                         ON gn.tenant_id = gnl.tenant_id AND gn.id = gnl.note_id
+                      WHERE gnl.tenant_id = ${tenantId}
+                        AND gn.tenant_id = ${tenantId}
+                        AND ${branchSql(Prisma.raw('gn.branch_id'))}
+                        AND gn.company_id = s.company_id
+                        AND gn.warehouse_id = s.warehouse_id
+                        AND gn.note_type = 'CONSIGNMENT_IN'
+                        AND gn.status = 'POSTED'
+                        AND gn.note_date <= s.sale_date
+                        AND gnl.item_id = s.item_id
+                        AND gnl.agreed_price IS NOT NULL
+                      ORDER BY gn.note_date DESC, gn.id DESC, gnl.line_no DESC
+                      LIMIT 1
+                   ) AS agreed_price
+              FROM consignment_sales s
+             WHERE s.tenant_id = ${tenantId}
+               AND s.company_id = ${companyId}
+               AND s.id IN (${Prisma.join(page.items.map((row) => row.id))})`
+        : [];
+    const agreedPriceBySale = new Map(
+      agreedPriceRows.map((row) => [row.sale_id, row.agreed_price?.toString() ?? null]),
+    );
     const rows = await db.consignmentSale.findMany({
       where: { id: { in: page.items.map((row) => row.id) }, ...warehouseScope() },
       orderBy: [{ saleDate: 'asc' }, { id: 'asc' }],
@@ -127,6 +160,7 @@ export class ConsignmentService {
         returnedQty: row.returnedQty.toString(),
         invoicedQty: row.invoicedQty.toString(),
         openQty: openQty.toString(),
+        agreedPrice: agreedPriceBySale.get(row.id) ?? null,
         sourceNo: sourceNumbers.get(`${row.sourceType}:${row.sourceId}`) ?? null,
       };
     });

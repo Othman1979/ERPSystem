@@ -37,6 +37,7 @@ const GROUP_BY_PREFIX: Record<string, string> = {
   item: 'inventory',
   warehouse: 'inventory',
   stock: 'inventory',
+  consignment: 'inventory',
   parties: 'sales',
   sales: 'sales',
   einvoice: 'sales',

@@ -6,6 +6,8 @@ export interface GoodsNoteFormLine {
   qty: string;
   /** Receipt cost per base unit: sent on GRN lines only. */
   unitCost?: string | null;
+  /** Reference supplier price per base unit on temporary receipt lines. */
+  agreedPrice?: string | null;
   /** ADR-026 §5: the order line a GRN line receives (order-linked GRN). */
   poLineId?: string | null;
   /** ADR-026 §9: the request line a GIN line issues (request-linked GIN). */
@@ -67,6 +69,8 @@ export function goodsNoteBody(
           if (l.issueRequestLineId) line.issueRequestLineId = l.issueRequestLineId;
         } else if (isGrn && l.unitCost != null) {
           line.unitCost = l.unitCost;
+        } else if (form.noteType === 'CONSIGNMENT_IN' && l.agreedPrice != null) {
+          line.agreedPrice = l.agreedPrice;
         }
         return line;
       }),
