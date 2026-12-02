@@ -578,7 +578,7 @@ function AppGate() {
     );
   }
 
-  if (me?.currentTenant?.status === 'PENDING_APPROVAL') {
+  if (me?.currentTenant?.status === 'PENDING_APPROVAL' && !me.user.isPlatformAdmin) {
     const company =
       me.currentMembership?.companies.find((item) => item.id === me.currentMembership?.companyId) ??
       me.currentMembership?.companies[0];

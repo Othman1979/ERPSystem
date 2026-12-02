@@ -212,6 +212,16 @@ describe('screens follow the role permissions from GET /me', () => {
     expect(state.logout).toHaveBeenCalledTimes(1);
   });
 
+  it('lets a platform admin open the platform console while the current tenant is pending', async () => {
+    const state = signedIn('OWNER', OWNER);
+    state.me!.user.isPlatformAdmin = true;
+    state.me!.currentTenant!.status = 'PENDING_APPROVAL';
+    session.state = state;
+    await mount('/platform');
+    await until(() => expect(text()).toContain(i18n.t('platform.title')));
+    expect(text()).not.toContain(i18n.t('auth.pendingApprovalMessage'));
+  });
+
   it('offers Users to the owner and opens the page', async () => {
     session.state = signedIn('OWNER', OWNER);
     await mount('/users');
