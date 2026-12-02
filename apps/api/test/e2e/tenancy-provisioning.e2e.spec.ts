@@ -71,7 +71,7 @@ function migrateDatabase(url: string): void {
   });
 }
 
-async function startApi(provisioner: 'create' | 'pool'): Promise<void> {
+async function startApi(provisioner: 'create' | 'pool', signupApproval = 'false'): Promise<void> {
   const adminUrl = process.env.TENANT_DB_ADMIN_URL || process.env.DATABASE_URL!;
   const admin = new URL(adminUrl);
   const controlUrl = connectionUrl(adminUrl, CONTROL_DB);
@@ -89,6 +89,7 @@ async function startApi(provisioner: 'create' | 'pool'): Promise<void> {
       TENANT_DB_POOL_LOW_WATER: '0',
       TENANT_DB_SECRET_KEY: SECRET_KEY,
       TENANT_DB_STATE_TTL_MS: '1',
+      SIGNUP_APPROVAL: signupApproval,
       API_PORT: String(API_PORT),
       NODE_ENV: 'test',
       EINVOICE_WORKER: 'off',
@@ -460,5 +461,46 @@ describe('isolated tenant provisioning', () => {
       tenants: await control!.client.tenant.count(),
       subscriptions: await control!.client.subscription.count(),
     }).toEqual(before);
+  }, 180_000);
+
+  it('provisions an isolated signup as pending approval without a trial subscription', async () => {
+    await stopApi();
+    await startApi('create', 'true');
+
+    const email = `pending-${RUN}@test.dev`;
+    const registration = await request(BASE).post('/api/v1/auth/register').send({
+      tenantName: `Pending ${RUN}`,
+      companyNameAr: `Pending Company ${RUN}`,
+      ownerName: 'Pending Owner',
+      email,
+      password: PASSWORD,
+    });
+    expect(registration.status).toBe(201);
+
+    const me = await request(BASE).get('/api/v1/me').set('Authorization', `Bearer ${registration.body.accessToken}`);
+    expect(me.status).toBe(200);
+    expect(me.body.currentTenant.status).toBe('PENDING_APPROVAL');
+    const tenantId = BigInt(me.body.currentTenant.tenantId as string);
+    const tenant = await control!.client.tenant.findUniqueOrThrow({ where: { id: tenantId } });
+    expect([tenant.status, tenant.trialEndsAt]).toEqual(['PENDING_APPROVAL', null]);
+    expect(await control!.client.subscription.count({ where: { tenantId } })).toBe(0);
+
+    const database = await control!.client.tenantDatabase.findUniqueOrThrow({ where: { tenantId } });
+    expect(database.state).toBe('ACTIVE');
+    createdUsers.add(database.dbUser);
+    const mirror = prismaFor(connectionUrl(process.env.TENANT_DB_ADMIN_URL || process.env.DATABASE_URL!, database.databaseName));
+    tenantDbs.push({ name: database.databaseName, user: database.dbUser, ...mirror });
+    const mirroredTenant = await mirror.client.tenant.findUniqueOrThrow({ where: { id: tenantId } });
+    expect([mirroredTenant.status, mirroredTenant.trialEndsAt]).toEqual(['PENDING_APPROVAL', null]);
+    expect(await mirror.client.company.count({ where: { tenantId } })).toBe(1);
+    expect(await mirror.client.tenantMembership.count({ where: { tenantId, status: 'ACTIVE' } })).toBe(1);
+
+    const read = await request(BASE).get('/api/v1/parties?partyType=&isActive=').set('Authorization', `Bearer ${registration.body.accessToken}`);
+    expect([read.status, read.body.error.code]).toEqual([403, 'TENANT_PENDING_APPROVAL']);
+    const write = await request(BASE)
+      .post('/api/v1/parties')
+      .set('Authorization', `Bearer ${registration.body.accessToken}`)
+      .send({ code: 'PENDING', nameAr: 'Pending', partyType: 'CUSTOMER' });
+    expect([write.status, write.body.error.code]).toEqual([403, 'TENANT_PENDING_APPROVAL']);
   }, 180_000);
 });

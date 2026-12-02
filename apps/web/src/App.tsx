@@ -578,10 +578,51 @@ function AppGate() {
     );
   }
 
+  if (me?.currentTenant?.status === 'PENDING_APPROVAL') {
+    const company =
+      me.currentMembership?.companies.find((item) => item.id === me.currentMembership?.companyId) ??
+      me.currentMembership?.companies[0];
+    const companyName =
+      company && (i18n.language === 'en' ? company.legalNameEn : company.legalNameAr);
+    return (
+      <PendingApprovalPage
+        companyName={companyName || me.currentTenant.name}
+        onCheckAgain={() => refreshMe()}
+        onSignOut={() => logout().catch(() => undefined)}
+      />
+    );
+  }
+
   // A temporary password must be replaced before anything else is reachable.
   if (me?.user.mustChangePassword) return <ChangePasswordRequiredPage />;
 
   return <AppShell />;
+}
+
+function PendingApprovalPage({
+  companyName,
+  onCheckAgain,
+  onSignOut,
+}: {
+  companyName: string;
+  onCheckAgain: () => Promise<void>;
+  onSignOut: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Card style={{ maxWidth: 620, margin: '10vh auto', textAlign: 'center' }}>
+      <Space direction="vertical" size="large">
+        <Typography.Title level={2}>{companyName}</Typography.Title>
+        <Typography.Paragraph>{t('auth.pendingApprovalMessage')}</Typography.Paragraph>
+        <Space>
+          <Button type="primary" onClick={() => void onCheckAgain()}>
+            {t('auth.checkAgain')}
+          </Button>
+          <Button onClick={onSignOut}>{t('auth.logout')}</Button>
+        </Space>
+      </Space>
+    </Card>
+  );
 }
 
 export function App() {

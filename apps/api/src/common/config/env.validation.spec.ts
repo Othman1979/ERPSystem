@@ -26,6 +26,18 @@ describe('validateEnv', () => {
       env.TENANT_DB_POOL_LOW_WATER,
       env.TENANT_DB_POOL_TARGET,
     ]).toEqual(['shared', 3, 600_000, 50, 30_000, undefined, 'erp_t_', '%', 5, 3]);
+    expect(env.SIGNUP_APPROVAL).toBe(false);
+  });
+
+  it.each([
+    ['true', true],
+    ['false', false],
+  ])('parses SIGNUP_APPROVAL=%s as %s', (value, expected) => {
+    expect(validateEnv({
+      DATABASE_URL: 'mysql://root@localhost:3306/db',
+      JWT_ACCESS_SECRET: 'test-secret-at-least-16-chars',
+      SIGNUP_APPROVAL: value,
+    }).SIGNUP_APPROVAL).toBe(expected);
   });
 
   it('rejects missing DATABASE_URL', () => {
