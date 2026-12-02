@@ -1,31 +1,59 @@
 import { describe, expect, it } from 'vitest';
 import { ALL_ROUTES, APP_GROUPS } from './routes';
 
-describe('reports in module ribbon groups', () => {
-  it('removes the standalone Reports group and keeps the reports route in Accounting', () => {
-    expect(APP_GROUPS.map((group) => group.label)).not.toContain('nav.groupReports');
-    const accounting = APP_GROUPS.find((group) => group.label === 'nav.groupAccounting')!;
-    expect(accounting.routes.find((route) => route.key === 'reports')?.ribbon).toBe(false);
-    expect(ALL_ROUTES.find((route) => route.key === 'reports')?.path).toBe('/reports');
+const reportsGroup = () => APP_GROUPS.find((group) => group.label === 'nav.groupReports')!;
+const routeOf = (key: string) => ALL_ROUTES.find((route) => route.key === key)!;
+
+describe('system reports in one ribbon group', () => {
+  it('places report routes and route buttons in the Reports group after Inventory', () => {
+    const labels = APP_GROUPS.map((group) => group.label);
+    const inventoryIndex = labels.indexOf('nav.groupInventory');
+    const reportsIndex = labels.indexOf('nav.groupReports');
+    expect(reportsIndex).toBe(inventoryIndex + 1);
+    expect(labels[reportsIndex + 1]).toBe('nav.groupAdmin');
+
+    const reports = reportsGroup();
+    expect(reports.tone).toBe('reports');
+    expect(reports.routes.map((route) => route.key)).toEqual(['reports', 'consumption', 'recipeSales']);
+    expect(reports.routes.find((route) => route.key === 'reports')?.ribbon).toBe(false);
+    expect(routeOf('reports').path).toBe('/reports');
+    expect(routeOf('consumption').section).toBe('nav.groupInventory');
+    expect(routeOf('recipeSales').section).toBe('nav.groupInventory');
+    const inventoryRoutes = APP_GROUPS.find((group) => group.label === 'nav.groupInventory')!.routes.map((route) => route.key);
+    expect(inventoryRoutes).not.toContain('consumption');
+    expect(inventoryRoutes).not.toContain('recipeSales');
   });
 
-  it('keeps consumption and recipe sales inside Inventory', () => {
-    const inventory = APP_GROUPS.find((group) => group.label === 'nav.groupInventory')!;
-    expect(inventory.routes.map((route) => route.key)).toEqual(expect.arrayContaining(['consumption', 'recipeSales']));
-    expect(inventory.routes.find((route) => route.key === 'consumption')?.section).toBe('nav.sectionReports');
-    expect(inventory.routes.find((route) => route.key === 'recipeSales')?.section).toBe('nav.sectionReports');
-  });
-
-  it('defines only report links for the requested module tabs', () => {
-    const reports = APP_GROUPS.flatMap((group) => group.links ?? []).map((link) => link.to);
-    expect(reports).toEqual(expect.arrayContaining([
-      '/reports?tab=tb', '/reports?tab=is', '/reports?tab=bs', '/reports?tab=cf',
-      '/reports?tab=gl', '/reports?tab=cc', '/reports?tab=tax',
-      '/reports?tab=sales', '/reports?tab=statement', '/reports?tab=aging',
-      '/reports?tab=purchases', '/reports?tab=items',
-      '/stock?tab=movements', '/stock?tab=valuation', '/payroll?tab=reports',
-    ]));
-    expect(reports).not.toContain('/sales?tab=invoices');
-    expect(reports).not.toContain('/treasury?tab=balances');
+  it('centralizes every report link under its requested section exactly once', () => {
+    const links = reportsGroup().links ?? [];
+    expect(links.map((link) => link.to)).toEqual([
+      '/reports?tab=tb',
+      '/reports?tab=is',
+      '/reports?tab=bs',
+      '/reports?tab=cf',
+      '/reports?tab=gl',
+      '/reports?tab=cc',
+      '/reports?tab=tax',
+      '/reports?tab=statement',
+      '/reports?tab=aging',
+      '/reports?tab=sales',
+      '/reports?tab=purchases',
+      '/stock?tab=movements',
+      '/stock?tab=valuation',
+      '/reports?tab=items',
+      '/payroll?tab=reports',
+    ]);
+    expect(links.map((link) => link.section)).toEqual([
+      ...Array(7).fill('nav.groupAccounting'),
+      ...Array(2).fill('nav.sectionPartyReports'),
+      'nav.groupSales',
+      'nav.groupPurchases',
+      ...Array(3).fill('nav.groupInventory'),
+      'nav.groupPayroll',
+    ]);
+    expect(links.filter((link) => link.to === '/reports?tab=statement')).toHaveLength(1);
+    expect(links.filter((link) => link.to === '/reports?tab=aging')).toHaveLength(1);
+    expect(APP_GROUPS.filter((group) => group.label !== 'nav.groupReports').flatMap((group) => group.links ?? []))
+      .toEqual([]);
   });
 });
