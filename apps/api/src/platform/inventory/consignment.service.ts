@@ -124,6 +124,7 @@ export class ConsignmentService {
                          ON gn.tenant_id = gnl.tenant_id AND gn.id = gnl.note_id
                       WHERE gnl.tenant_id = ${tenantId}
                         AND gn.tenant_id = ${tenantId}
+                        AND ${branchSql(Prisma.raw('gn.branch_id'))}
                         AND gn.company_id = s.company_id
                         AND gn.warehouse_id = s.warehouse_id
                         AND gn.note_type = 'CONSIGNMENT_IN'

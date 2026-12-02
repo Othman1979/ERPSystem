@@ -151,8 +151,24 @@ async function registerTenant(name: string, email: string) {
   };
 }
 
-async function post(token: string, pathValue: string) {
-  return api().post(`/api/v1/${pathValue}/post`).set(auth(token)).set(idem()).send({});
+async function createBranch(
+  tenant: Awaited<ReturnType<typeof registerTenant>>,
+  code: string,
+  nameAr: string,
+) {
+  const now = new Date();
+  const result = (await db.query(
+    `INSERT INTO branches (tenant_id, company_id, code, name_ar, is_active, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 1, ?, ?)`,
+    [tenant.tenantId, tenant.companyId, code, nameAr, now, now],
+  )) as { insertId: bigint };
+  return String(result.insertId);
+}
+
+async function post(token: string, pathValue: string, branchId?: string) {
+  const call = api().post(`/api/v1/${pathValue}/post`).set(auth(token));
+  if (branchId) call.set('X-Branch-Id', branchId);
+  return call.set(idem()).send({});
 }
 
 async function createReceipt(
@@ -160,9 +176,12 @@ async function createReceipt(
   date: string,
   qty: string,
   agreedPrice?: string,
+  branchId?: string,
 ) {
+  const call = api().post('/api/v1/goods-notes').set(auth(tenant.token));
+  if (branchId) call.set('X-Branch-Id', branchId);
   const draft = await expectStatus<{ id: string; lines: { agreedPrice: string | null }[] }>(
-    await api().post('/api/v1/goods-notes').set(auth(tenant.token)).send({
+    await call.send({
       noteDate: date,
       noteType: 'CONSIGNMENT_IN',
       warehouseId: tenant.warehouseId,
@@ -172,16 +191,23 @@ async function createReceipt(
     'create temporary receipt',
   );
   const detail = await expectStatus<{ journalEntryId: string | null }>(
-    await post(tenant.token, `goods-notes/${draft.id}`),
+    await post(tenant.token, `goods-notes/${draft.id}`, branchId),
     201,
     'post temporary receipt',
   );
   return { id: draft.id, agreedPrice: draft.lines[0]?.agreedPrice ?? null, journalEntryId: detail.journalEntryId };
 }
 
-async function createSale(tenant: Awaited<ReturnType<typeof registerTenant>>, date: string, qty: string) {
+async function createSale(
+  tenant: Awaited<ReturnType<typeof registerTenant>>,
+  date: string,
+  qty: string,
+  branchId?: string,
+) {
+  const call = api().post('/api/v1/sales-invoices').set(auth(tenant.token));
+  if (branchId) call.set('X-Branch-Id', branchId);
   const draft = await expectStatus<{ id: string; lines: { id: string }[] }>(
-    await api().post('/api/v1/sales-invoices').set(auth(tenant.token)).send({
+    await call.send({
       invoiceDate: date,
       customerId: tenant.customerId,
       warehouseId: tenant.warehouseId,
@@ -193,7 +219,7 @@ async function createSale(tenant: Awaited<ReturnType<typeof registerTenant>>, da
     'create sale',
   );
   const posted = await expectStatus<{ journalEntryId: string }>(
-    await post(tenant.token, `sales-invoices/${draft.id}`),
+    await post(tenant.token, `sales-invoices/${draft.id}`, branchId),
     201,
     'post sale',
   );
@@ -264,6 +290,19 @@ afterAll(async () => {
 describe('ADR-047 agreed supplier price and permissions', () => {
   it('keeps price reference-only, pre-fills by receipt date, enforces permissions, and isolates tenants', async () => {
     const a = await registerTenant(`CP-A-${RUN}`, `cp-a-${RUN}@test.dev`);
+    const branchX = await createBranch(a, `CPX${RUN}`, 'فرع س');
+    const branchY = await createBranch(a, `CPY${RUN}`, 'فرع ص');
+    await createReceipt(a, '2025-01-01', '1', '7.000000', branchY);
+    const branchMember = await addMember(BASE, a.token, {
+      email: `cp-branch-${RUN}@test.dev`,
+      roleCode: 'OWNER',
+      password: PASS,
+      defaultBranchId: branchX,
+      branchIds: [branchX],
+    });
+    const branchSale = await createSale(a, '2025-01-02', '1', branchX);
+    expect((await openSales(branchMember.token)).items.find((row) => row.sourceId === branchSale.id)?.agreedPrice).toBeNull();
+
     const receipt1 = await createReceipt(a, '2025-02-01', '10', '10.000000');
     expect(receipt1.journalEntryId).toBeNull();
     expect(new Decimal(receipt1.agreedPrice!).eq('10')).toBe(true);
