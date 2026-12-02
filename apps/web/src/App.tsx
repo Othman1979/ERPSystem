@@ -578,6 +578,9 @@ function AppGate() {
     );
   }
 
+  // A temporary password must be replaced before anything else is reachable.
+  if (me?.user.mustChangePassword) return <ChangePasswordRequiredPage />;
+
   if (me?.currentTenant?.status === 'PENDING_APPROVAL' && !me.user.isPlatformAdmin) {
     const company =
       me.currentMembership?.companies.find((item) => item.id === me.currentMembership?.companyId) ??
@@ -592,9 +595,6 @@ function AppGate() {
       />
     );
   }
-
-  // A temporary password must be replaced before anything else is reachable.
-  if (me?.user.mustChangePassword) return <ChangePasswordRequiredPage />;
 
   return <AppShell />;
 }

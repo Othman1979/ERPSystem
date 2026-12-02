@@ -222,6 +222,16 @@ describe('screens follow the role permissions from GET /me', () => {
     expect(text()).not.toContain(i18n.t('auth.pendingApprovalMessage'));
   });
 
+  it('requires a temporary password change before showing pending approval', async () => {
+    const state = signedIn('OWNER', OWNER);
+    state.me!.currentTenant!.status = 'PENDING_APPROVAL';
+    state.me!.user.mustChangePassword = true;
+    session.state = state;
+    await mount('/');
+    await until(() => expect(text()).toContain(i18n.t('auth.mustChangeTitle')));
+    expect(text()).not.toContain(i18n.t('auth.pendingApprovalMessage'));
+  });
+
   it('offers Users to the owner and opens the page', async () => {
     session.state = signedIn('OWNER', OWNER);
     await mount('/users');
