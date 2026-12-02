@@ -218,12 +218,12 @@ const PARTIES_ROUTE: AppRoute = {
   section: 'nav.sectionPartners',
 };
 
-const reportLink = (tab: string, label: string, icon: ReactNode): RibbonLink => ({
+const reportLink = (tab: string, label: string, icon: ReactNode, section: string): RibbonLink => ({
   key: `report-${tab}`,
   to: `/reports?tab=${tab}`,
   label,
   icon,
-  section: 'nav.sectionReports',
+  section,
   permission: PERMISSIONS.REPORTS_VIEW,
   companyWide: !isReportTabAvailable(tab, false),
 });
@@ -241,16 +241,6 @@ export const APP_GROUPS: AppGroup[] = [
       permission: PERMISSIONS.PAYROLL_VIEW, allBranchesOnly: true, newPath: '/payroll?tab=runs&new=1',
       newPermission: PERMISSIONS.PAYROLL_MANAGE,
     }],
-    links: [
-      {
-        key: 'payroll-reports',
-        to: '/payroll?tab=reports',
-        label: 'payroll.reports.title',
-        icon: <BarChartOutlined />,
-        section: 'nav.sectionReports',
-        permission: PERMISSIONS.PAYROLL_VIEW,
-      },
-    ],
   },
   {
     label: 'nav.groupAccounting',
@@ -280,25 +270,6 @@ export const APP_GROUPS: AppGroup[] = [
         newPermission: PERMISSIONS.JOURNAL_MANAGE,
       },
       { key: 'fiscal', path: '/fiscal', label: 'nav.fiscal', icon: <CalendarOutlined />, element: <FiscalPage />, permission: PERMISSIONS.TENANT_READ, section: 'nav.sectionPeriods' },
-      {
-        key: 'reports',
-        path: '/reports',
-        label: 'nav.reports',
-        icon: <BarChartOutlined />,
-        element: <ReportsPage />,
-        permission: PERMISSIONS.REPORTS_VIEW,
-        section: 'nav.sectionReports',
-        ribbon: false,
-      },
-    ],
-    links: [
-      reportLink('tb', 'reports.trialBalance', <BarChartOutlined />),
-      reportLink('is', 'reports.incomeStatement', <BarChartOutlined />),
-      reportLink('bs', 'reports.balanceSheet', <AuditOutlined />),
-      reportLink('cf', 'cashFlow.title', <WalletOutlined />),
-      reportLink('gl', 'reports.generalLedger', <FileSearchOutlined />),
-      { ...reportLink('cc', 'costCenters.statement', <ApartmentOutlined />), requires: 'costCenters' },
-      reportLink('tax', 'reports.taxSummary', <FileProtectOutlined />),
     ],
   },
   {
@@ -348,11 +319,6 @@ export const APP_GROUPS: AppGroup[] = [
         newPermission: PERMISSIONS.SALES_MANAGE,
       },
       PARTIES_ROUTE,
-    ],
-    links: [
-      reportLink('sales', 'reports.salesSummary', <ShoppingCartOutlined />),
-      reportLink('statement', 'reports.partyStatement', <SolutionOutlined />),
-      reportLink('aging', 'reports.aging', <CalendarOutlined />),
     ],
   },
   {
@@ -410,11 +376,6 @@ export const APP_GROUPS: AppGroup[] = [
       },
       PARTIES_ROUTE,
     ],
-    links: [
-      reportLink('purchases', 'reports.purchasesSummary', <ShoppingOutlined />),
-      reportLink('statement', 'reports.partyStatement', <SolutionOutlined />),
-      reportLink('aging', 'reports.aging', <CalendarOutlined />),
-    ],
   },
   {
     label: 'nav.groupInventory',
@@ -469,6 +430,21 @@ export const APP_GROUPS: AppGroup[] = [
         newPath: '/issue-requests?new=1',
         newPermission: PERMISSIONS.PURCHASE_REQUEST_MANAGE,
       },
+    ],
+  },
+  {
+    label: 'nav.groupReports',
+    tone: 'reports',
+    routes: [
+      {
+        key: 'reports',
+        path: '/reports',
+        label: 'nav.reports',
+        icon: <BarChartOutlined />,
+        element: <ReportsPage />,
+        permission: PERMISSIONS.REPORTS_VIEW,
+        ribbon: false,
+      },
       {
         key: 'consumption',
         path: '/consumption',
@@ -476,7 +452,7 @@ export const APP_GROUPS: AppGroup[] = [
         icon: <ReconciliationOutlined />,
         element: <ConsumptionPage />,
         permission: PERMISSIONS.REPORTS_VIEW,
-        section: 'nav.sectionReports',
+        section: 'nav.groupInventory',
       },
       {
         key: 'recipeSales',
@@ -485,13 +461,32 @@ export const APP_GROUPS: AppGroup[] = [
         icon: <ExperimentOutlined />,
         element: <RecipeSalesWithoutBomPage />,
         permission: PERMISSIONS.REPORTS_VIEW,
-        section: 'nav.sectionReports',
+        section: 'nav.groupInventory',
       },
     ],
     links: [
-      { key: 'stock-movements', to: '/stock?tab=movements', label: 'stock.movements', icon: <BarChartOutlined />, section: 'nav.sectionReports', permission: PERMISSIONS.REPORTS_VIEW },
-      { key: 'stock-valuation', to: '/stock?tab=valuation', label: 'stock.valuation', icon: <BarChartOutlined />, section: 'nav.sectionReports', permission: PERMISSIONS.REPORTS_VIEW },
-      reportLink('items', 'reports.itemBalances', <InboxOutlined />),
+      reportLink('tb', 'reports.trialBalance', <BarChartOutlined />, 'nav.groupAccounting'),
+      reportLink('is', 'reports.incomeStatement', <BarChartOutlined />, 'nav.groupAccounting'),
+      reportLink('bs', 'reports.balanceSheet', <AuditOutlined />, 'nav.groupAccounting'),
+      reportLink('cf', 'cashFlow.title', <WalletOutlined />, 'nav.groupAccounting'),
+      reportLink('gl', 'reports.generalLedger', <FileSearchOutlined />, 'nav.groupAccounting'),
+      { ...reportLink('cc', 'costCenters.statement', <ApartmentOutlined />, 'nav.groupAccounting'), requires: 'costCenters' },
+      reportLink('tax', 'reports.taxSummary', <FileProtectOutlined />, 'nav.groupAccounting'),
+      reportLink('statement', 'reports.partyStatement', <SolutionOutlined />, 'nav.sectionPartyReports'),
+      reportLink('aging', 'reports.aging', <CalendarOutlined />, 'nav.sectionPartyReports'),
+      reportLink('sales', 'reports.salesSummary', <ShoppingCartOutlined />, 'nav.groupSales'),
+      reportLink('purchases', 'reports.purchasesSummary', <ShoppingOutlined />, 'nav.groupPurchases'),
+      { key: 'stock-movements', to: '/stock?tab=movements', label: 'stock.movements', icon: <BarChartOutlined />, section: 'nav.groupInventory', permission: PERMISSIONS.REPORTS_VIEW },
+      { key: 'stock-valuation', to: '/stock?tab=valuation', label: 'stock.valuation', icon: <BarChartOutlined />, section: 'nav.groupInventory', permission: PERMISSIONS.REPORTS_VIEW },
+      reportLink('items', 'reports.itemBalances', <InboxOutlined />, 'nav.groupInventory'),
+      {
+        key: 'payroll-reports',
+        to: '/payroll?tab=reports',
+        label: 'payroll.reports.title',
+        icon: <BarChartOutlined />,
+        section: 'nav.groupPayroll',
+        permission: PERMISSIONS.PAYROLL_VIEW,
+      },
     ],
   },
   {

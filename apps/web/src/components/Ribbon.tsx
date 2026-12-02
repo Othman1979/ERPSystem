@@ -201,11 +201,20 @@ export function Ribbon({
 
   // The same filter as the side menu: the role's permissions and procurement level (ADR-024 §2.3).
   const tabs = useMemo<RibbonTab[]>(() => {
-    const visibleGroups: AppGroup[] = noCompany
-      ? APP_GROUPS.map((g) => ({ ...g, routes: g.routes.filter((r) => r.path === INVITATIONS_PATH), links: [] })).filter(
-          (g) => g.routes.length > 0,
-        )
-      : allowedGroups(APP_GROUPS, can, procurementLevel, allBranches, consignmentEnabled);
+    let visibleGroups: AppGroup[];
+    if (noCompany) {
+      visibleGroups = APP_GROUPS.map((g) => ({ ...g, routes: g.routes.filter((r) => r.path === INVITATIONS_PATH), links: [] }))
+        .filter((g) => g.routes.length > 0);
+    } else {
+      const allowed = allowedGroups(APP_GROUPS, can, procurementLevel, allBranches, consignmentEnabled);
+      const allowedByLabel = new Map(allowed.map((group) => [group.label, group]));
+      visibleGroups = [];
+      for (const group of APP_GROUPS) {
+        const allowedGroup = allowedByLabel.get(group.label);
+        if (allowedGroup) visibleGroups.push(allowedGroup);
+        else if (group.links?.length) visibleGroups.push({ ...group, routes: [] });
+      }
+    }
     const allowedRoutePaths = new Set(visibleGroups.flatMap((group) => group.routes.map((route) => route.path)));
 
     const routeItem = (route: AppRoute, tone: ModuleTone, count?: number): RibbonItem => ({
@@ -226,6 +235,13 @@ export function Ribbon({
         section.items.push(item);
         sections.set(captionKey, section);
       };
+      for (const link of filterRibbonLinksByAllowedRoutes(group.links ?? [], allowedRoutePaths)) {
+        if (link.permission && !can(link.permission)) continue;
+        if (link.companyWide && !allBranches) continue;
+        if (link.requires === 'costCenters' && !costCentersEnabled) continue;
+        if (link.requires === 'consignment' && !consignmentEnabled) continue;
+        add(link.section, linkItem(link, group.tone, t));
+      }
       for (const route of group.routes) {
         const count = route.badge === 'pendingInvitations' && pendingInvitations > 0 ? pendingInvitations : undefined;
         if (route.ribbon !== false) add(route.section ?? group.label, routeItem(route, group.tone, count));
@@ -243,13 +259,6 @@ export function Ribbon({
             isNew: true,
           });
         }
-      }
-      for (const link of filterRibbonLinksByAllowedRoutes(group.links ?? [], allowedRoutePaths)) {
-        if (link.permission && !can(link.permission)) continue;
-        if (link.companyWide && !allBranches) continue;
-        if (link.requires === 'costCenters' && !costCentersEnabled) continue;
-        if (link.requires === 'consignment' && !consignmentEnabled) continue;
-        add(link.section, linkItem(link, group.tone, t));
       }
       return [...sections.values()];
     };

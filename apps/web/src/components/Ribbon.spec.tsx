@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PERMISSIONS, type Permission } from '../auth/permissions';
 import type { ProcurementLevel } from '../auth/procurementLevel';
 import i18n from '../i18n';
+import { APP_GROUPS } from '../routes';
 import { Ribbon, type RibbonProps } from './Ribbon';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -91,11 +92,11 @@ describe('tabs follow the allowed groups', () => {
         'nav.groupSales',
         'nav.groupPurchases',
         'nav.groupInventory',
+        'nav.groupReports',
         'nav.groupAdmin',
         'nav.groupAccount',
       ].map(t),
     );
-    expect(tabLabels()).not.toContain(t('nav.groupReports'));
   });
 
   it('hides tabs whose screens the role cannot open, and keeps the rest', async () => {
@@ -162,72 +163,134 @@ describe('the active tab follows the page', () => {
     render('/sales');
     await click(tabNamed('nav.groupAccounting'));
     expect(selectedTab()).toBe(t('nav.groupAccounting'));
-    expect(linkLabels()).toContain(t('reports.trialBalance'));
+    expect(linkLabels()).toContain(t('nav.accounts'));
     expect(pathname).toBe('/sales');
   });
 
-  it('places report links inside Accounting, Sales, Purchases, Inventory, and Payroll', async () => {
+  it('places every system report button in the central Reports tab', async () => {
     render('/accounts', { costCentersEnabled: true });
-    expect(links().map((link) => link.getAttribute('href'))).toEqual(
-      expect.arrayContaining([
-        '/reports?tab=tb', '/reports?tab=is', '/reports?tab=bs', '/reports?tab=cf',
-        '/reports?tab=gl', '/reports?tab=cc', '/reports?tab=tax',
-      ]),
+    await click(tabNamed('nav.groupReports'));
+    expect([...container.querySelectorAll('.ribbon-caption')].map((caption) => caption.textContent)).toEqual(
+      [
+        'nav.groupAccounting',
+        'nav.sectionPartyReports',
+        'nav.groupSales',
+        'nav.groupPurchases',
+        'nav.groupInventory',
+        'nav.groupPayroll',
+      ].map(t),
     );
+    const reportHrefs = [
+      '/reports?tab=tb', '/reports?tab=is', '/reports?tab=bs', '/reports?tab=cf',
+      '/reports?tab=gl', '/reports?tab=cc', '/reports?tab=tax',
+      '/reports?tab=statement', '/reports?tab=aging',
+      '/reports?tab=sales', '/reports?tab=purchases',
+      '/stock?tab=movements', '/stock?tab=valuation', '/reports?tab=items',
+      '/consumption', '/recipe-sales', '/payroll?tab=reports',
+    ];
+    expect(links().map((link) => link.getAttribute('href'))).toEqual(expect.arrayContaining(reportHrefs));
+    expect(links().filter((link) => link.getAttribute('href') === '/reports?tab=statement')).toHaveLength(1);
+    expect(links().filter((link) => link.getAttribute('href') === '/reports?tab=aging')).toHaveLength(1);
 
-    await click(tabNamed('nav.groupSales'));
-    expect(links().map((link) => link.getAttribute('href'))).toEqual(
-      expect.arrayContaining(['/reports?tab=sales', '/reports?tab=statement', '/reports?tab=aging']),
-    );
-    await click(tabNamed('nav.groupPurchases'));
-    expect(links().map((link) => link.getAttribute('href'))).toEqual(
-      expect.arrayContaining(['/reports?tab=purchases', '/reports?tab=statement', '/reports?tab=aging']),
-    );
-    await click(tabNamed('nav.groupInventory'));
-    expect(links().map((link) => link.getAttribute('href'))).toEqual(
-      expect.arrayContaining(['/stock?tab=movements', '/stock?tab=valuation', '/reports?tab=items']),
-    );
-    await click(tabNamed('nav.groupPayroll'));
-    expect(container.querySelector('a[href="/payroll?tab=reports"]')).not.toBeNull();
+    const reportHrefSet = new Set(reportHrefs);
+    for (const group of [
+      'nav.groupPayroll',
+      'nav.groupAccounting',
+      'nav.groupTreasury',
+      'nav.groupSales',
+      'nav.groupPurchases',
+      'nav.groupInventory',
+      'nav.groupAdmin',
+      'nav.groupAccount',
+    ]) {
+      await click(tabNamed(group));
+      expect(links().map((link) => link.getAttribute('href')).filter((href) => reportHrefSet.has(href ?? ''))).toEqual([]);
+    }
   });
 
-  it('keeps statement and aging links for branch-restricted users', async () => {
+  it('shows no Payroll section for a reports user without payroll permission', async () => {
+    render('/accounts', {
+      can: (permission) => permission === PERMISSIONS.TENANT_READ || permission === PERMISSIONS.REPORTS_VIEW,
+    });
+    await click(tabNamed('nav.groupReports'));
+    expect(container.querySelector('a[href="/payroll?tab=reports"]')).toBeNull();
+    expect([...container.querySelectorAll('.ribbon-caption')].map((caption) => caption.textContent))
+      .not.toContain(t('nav.groupPayroll'));
+  });
+
+  it('keeps the link-only Reports tab for payroll permission without report permission', async () => {
+    render('/payroll', { can: (permission) => permission === PERMISSIONS.PAYROLL_VIEW });
+    expect(tabLabels()).toContain(t('nav.groupReports'));
+    await click(tabNamed('nav.groupReports'));
+    expect(links().map((link) => link.getAttribute('href'))).toEqual(['/payroll?tab=reports']);
+    expect([...container.querySelectorAll('.ribbon-caption')].map((caption) => caption.textContent))
+      .toEqual([t('nav.groupPayroll')]);
+  });
+
+  it('hides Reports when the role has neither reports nor payroll permission', () => {
+    render('/accounts', { can: (permission) => permission === PERMISSIONS.TENANT_READ });
+    expect(tabLabels()).not.toContain(t('nav.groupReports'));
+  });
+
+  it('hides company-wide report links from branch-restricted users', async () => {
     render('/accounts', { allBranches: false });
-    expect(container.querySelector('a[href="/reports?tab=tb"]')).toBeNull();
-    await click(tabNamed('nav.groupSales'));
+    await click(tabNamed('nav.groupReports'));
+    const companyWideLinks = APP_GROUPS.find((group) => group.label === 'nav.groupReports')!.links!
+      .filter((link) => link.companyWide);
+    for (const link of companyWideLinks) {
+      expect(container.querySelector(`a[href="${link.to}"]`)).toBeNull();
+    }
     expect(container.querySelector('a[href="/reports?tab=statement"]')).not.toBeNull();
     expect(container.querySelector('a[href="/reports?tab=aging"]')).not.toBeNull();
   });
 
-  it('keeps Purchases active when an aging link is opened from that tab', async () => {
-    render('/reports?tab=sales');
-    await click(tabNamed('nav.groupPurchases'));
-    await click(container.querySelector<HTMLAnchorElement>('a[href="/reports?tab=aging"]')!);
-    expect(selectedTab()).toBe(t('nav.groupPurchases'));
+  it.each([
+    '/reports?tab=tb',
+    '/reports?tab=is',
+    '/reports?tab=bs',
+    '/reports?tab=cf',
+    '/reports?tab=gl',
+    '/reports?tab=cc',
+    '/reports?tab=tax',
+    '/reports?tab=statement',
+    '/reports?tab=aging',
+    '/reports?tab=sales',
+    '/reports?tab=purchases',
+    '/reports?tab=items',
+  ])('selects Reports for %s', (path) => {
+    render(path, { costCentersEnabled: true });
+    expect(selectedTab()).toBe(t('nav.groupReports'));
+  });
+
+  it.each([
+    ['/stock?tab=movements', 'nav.groupReports'],
+    ['/stock?tab=valuation', 'nav.groupReports'],
+    ['/payroll?tab=reports', 'nav.groupReports'],
+    ['/consumption', 'nav.groupReports'],
+    ['/recipe-sales', 'nav.groupReports'],
+    ['/stock', 'nav.groupInventory'],
+    ['/payroll', 'nav.groupPayroll'],
+  ] as const)('selects the tab that owns %s', (path, group) => {
+    render(path);
+    expect(selectedTab()).toBe(t(group));
   });
 
   it('marks a matching report view link instead of its page route button', () => {
     render('/stock?tab=movements');
-    expect(container.querySelector('a[href="/stock"]')?.getAttribute('aria-current')).toBeNull();
+    expect(container.querySelector('a[href="/stock"]')?.getAttribute('aria-current')).toBeUndefined();
     expect(container.querySelector('a[href="/stock?tab=movements"]')?.getAttribute('aria-current')).toBe('page');
   });
 
-  it('hides payroll report links from a role without payroll permission', () => {
-    render('/accounts', {
-      can: (permission) => permission === PERMISSIONS.TENANT_READ || permission === PERMISSIONS.REPORTS_VIEW,
-    });
-    expect(tabLabels()).not.toContain(t('nav.groupPayroll'));
-    expect(container.querySelector('a[href="/payroll?tab=reports"]')).toBeNull();
-  });
-
-  it('hides the cost-center report link when cost centers are disabled', () => {
-    render('/accounts');
+  it('hides the cost-center report link when cost centers are disabled', async () => {
+    render('/accounts', { costCentersEnabled: false });
+    await click(tabNamed('nav.groupReports'));
     expect(container.querySelector('a[href="/reports?tab=cc"]')).toBeNull();
   });
 
-  it('hides report links from a role without report permission', () => {
+  it('hides report links and the Reports tab from a role without report permission', () => {
     render('/accounts', { can: (permission) => permission === PERMISSIONS.TENANT_READ });
     expect(links().some((link) => link.getAttribute('href')?.startsWith('/reports?'))).toBe(false);
+    expect(tabLabels()).not.toContain(t('nav.groupReports'));
   });
 });
 
