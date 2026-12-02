@@ -301,5 +301,30 @@ describe('platform-admin signup approval (shared tenancy)', () => {
       .set(auth(adminToken))
       .send({ reason: 'Already rejected' });
     expect([rejectNonPending.status, rejectNonPending.body.error.code]).toEqual([409, 'CONFLICT']);
+
+    const reactivated = await api()
+      .patch(`/api/v1/admin/tenants/${tenantB}/status`)
+      .set(auth(adminToken))
+      .send({ status: 'TRIAL' });
+    expect([reactivated.status, reactivated.body.status]).toEqual([200, 'TRIAL']);
+    const trial = (await db.query('SELECT status, trial_ends_at FROM tenants WHERE id = ?', [tenantB])) as {
+      status: string;
+      trial_ends_at: Date | null;
+    }[];
+    expect(trial[0]!.status).toBe('TRIAL');
+    expect(trial[0]!.trial_ends_at).not.toBeNull();
+    const trialDays = Number(process.env.TRIAL_DAYS ?? 14);
+    expect(
+      Math.abs(trial[0]!.trial_ends_at!.getTime() - Date.now() - trialDays * DAY),
+    ).toBeLessThan(5_000);
+    const statusAudit = (await db.query(
+      "SELECT after_json FROM audit_logs WHERE action = 'admin.tenant_status' AND entity_id = ? ORDER BY id DESC LIMIT 1",
+      [tenantB],
+    )) as { after_json: unknown }[];
+    const statusAfter =
+      typeof statusAudit[0]!.after_json === 'string'
+        ? JSON.parse(statusAudit[0]!.after_json)
+        : statusAudit[0]!.after_json;
+    expect(statusAfter).toMatchObject({ status: 'TRIAL', trialEndsAt: expect.any(String) });
   });
 });

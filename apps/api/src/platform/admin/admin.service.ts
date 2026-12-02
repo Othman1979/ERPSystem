@@ -148,18 +148,24 @@ export class AdminService {
       if (tenant.status === 'PENDING_APPROVAL') {
         throw new DomainError(ErrorCode.CONFLICT, 'Approve or reject this tenant before changing its status');
       }
+      const now = new Date();
+      const trialEndsAt =
+        dto.status === 'TRIAL' && tenant.trialEndsAt === null
+          ? new Date(now.getTime() + this.config.get('TRIAL_DAYS', { infer: true }) * 24 * 60 * 60 * 1000)
+          : undefined;
       const updated = await tx.tenant.updateMany({
         where: { id, status: tenant.status },
         // Grace and post-cancellation retention count from the change (ADR-009).
         data: {
           status: dto.status,
-          ...(dto.status !== tenant.status ? { statusChangedAt: new Date() } : {}),
+          ...(dto.status !== tenant.status ? { statusChangedAt: now } : {}),
+          ...(trialEndsAt ? { trialEndsAt } : {}),
         },
       });
       if (updated.count !== 1) {
         throw new DomainError(ErrorCode.CONFLICT, 'Tenant status changed; reload and retry');
       }
-      return { before: tenant.status, status: dto.status };
+      return { before: tenant.status, status: dto.status, trialEndsAt };
     });
     await this.audit.log({
       action: 'admin.tenant_status',
@@ -167,7 +173,11 @@ export class AdminService {
       entityType: 'tenant',
       entityId: id,
       before: { status: outcome.before },
-      after: { status: dto.status, reason: dto.reason },
+      after: {
+        status: dto.status,
+        reason: dto.reason,
+        ...(outcome.trialEndsAt ? { trialEndsAt: outcome.trialEndsAt } : {}),
+      },
     });
     await this.syncTenantMirror(id);
     return { id: id.toString(), status: outcome.status };
