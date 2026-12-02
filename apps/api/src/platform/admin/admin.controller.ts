@@ -7,6 +7,7 @@ import {
   CreateSubscriptionDto,
   ExtendTrialDto,
   ListTenantsQueryDto,
+  RejectPendingTenantDto,
   UpdateTenantStatusDto,
 } from './dto/admin.dto.js';
 import {
@@ -41,6 +42,18 @@ export class AdminController {
   @ApiOkResponse({ type: AdminTenantStatusDto })
   updateStatus(@Param('id') id: string, @Body() dto: UpdateTenantStatusDto) {
     return this.admin.updateStatus(BigInt(id), dto);
+  }
+
+  @Post(':id/approve')
+  @ApiCreatedResponse({ type: AdminTenantStatusDto })
+  approve(@Param('id') id: string) {
+    return this.admin.approveTenant(BigInt(id));
+  }
+
+  @Post(':id/reject')
+  @ApiCreatedResponse({ type: AdminTenantStatusDto })
+  reject(@Param('id') id: string, @Body() dto: RejectPendingTenantDto) {
+    return this.admin.rejectTenant(BigInt(id), dto);
   }
 
   @Post(':id/extend-trial')

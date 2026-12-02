@@ -29,8 +29,8 @@ function isExpiredTrial(tenant: { status: string; trialEndsAt: Date | null }): b
 
 /**
  * Resolves tenant context: verifies membership is ACTIVE, loads role
- * permissions into CLS, and enforces read-only mode for SUSPENDED/CANCELLED
- * tenants (docs/BUILD_PLAN.md §13.2).
+ * permissions into CLS, blocks tenants awaiting approval, and enforces
+ * read-only mode for SUSPENDED/CANCELLED tenants (docs/BUILD_PLAN.md §13.2).
  *
  * Resolves the tenant database before reading membership; systemPrisma reads
  * the role and tenant status from control-plane records.
@@ -89,10 +89,16 @@ export class TenantGuard implements CanActivate {
         select: { status: true, trialEndsAt: true },
       }),
     ]);
-    if (!role) throw new DomainError(ErrorCode.INTERNAL, 'Tenant membership role is missing');
     if (!tenant) {
       throw new DomainError(ErrorCode.NOT_FOUND, 'Tenant not found');
     }
+    if (tenant.status === 'PENDING_APPROVAL') {
+      throw new DomainError(
+        ErrorCode.TENANT_PENDING_APPROVAL,
+        'Tenant is waiting for platform administrator approval',
+      );
+    }
+    if (!role) throw new DomainError(ErrorCode.INTERNAL, 'Tenant membership role is missing');
 
     const request = context.switchToHttp().getRequest<{ method: string }>();
     if (!SAFE_METHODS.has(request.method)) {

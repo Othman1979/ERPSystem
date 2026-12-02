@@ -65,8 +65,8 @@ export class AuthService {
   }
 
   /**
-   * Self-registration: creates tenant (TRIAL) + company + owner user +
-   * membership + main branch + trial subscription in ONE transaction
+   * Self-registration: creates tenant + company + owner user + membership +
+   * main branch and, unless approval is required, a trial subscription in one transaction
    * (docs/BUILD_PLAN.md §13.4 / Phase 1).
    */
   async register(dto: RegisterDto, meta: AuthMeta) {
@@ -76,6 +76,7 @@ export class AuthService {
       return this.issueSession(registration.userId, registration.email, registration.tenantId, meta);
     }
     const passwordHash = await this.passwords.hash(dto.password);
+    const approvalRequired = this.config.get('SIGNUP_APPROVAL', { infer: true });
 
     const result = await this.prisma.control().$transaction(async (tx) => {
       // systemPrisma inside tx: registration creates the tenant itself, so no
@@ -92,8 +93,10 @@ export class AuthService {
         throw new DomainError(ErrorCode.CONFLICT, 'Email is already registered');
       }
 
-      const trialEnds = new Date(Date.now() + this.config.get('TRIAL_DAYS', { infer: true }) * 24 * 60 * 60 * 1000);
       const today = new Date();
+      const trialEnds = approvalRequired
+        ? null
+        : new Date(Date.now() + this.config.get('TRIAL_DAYS', { infer: true }) * 24 * 60 * 60 * 1000);
 
       const user = await tx.user.create({
         data: {
@@ -106,7 +109,7 @@ export class AuthService {
       const tenant = await tx.tenant.create({
         data: {
           name: dto.tenantName,
-          status: 'TRIAL',
+          status: approvalRequired ? 'PENDING_APPROVAL' : 'TRIAL',
           statusChangedAt: today,
           planId: plan.id,
           trialEndsAt: trialEnds,
@@ -140,22 +143,28 @@ export class AuthService {
         data: [{ userId: user.id, tenantId: tenant.id }],
         skipDuplicates: true,
       });
-      await tx.subscription.create({
-        data: {
-          tenantId: tenant.id,
-          planId: plan.id,
-          periodStart: today,
-          periodEnd: trialEnds,
-          status: 'ACTIVE',
-          notes: 'Trial period',
-        },
-      });
+      if (trialEnds) {
+        await tx.subscription.create({
+          data: {
+            tenantId: tenant.id,
+            planId: plan.id,
+            periodStart: today,
+            periodEnd: trialEnds,
+            status: 'ACTIVE',
+            notes: 'Trial period',
+          },
+        });
+      }
 
       // Phase 2: default chart of accounts + mappings + lookup defaults.
       await this.provisioning.provision(tx, tenant.id, company.id, user.id);
 
       return { user, tenant, company, branch };
     });
+
+    if (result.tenant.status === 'PENDING_APPROVAL') {
+      await this.tenantProvisioning.alertPendingApproval(result.tenant.name, result.user.email);
+    }
 
     // Seed CLS so the audit row carries tenant/user context.
     const cls = ClsServiceManager.getClsService<RequestContext>();

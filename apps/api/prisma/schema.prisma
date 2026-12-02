@@ -21,6 +21,7 @@ datasource db {
 // ---------------------------------------------------------------------------
 
 enum TenantStatus {
+  PENDING_APPROVAL
   TRIAL
   ACTIVE
   PAST_DUE

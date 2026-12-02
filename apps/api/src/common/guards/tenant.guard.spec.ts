@@ -95,6 +95,13 @@ async function refusal(promise: Promise<unknown>): Promise<DomainError> {
 }
 
 describe('TenantGuard: read-only tenants (PLAT-25)', () => {
+  it.each(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])('blocks %s for a tenant pending approval', async (method) => {
+    const { guard } = setup({ status: 'PENDING_APPROVAL', trialEndsAt: null });
+    const err = await refusal(runAs(guard, method));
+    expect(err.code).toBe(ErrorCode.TENANT_PENDING_APPROVAL);
+    expect(err.getStatus()).toBe(403);
+  });
+
   it('refuses a write on a TRIAL whose trial ended yesterday, with TENANT_READ_ONLY', async () => {
     const { guard } = setup({ status: 'TRIAL', trialEndsAt: new Date(Date.now() - DAY) });
     const err = await refusal(runAs(guard, 'POST'));

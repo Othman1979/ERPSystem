@@ -106,7 +106,9 @@ export class TenantStatusService {
       where: { status: 'TRIAL', trialEndsAt: { lt: now } },
       select: { id: true, name: true, status: true, trialEndsAt: true },
     });
-    for (const t of trials) await move(t, 'SUSPENDED', `trial ended ${t.trialEndsAt!.toISOString()}`);
+    for (const t of trials) {
+      await move({ id: t.id, name: t.name, status: 'TRIAL' }, 'SUSPENDED', `trial ended ${t.trialEndsAt!.toISOString()}`);
+    }
 
     // Paid tenants: the latest PAID period decides. Registration also writes
     // a period on the TRIAL plan; the trial itself is tenant.trialEndsAt.
@@ -130,10 +132,12 @@ export class TenantStatusService {
       // Set by hand without a subscription: grace counts from the status change.
       const end = last ? dateOnly(last.periodEnd) : null;
       if (t.status === 'ACTIVE' && end !== null && end < today) {
-        await move(t, 'PAST_DUE', `period ended ${end}`);
+        await move({ id: t.id, name: t.name, status: 'ACTIVE' }, 'PAST_DUE', `period ended ${end}`);
       } else if (t.status === 'PAST_DUE') {
         const from = end ?? (t.statusChangedAt ? ammanDay(t.statusChangedAt) : today);
-        if (addDays(from, grace) < today) await move(t, 'SUSPENDED', `grace of ${grace} days after ${from} ended`);
+        if (addDays(from, grace) < today) {
+          await move({ id: t.id, name: t.name, status: 'PAST_DUE' }, 'SUSPENDED', `grace of ${grace} days after ${from} ended`);
+        }
       }
     }
 
