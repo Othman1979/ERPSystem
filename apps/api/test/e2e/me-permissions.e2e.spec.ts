@@ -93,6 +93,11 @@ describe('GET /me permissions (erp_test)', () => {
     const permissions: string[] = res.body.currentMembership.permissions;
     expect(permissions).toEqual(sorted(ROLE_PERMISSIONS.OWNER!));
     expect(permissions).toContain(PERMISSIONS.USER_MANAGE);
+    expect(permissions).toEqual(expect.arrayContaining([
+      PERMISSIONS.CONSIGNMENT_RECEIVE,
+      PERMISSIONS.CONSIGNMENT_SETTLE,
+      PERMISSIONS.CONSIGNMENT_PRICE,
+    ]));
     expect(permissions).not.toContain(PERMISSIONS.PLATFORM_ADMIN);
   });
 
@@ -104,6 +109,11 @@ describe('GET /me permissions (erp_test)', () => {
     expect(permissions).toEqual(sorted(ROLE_PERMISSIONS.ACCOUNTANT!));
     expect(permissions).not.toContain(PERMISSIONS.USER_MANAGE);
     expect(permissions).toContain(PERMISSIONS.JOURNAL_POST);
+    expect(permissions).toEqual(expect.arrayContaining([
+      PERMISSIONS.CONSIGNMENT_RECEIVE,
+      PERMISSIONS.CONSIGNMENT_SETTLE,
+      PERMISSIONS.CONSIGNMENT_PRICE,
+    ]));
 
     // What /me says is what the guard enforces.
     const users = await api().get('/api/v1/users').set(auth(xTokenA));

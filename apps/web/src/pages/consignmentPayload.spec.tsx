@@ -17,6 +17,7 @@ describe('consignmentSettlementBody', () => {
           sourceLineId: 'line-1', saleDate: '2026-11-20', qty: '3.000000',
           returnedQty: '0', invoicedQty: '0',
           createdAt: '2026-11-20T00:00:00.000Z', openQty: '3.000000',
+          agreedPrice: null,
           sourceNo: 'INV-42',
           item: { id: 'item-1', code: 'A', nameAr: 'صنف', nameEn: 'Item' },
         },
@@ -37,27 +38,29 @@ describe('consignmentSettlementBody', () => {
 });
 
 describe('updateConsignmentSelection', () => {
+  const openSale = (id: string, openQty: string, agreedPrice: string | null = null): ConsignmentOpenSaleResponseDto => ({
+    id,
+    tenantId: 'tenant-1',
+    companyId: 'company-1',
+    warehouseId: 'warehouse-1',
+    supplierId: 'supplier-1',
+    supplier: { id: 'supplier-1', nameAr: 'مورد', nameEn: 'Supplier' },
+    itemId: 'item-1',
+    sourceType: 'SALES_INVOICE',
+    sourceId: 'invoice-1',
+    sourceLineId: 'line-1',
+    saleDate: '2026-11-20',
+    qty: openQty,
+    returnedQty: '0',
+    invoicedQty: '0',
+    createdAt: '2026-11-20T00:00:00.000Z',
+    openQty,
+    agreedPrice,
+    sourceNo: 'INV-42',
+    item: { id: 'item-1', code: 'A', nameAr: 'صنف', nameEn: 'Item' },
+  });
+
   it('selects and clears the current page while preserving edits and other pages', () => {
-    const openSale = (id: string, openQty: string): ConsignmentOpenSaleResponseDto => ({
-      id,
-      tenantId: 'tenant-1',
-      companyId: 'company-1',
-      warehouseId: 'warehouse-1',
-      supplierId: 'supplier-1',
-      supplier: { id: 'supplier-1', nameAr: 'مورد', nameEn: 'Supplier' },
-      itemId: 'item-1',
-      sourceType: 'SALES_INVOICE',
-      sourceId: 'invoice-1',
-      sourceLineId: 'line-1',
-      saleDate: '2026-11-20',
-      qty: openQty,
-      returnedQty: '0',
-      invoicedQty: '0',
-      createdAt: '2026-11-20T00:00:00.000Z',
-      openQty,
-      sourceNo: 'INV-42',
-      item: { id: 'item-1', code: 'A', nameAr: 'صنف', nameEn: 'Item' },
-    });
     const page = [openSale('sale-1', '3.000000'), openSale('sale-2', '2.000000')];
     const otherPageSale = openSale('sale-3', '4.000000');
     const current = {
@@ -72,5 +75,21 @@ describe('updateConsignmentSelection', () => {
 
     const cleared = updateConsignmentSelection(selected, page, false);
     expect(cleared).toEqual({ 'sale-3': current['sale-3'] });
+  });
+
+  it('prefills the editable settlement price from the agreed price', () => {
+    const pricedSale = openSale('sale-priced', '3.000000', '10.000000');
+    const prefilled = updateConsignmentSelection({}, [pricedSale], true);
+    expect(prefilled['sale-priced']).toEqual({
+      sale: pricedSale,
+      qty: '3.000000',
+      unitPrice: '10.000000',
+    });
+    const edited = updateConsignmentSelection(
+      { 'sale-priced': { ...prefilled['sale-priced']!, unitPrice: '11.000000' } },
+      [pricedSale],
+      true,
+    );
+    expect(edited['sale-priced']?.unitPrice).toBe('11.000000');
   });
 });

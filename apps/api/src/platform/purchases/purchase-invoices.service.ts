@@ -1,5 +1,7 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
+import { ClsServiceManager } from 'nestjs-cls';
 import { currentCompanySqlFilter } from '../../common/cls/current-company.js';
+import type { RequestContext } from '../../common/cls/cls.types.js';
 import { Decimal, round3, round6, sum } from '../../common/decimal/decimal.utils.js';
 import {
   assertBranchAllowed,
@@ -13,6 +15,7 @@ import { withLineCounts } from '../../common/paging/line-counts.js';
 import { orderByOf, pageWindow } from '../../common/paging/page-query.dto.js';
 import { DomainError } from '../../common/errors/domain.error.js';
 import { ErrorCode } from '../../common/errors/error-codes.js';
+import { PERMISSIONS } from '../../common/permissions/permissions.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { PrismaService } from '../../prisma/prisma.service.js';
 import { AuditService } from '../../common/audit/audit.service.js';
@@ -552,6 +555,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
     const pricesIncludeTax = await this.support.pricesIncludeTax(db);
     const lines = await this.resolveInvoiceLines(db, tenantId, companyId, dto, pricesIncludeTax);
     await this.assertHeader(db, companyId, dto, lines);
+    this.assertConsignmentSettlePermission(dto.consignmentSettlement === true);
     this.assertReceiptLinksNeedOrder(order, lines);
     if (order) this.assertOrderHeader(order, dto);
     const costCenterId = dto.costCenterId ? BigInt(dto.costCenterId) : (order?.costCenterId ?? null);
@@ -644,6 +648,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
     }
     const lines = await this.resolveInvoiceLines(db, tenantId, companyId, headerDto, pricesIncludeTax);
     await this.assertHeader(db, companyId, headerDto, lines);
+    this.assertConsignmentSettlePermission(inv.consignmentSettlement);
     this.assertReceiptLinksNeedOrder(order, lines);
     if (order) this.assertOrderHeader(order, dto);
     const costCenterId = dto.costCenterId ? BigInt(dto.costCenterId) : (order?.costCenterId ?? null);
@@ -977,7 +982,11 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
           throw new DomainError(ErrorCode.VALIDATION, 'Every settlement invoice line must reference a temporary-receipt sale');
         }
         const supplierId = await this.ledger.consignmentSupplierOf(tx, companyId, draft.warehouseId);
-        if (supplierId === null || supplierId !== draft.supplierId) {
+        if (supplierId === null) {
+          throw new DomainError(ErrorCode.CONSIGNMENT_WAREHOUSE_NOT_ALLOWED, 'Temporary-receipt settlement requires a temporary warehouse');
+        }
+        this.assertConsignmentSettlePermission(true);
+        if (supplierId !== draft.supplierId) {
           throw new DomainError(ErrorCode.VALIDATION, 'The invoice supplier must match the temporary warehouse supplier');
         }
         const saleIds = [...new Set(draft.lines.map((line) => line.consignmentSaleId!))];
@@ -1981,6 +1990,15 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
       if (!acc) {
         throw new DomainError(ErrorCode.VALIDATION, 'cashAccountId must be an active cash/bank account');
       }
+    }
+  }
+
+  private assertConsignmentSettlePermission(settlement: boolean): void {
+    if (
+      settlement &&
+      !ClsServiceManager.getClsService<RequestContext>().get('permissions')?.has(PERMISSIONS.CONSIGNMENT_SETTLE)
+    ) {
+      throw new DomainError(ErrorCode.FORBIDDEN, `Missing permission: ${PERMISSIONS.CONSIGNMENT_SETTLE}`);
     }
   }
 

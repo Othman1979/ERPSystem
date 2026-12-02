@@ -84,7 +84,8 @@ describe('minProcurementLevel on routes and menu items (ADR-024 §2.3)', () => {
     const consignment = ALL_ROUTES.find((r) => r.key === 'consignment')!;
     expect(routeIsAvailable(consignment, canAll, false)).toBe(false);
     expect(routeIsAvailable(consignment, canAll, true)).toBe(true);
-    expect(routeIsAvailable(consignment, (permission) => permission === PERMISSIONS.PURCHASE_MANAGE, true)).toBe(true);
+    expect(routeIsAvailable(consignment, (permission) => permission === PERMISSIONS.PURCHASE_MANAGE, true)).toBe(false);
+    expect(routeIsAvailable(consignment, (permission) => permission === PERMISSIONS.CONSIGNMENT_SETTLE, true)).toBe(true);
     expect(routeIsAvailable(consignment, (permission) => permission === PERMISSIONS.REPORTS_VIEW, true)).toBe(true);
     expect(routeIsAvailable(consignment, () => false, true)).toBe(false);
     expect(allowedGroups(APP_GROUPS, canAll, undefined, true, false).flatMap((g) => g.routes).some((r) => r.key === 'consignment')).toBe(false);

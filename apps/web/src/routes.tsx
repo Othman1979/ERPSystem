@@ -441,7 +441,7 @@ export const APP_GROUPS: AppGroup[] = [
         label: 'nav.consignment',
         icon: <ReconciliationOutlined />,
         element: <ConsignmentPage />,
-        anyPermissions: [PERMISSIONS.PURCHASE_MANAGE, PERMISSIONS.REPORTS_VIEW],
+        anyPermissions: [PERMISSIONS.CONSIGNMENT_SETTLE, PERMISSIONS.REPORTS_VIEW],
         feature: 'consignment',
         section: 'nav.sectionMovements',
       },

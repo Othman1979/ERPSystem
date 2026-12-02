@@ -30,21 +30,21 @@ export class GoodsNotesController {
   }
 
   @Post()
-  @RequirePermission(PERMISSIONS.STOCK_MOVEMENT)
+  @RequirePermission(PERMISSIONS.STOCK_MOVEMENT, PERMISSIONS.CONSIGNMENT_RECEIVE)
   @ApiCreatedResponse({ type: GoodsNoteDetailDto })
   create(@Body() dto: CreateGoodsNoteDto) {
     return this.notes.create(dto);
   }
 
   @Put(':id')
-  @RequirePermission(PERMISSIONS.STOCK_MOVEMENT)
+  @RequirePermission(PERMISSIONS.STOCK_MOVEMENT, PERMISSIONS.CONSIGNMENT_RECEIVE)
   @ApiOkResponse({ type: GoodsNoteDetailDto })
   update(@Param('id') id: string, @Body() dto: CreateGoodsNoteDto) {
     return this.notes.update(BigInt(id), dto);
   }
 
   @Delete(':id')
-  @RequirePermission(PERMISSIONS.STOCK_MOVEMENT)
+  @RequirePermission(PERMISSIONS.STOCK_MOVEMENT, PERMISSIONS.CONSIGNMENT_RECEIVE)
   @ApiOkResponse({ type: DeletedDto })
   delete(@Param('id') id: string) {
     return this.notes.deleteDraft(BigInt(id));
@@ -52,7 +52,7 @@ export class GoodsNotesController {
 
   @Post(':id/post')
   @RequiresIdempotencyKey()
-  @RequirePermission(PERMISSIONS.STOCK_MOVEMENT)
+  @RequirePermission(PERMISSIONS.STOCK_MOVEMENT, PERMISSIONS.CONSIGNMENT_RECEIVE)
   @ApiCreatedResponse({ type: GoodsNoteDetailDto })
   post(@Param('id') id: string) {
     return this.notes.post(BigInt(id));

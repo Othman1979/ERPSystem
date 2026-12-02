@@ -78,6 +78,9 @@ export class ConsignmentOpenSaleResponseDto {
   @ApiProperty()
   openQty!: string;
 
+  @ApiProperty({ type: String, nullable: true })
+  agreedPrice!: string | null;
+
   @ApiProperty({ type: ConsignmentItemResponseDto })
   item!: ConsignmentItemResponseDto;
 }

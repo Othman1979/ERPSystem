@@ -6,6 +6,9 @@ const CODES = [
   'tenant.read',
   'journal.post',
   'item.manage',
+  'consignment.receive',
+  'consignment.settle',
+  'consignment.price',
   'sales.post',
   'purchase_request.manage',
   'treasury.manage',
@@ -17,7 +20,7 @@ describe('RolesTab permission groups', () => {
     expect(groupPermissions(CODES)).toEqual([
       { group: 'general', codes: ['tenant.read', 'reports.view'] },
       { group: 'accounting', codes: ['journal.post'] },
-      { group: 'inventory', codes: ['item.manage'] },
+      { group: 'inventory', codes: ['item.manage', 'consignment.receive', 'consignment.settle', 'consignment.price'] },
       { group: 'sales', codes: ['sales.post'] },
       { group: 'purchasing', codes: ['purchase_request.manage'] },
       { group: 'treasury', codes: ['treasury.manage'] },

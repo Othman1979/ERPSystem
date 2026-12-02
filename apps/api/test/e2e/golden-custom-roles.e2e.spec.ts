@@ -87,6 +87,11 @@ describe('custom roles (erp_test)', () => {
       expect(res.body.assignable).not.toContain(code);
     }
     expect(res.body.assignable).toContain('warehouse.manage');
+    expect(res.body.assignable).toEqual(expect.arrayContaining([
+      'consignment.receive',
+      'consignment.settle',
+      'consignment.price',
+    ]));
     for (const bad of ['user.manage', 'platform.admin', 'purchase.approve']) {
       const r = await api().post('/api/v1/roles/custom').set(auth(ownerA)).send({ code: 'BAD', nameAr: 'x', permissions: [bad] });
       expect(r.status).toBe(400);
@@ -97,9 +102,9 @@ describe('custom roles (erp_test)', () => {
     const res = await api()
       .post('/api/v1/roles/custom')
       .set(auth(ownerA))
-      .send({ code: 'CLERK', nameAr: 'كاتب', nameEn: 'Clerk', permissions: ['reports.view', 'parties.manage'] });
+      .send({ code: 'CLERK', nameAr: 'كاتب', nameEn: 'Clerk', permissions: ['reports.view', 'parties.manage', 'consignment.price'] });
     expect(res.status).toBe(201);
-    expect(res.body.permissions).toEqual(['parties.manage', 'reports.view', 'tenant.read']);
+    expect(res.body.permissions).toEqual(['consignment.price', 'parties.manage', 'reports.view', 'tenant.read']);
     expect(res.body.memberCount).toBe(0);
     roleId = res.body.id;
     const dup = await api().post('/api/v1/roles/custom').set(auth(ownerA)).send({ code: 'CLERK', nameAr: 'y', permissions: [] });
@@ -113,7 +118,7 @@ describe('custom roles (erp_test)', () => {
     expect(assign.body.customRole).toMatchObject({ id: roleId, code: 'CLERK' });
     const m = await me(xToken);
     expect(m.roleCode).toBe('VIEWER');
-    expect(m.permissions).toEqual(['parties.manage', 'reports.view', 'tenant.read']);
+    expect(m.permissions).toEqual(['consignment.price', 'parties.manage', 'reports.view', 'tenant.read']);
     expect((await api().post('/api/v1/warehouses').set(auth(xToken)).send({ code: `W${RUN}`, nameAr: 'w' })).status).toBe(403);
   });
 

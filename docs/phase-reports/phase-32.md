@@ -57,3 +57,12 @@ No new operational commands were added. The local preview is supplied separately
 ## 7. Decisions
 
 No deviation from ADR-047 is known. The internal migration, tables, enums, routes, error codes, and mapping keys retain their `consignment` naming.
+
+## 8. Amendment (agreed price and permissions)
+
+- **TP1:** a receipt of 10 at agreed 10.000 remains zero-cost and journal-free; selling 3 and settling at 10.000 posts COGS 30.000, input VAT 4.800 and supplier control 34.800 without moving stock.
+- **TP2:** open-sales prefill uses the latest dated posted receipt price for the same item and warehouse.
+- **TP3:** the accountant can edit the prefill; settlement accounting follows the entered price.
+- **TP4:** an omitted price stays null; an agreed price on a GRN is rejected.
+- **TP5:** receive, settle and price permissions control writes, open-sales, visibility and price preservation on draft updates.
+- **TP6:** tenant B cannot read tenant A's receipt or affect A's price prefill; trial balance remains balanced and `stock:verify` is clean.
