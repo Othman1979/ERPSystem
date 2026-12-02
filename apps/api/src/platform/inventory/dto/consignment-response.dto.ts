@@ -26,7 +26,7 @@ export class ConsignmentSupplierResponseDto {
   nameEn!: string | null;
 }
 
-export class ConsignmentOpenSaleResponseDto {
+export class ConsignmentSaleRowResponseDto {
   @ApiProperty()
   id!: string;
 
@@ -78,11 +78,13 @@ export class ConsignmentOpenSaleResponseDto {
   @ApiProperty()
   openQty!: string;
 
-  @ApiProperty({ type: String, nullable: true })
-  agreedPrice!: string | null;
-
   @ApiProperty({ type: ConsignmentItemResponseDto })
   item!: ConsignmentItemResponseDto;
+}
+
+export class ConsignmentOpenSaleResponseDto extends ConsignmentSaleRowResponseDto {
+  @ApiProperty({ type: String, nullable: true })
+  agreedPrice!: string | null;
 }
 
 export class ConsignmentStatementResponseDto {
@@ -111,7 +113,7 @@ export class ConsignmentStatementResponseDto {
   openQty!: string;
 }
 
-export class ConsignmentAgingResponseDto extends ConsignmentOpenSaleResponseDto {
+export class ConsignmentAgingResponseDto extends ConsignmentSaleRowResponseDto {
   @ApiProperty()
   ageDays!: number;
 

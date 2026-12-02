@@ -3708,9 +3708,9 @@ export interface ConsignmentOpenSaleResponseDto {
   invoicedQty: string;
   createdAt: string;
   openQty: string;
+  item: ConsignmentItemResponseDto;
   /** @nullable */
   agreedPrice: string | null;
-  item: ConsignmentItemResponseDto;
 }
 
 export interface ConsignmentOpenSaleResponseDtoPage {
@@ -3769,8 +3769,6 @@ export interface ConsignmentAgingResponseDto {
   invoicedQty: string;
   createdAt: string;
   openQty: string;
-  /** @nullable */
-  agreedPrice: string | null;
   item: ConsignmentItemResponseDto;
   ageDays: number;
   ageBucket: ConsignmentAgingResponseDtoAgeBucket;

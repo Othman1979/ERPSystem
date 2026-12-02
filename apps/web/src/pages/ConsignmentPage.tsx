@@ -31,8 +31,9 @@ import { codeAndName, displayName } from '../i18n/displayName';
 import { consignmentSettlementBody, updateConsignmentSelection } from './consignmentPayload';
 
 type Supplier = { id: string; code: string; nameAr: string; nameEn: string | null };
+type ConsignmentSourceRow = Pick<ConsignmentOpenSaleResponseDto, 'sourceType' | 'sourceNo' | 'sourceId'>;
 
-const sourceLabel = (row: ConsignmentOpenSaleResponseDto, t: (key: string) => string) =>
+const sourceLabel = (row: ConsignmentSourceRow, t: (key: string) => string) =>
   `${t(row.sourceType === 'SALES_INVOICE' ? 'consignment.salesInvoice' : 'consignment.stockCount')} ${row.sourceNo ?? `#${row.sourceId}`}`;
 
 export function ConsignmentPage() {
