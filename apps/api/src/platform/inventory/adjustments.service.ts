@@ -268,7 +268,25 @@ export class AdjustmentsService {
         qtyIn: wantsIn ? line.qty : '0', qtyOut: wantsIn ? '0' : line.qty,
         unitCost: wantsIn ? (line.unitCost ?? null) : null, description: line.description ?? null,
       })) });
-      await this.audit.log({ action: 'stock_adjustment.update_draft', entityType: 'stock_adjustment', entityId: id, before: { adjustmentDate: before.adjustmentDate, lines: before.lines }, after: { adjustmentDate: dto.adjustmentDate, lines: dto.lines } }, tx);
+      await this.audit.log({
+        action: 'stock_adjustment.update_draft',
+        entityType: 'stock_adjustment',
+        entityId: id,
+        before: {
+          adjustmentDate: before.adjustmentDate.toISOString().slice(0, 10),
+          warehouseId: before.warehouseId.toString(),
+          adjustmentType: before.adjustmentType,
+          description: before.description,
+          lines: before.lines.map((line) => ({
+            itemId: line.itemId.toString(),
+            qtyIn: line.qtyIn.toString(),
+            qtyOut: line.qtyOut.toString(),
+            unitCost: line.unitCost?.toString() ?? null,
+            description: line.description,
+          })),
+        },
+        after: { adjustmentDate: dto.adjustmentDate, lines: dto.lines },
+      }, tx);
     }, POSTING_TX_OPTIONS);
     return this.get(id);
   }

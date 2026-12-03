@@ -125,6 +125,36 @@ describe('draft document editing', () => {
     expect(tb.body.balanced).toBe(true);
   }
 
+  async function assertUpdateAudit(action: string, entityType: string, entityId: string) {
+    const rows = (await db.query(
+      `SELECT CAST(before_json AS CHAR) AS before_json
+         FROM audit_logs
+        WHERE tenant_id = ? AND action = ? AND entity_type = ? AND entity_id = ?
+        ORDER BY id DESC LIMIT 1`,
+      [tenantId, action, entityType, entityId],
+    )) as { before_json: string | null }[];
+    expect(rows).toHaveLength(1);
+    const before = JSON.parse(rows[0].before_json ?? '{}') as {
+      [key: string]: unknown;
+      lines: { [key: string]: unknown }[];
+    };
+    expect(Array.isArray(before.lines)).toBe(true);
+    expect(typeof before.lines[0].itemId).toBe('string');
+    if (entityType.endsWith('_return')) {
+      expect(typeof before.originalInvoiceId).toBe('string');
+      expect(typeof before.lines[0].originalLineId).toBe('string');
+    }
+    if (entityType === 'stock_adjustment') {
+      expect(typeof before.warehouseId).toBe('string');
+      expect(before.adjustmentDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    }
+    if (entityType === 'stock_transfer') {
+      expect(typeof before.fromWarehouseId).toBe('string');
+      expect(typeof before.toWarehouseId).toBe('string');
+      expect(before.transferDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    }
+  }
+
   const returnBody = (invoiceId: string, lineId: string, qty: string, date: string) => ({
     returnDate: date,
     originalInvoiceId: invoiceId,
@@ -185,6 +215,7 @@ describe('draft document editing', () => {
       api().get(`/api/v1/sales-returns/${draft.id}`).set(auth(tokenB)),
     ]);
     expect(updated.status).toBe(200);
+    await assertUpdateAudit('sales_return.update_draft', 'sales_return', draft.id);
     expect(hidden.status).toBe(404);
     expect((await api().get(`/api/v1/sales-returns/${draft.id}`).set(auth(token))).body.returnDate).toContain('2025-01-05');
     expect(updated.body.lines[0].qty).toBe('2');
@@ -222,6 +253,7 @@ describe('draft document editing', () => {
       api().get(`/api/v1/purchase-returns/${draft.id}`).set(auth(tokenB)),
     ]);
     expect(updated.status).toBe(200);
+    await assertUpdateAudit('purchase_return.update_draft', 'purchase_return', draft.id);
     expect(hidden.status).toBe(404);
     expect(updated.body.lines[0].qty).toBe('2');
     expect(new Decimal(updated.body.grandTotal).eq(updated.body.lines.reduce(
@@ -262,6 +294,7 @@ describe('draft document editing', () => {
       api().get(`/api/v1/stock-adjustments/${draft.id}`).set(auth(tokenB)),
     ]);
     expect(updated.status).toBe(200);
+    await assertUpdateAudit('stock_adjustment.update_draft', 'stock_adjustment', draft.id);
     expect(hidden.status).toBe(404);
     expect(updated.body.adjustmentDate).toContain('2025-03-03');
     expect(new Decimal(updated.body.lines[0].qtyIn).eq(4)).toBe(true);
@@ -297,6 +330,7 @@ describe('draft document editing', () => {
       api().get(`/api/v1/stock-transfers/${draft.id}`).set(auth(tokenB)),
     ]);
     expect(updated.status).toBe(200);
+    await assertUpdateAudit('stock_transfer.update_draft', 'stock_transfer', draft.id);
     expect(hidden.status).toBe(404);
     expect(updated.body.transferDate).toContain('2025-04-04');
     expect(updated.body.lines[0].qty).toBe('3');

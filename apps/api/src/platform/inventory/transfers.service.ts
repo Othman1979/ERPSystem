@@ -291,7 +291,16 @@ export class TransfersService {
         action: 'stock_transfer.update_draft',
         entityType: 'stock_transfer',
         entityId: id,
-        before: { transferDate: before.transferDate, fromWarehouseId: before.fromWarehouseId, toWarehouseId: before.toWarehouseId, lines: before.lines },
+        before: {
+          transferDate: before.transferDate.toISOString().slice(0, 10),
+          fromWarehouseId: before.fromWarehouseId.toString(),
+          toWarehouseId: before.toWarehouseId.toString(),
+          description: before.description,
+          lines: before.lines.map((line) => ({
+            itemId: line.itemId.toString(),
+            qty: line.qty.toString(),
+          })),
+        },
         after: { transferDate: dto.transferDate, fromWarehouseId: fromId.toString(), toWarehouseId: toId.toString(), lines: dto.lines },
       }, tx);
     }, POSTING_TX_OPTIONS);

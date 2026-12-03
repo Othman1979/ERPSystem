@@ -467,7 +467,21 @@ export class SalesReturnsService {
       });
       await this.audit.log({
         action: 'sales_return.update_draft', entityType: 'sales_return', entityId: id,
-        before: { returnDate: before.returnDate.toISOString().slice(0, 10), reason: before.reason, lines: before.lines },
+        before: {
+          returnDate: before.returnDate.toISOString().slice(0, 10),
+          originalInvoiceId: before.originalInvoiceId.toString(),
+          cashAccountId: before.cashAccountId?.toString() ?? null,
+          costCenterId: before.costCenterId?.toString() ?? null,
+          reason: before.reason,
+          lines: before.lines.map((line) => ({
+            itemId: line.itemId.toString(),
+            originalLineId: line.originalLineId.toString(),
+            qty: line.qty.toString(),
+            qtyBase: line.qtyBase.toString(),
+            unitPrice: line.unitPrice.toString(),
+            unitCost: line.unitCost?.toString() ?? null,
+          })),
+        },
         after: { returnDate: dto.returnDate, reason: dto.reason ?? null, lines: dto.lines, ...totals },
       }, tx);
     }, POSTING_TX_OPTIONS));

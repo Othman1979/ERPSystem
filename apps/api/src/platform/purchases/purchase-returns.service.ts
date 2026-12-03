@@ -451,7 +451,21 @@ export class PurchaseReturnsService {
       });
       await this.audit.log({
         action: 'purchase_return.update_draft', entityType: 'purchase_return', entityId: id,
-        before: { returnDate: before.returnDate.toISOString().slice(0, 10), reason: before.reason, lines: before.lines },
+        before: {
+          returnDate: before.returnDate.toISOString().slice(0, 10),
+          originalInvoiceId: before.originalInvoiceId.toString(),
+          warehouseId: before.warehouseId?.toString() ?? null,
+          cashAccountId: before.cashAccountId?.toString() ?? null,
+          costCenterId: before.costCenterId?.toString() ?? null,
+          reason: before.reason,
+          lines: before.lines.map((line) => ({
+            itemId: line.itemId.toString(),
+            originalLineId: line.originalLineId.toString(),
+            qty: line.qty.toString(),
+            qtyBase: line.qtyBase.toString(),
+            unitCost: line.unitCost.toString(),
+          })),
+        },
         after: { returnDate: dto.returnDate, reason: dto.reason ?? null, lines: dto.lines, ...totals },
       }, tx);
     }, POSTING_TX_OPTIONS));
