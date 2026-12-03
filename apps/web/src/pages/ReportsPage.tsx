@@ -3,7 +3,7 @@ import { PrinterOutlined } from '@ant-design/icons';
 import { Button, Card, Select, Switch, Table, Tag, type TabsProps } from 'antd';
 import { DatePicker } from '../components/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import {
@@ -460,7 +460,7 @@ export function ReportsPage() {
     <div>
       <PageHeader title={String(activeReport?.label ?? t('reports.title'))} />
       <Card>
-        {activeReport?.children}
+        {activeReport?.children && <Fragment key={activeReport.key}>{activeReport.children}</Fragment>}
         {!allBranches && (
           <div className="report-meta">
             <span>{t('reports.branchScopedNote')}</span>

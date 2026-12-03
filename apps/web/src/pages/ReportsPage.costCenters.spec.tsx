@@ -142,6 +142,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root?.unmount());
   host?.remove();
+  window.localStorage.removeItem('erp.ribbonFolded');
   root = undefined;
   host = undefined;
   state.enabled = true;
@@ -153,6 +154,22 @@ describe('ReportsPage ribbon navigation', () => {
     await renderPage('/reports?tab=tb');
     expect(pageHeading()).toBe(i18n.t('reports.trialBalance'));
     expect(host?.querySelector('[role="tab"]')).toBeNull();
+  });
+
+  it('resets the trade grouping when switching from sales to purchases', async () => {
+    window.localStorage.setItem('erp.ribbonFolded', '0');
+    await renderPage('/reports?tab=sales', true);
+    const customerGroup = [...(host?.querySelectorAll<HTMLElement>('.ant-segmented-item') ?? [])]
+      .find((item) => item.textContent === i18n.t('reports.byCustomer'));
+    expect(customerGroup).toBeTruthy();
+    act(() => customerGroup!.click());
+    expect(host?.querySelector('.ant-segmented-item-selected')?.textContent).toBe(i18n.t('reports.byCustomer'));
+
+    const purchasesLink = host?.querySelector<HTMLAnchorElement>('a[href="/reports?tab=purchases"]');
+    expect(purchasesLink).toBeTruthy();
+    act(() => purchasesLink!.click());
+    await until(() => expect(host?.querySelector('[data-testid="location-search"]')?.textContent).toBe('?tab=purchases'));
+    await until(() => expect(host?.querySelector('.ant-segmented-item-selected')?.textContent).toBe(i18n.t('reports.byMonth')));
   });
 
   it('keeps the cost-centre report available when the feature is enabled', async () => {
