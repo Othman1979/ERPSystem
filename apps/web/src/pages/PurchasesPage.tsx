@@ -377,7 +377,7 @@ function PurchaseInvoicesTab() {
       width: 72,
       render: (_: unknown, invoice: PurchaseInvoiceListItemDto) => (
         <span onClick={(e) => e.stopPropagation()}>
-          {invoice.status === 'DRAFT' && can(PERMISSIONS.PURCHASE_MANAGE) && (
+          {invoice.status === 'DRAFT' && !invoice.purchaseOrderId && can(PERMISSIONS.PURCHASE_MANAGE) && (
             <EditRowButton
               onClick={() => {
                 setInvoiceId(invoice.id);

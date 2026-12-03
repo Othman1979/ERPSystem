@@ -106,6 +106,7 @@ const LIST_ITEMS = [
     grandTotal: '120.000',
     paidAmount: '0.000',
     status: 'DRAFT',
+    purchaseOrderId: 'po-7',
   },
   {
     id: 'inv-2',
@@ -116,6 +117,7 @@ const LIST_ITEMS = [
     grandTotal: '60.000',
     paidAmount: '0.000',
     status: 'DRAFT',
+    purchaseOrderId: null,
   },
   {
     id: 'inv-3',
@@ -126,6 +128,7 @@ const LIST_ITEMS = [
     grandTotal: '60.000',
     paidAmount: '0.000',
     status: 'POSTED',
+    purchaseOrderId: null,
   },
 ];
 
@@ -223,15 +226,17 @@ function confirmOk() {
 describe('PurchasesPage: approve the price difference of a bill', () => {
   it('shows draft-only pencils and opens a draft invoice in the form', async () => {
     await mount();
-    expect(host.querySelectorAll('button[aria-label="Edit"]')).toHaveLength(2);
+    expect(host.querySelectorAll('button[aria-label="Edit"]')).toHaveLength(1);
 
-    const row = [...host.querySelectorAll('tr')].find((tr) => tr.textContent?.includes('PI-1'))!;
+    const orderBilledRow = [...host.querySelectorAll('tr')].find((tr) => tr.textContent?.includes('PI-1'))!;
+    expect(orderBilledRow.querySelector('button[aria-label="Edit"]')).toBeNull();
+    const row = [...host.querySelectorAll('tr')].find((tr) => tr.textContent?.includes('PI-2'))!;
     act(() => row.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!.click());
     await settle();
 
     expect(acquire).toHaveBeenCalledWith(
       'PURCHASE_INVOICE',
-      'inv-1',
+      'inv-2',
       expect.objectContaining({ headers: expect.any(Object) }),
     );
   });
