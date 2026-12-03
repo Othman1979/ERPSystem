@@ -22,6 +22,7 @@ import { PERMISSIONS } from '../auth/permissions';
 import { DatePicker } from '../components/DatePicker';
 import { EmptyCta } from '../components/EmptyCta';
 import { PageHeader } from '../components/PageHeader';
+import { PICKER_PAGE_SIZE, RemoteSelect } from '../components/RemoteSelect';
 import { ResponsiveTable } from '../components/ResponsiveTable';
 import { ReportCriteria, WinField, WinGroup } from '../components/WinForm';
 import { useCompany } from '../components/CompanyProfileForm';
@@ -99,6 +100,32 @@ function useConsignmentLookups() {
       .map((row) => ({ value: row.id, label: codeAndName(row) })),
     warehouses: warehouses.data ?? [],
   };
+}
+
+export function ConsignmentSupplierPicker({
+  value,
+  onChange,
+}: {
+  value?: string;
+  onChange: (value: string | undefined) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <RemoteSelect
+      queryKey={['consignment', 'supplier-picker']}
+      fetchOptions={(q, signal) =>
+        partiesControllerList(
+          { pageSize: PICKER_PAGE_SIZE, partyType: 'SUPPLIER', ...(q ? { q } : {}) },
+          { signal },
+        ).then((response) =>
+          response.data.items.map((row) => ({ value: row.id, label: codeAndName(row) })),
+        )
+      }
+      value={value}
+      onChange={onChange}
+      aria-label={t('purchases.supplier')}
+    />
+  );
 }
 
 function OpenSalesTab() {
@@ -308,7 +335,6 @@ function OpenSalesTab() {
 function StatementTab() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const lookups = useConsignmentLookups();
   const [supplierId, setSupplierId] = useState<string>();
   const [from, setFrom] = useState<Dayjs>(dayjs().startOf('year'));
   const [to, setTo] = useState<Dayjs>(dayjs());
@@ -335,7 +361,7 @@ function StatementTab() {
     <div>
       <ReportCriteria>
         <WinField label={t('purchases.supplier')}>
-          <Select allowClear showSearch optionFilterProp="label" value={supplierId} options={lookups.supplierOptions} onChange={setSupplierId} />
+          <ConsignmentSupplierPicker value={supplierId} onChange={setSupplierId} />
         </WinField>
         <WinField label={t('reports.from')}>
           <DatePicker value={from} onChange={(value) => value && setFrom(value)} />
