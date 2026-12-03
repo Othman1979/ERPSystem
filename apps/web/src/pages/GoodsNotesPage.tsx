@@ -288,6 +288,7 @@ export function GoodsNotesSection({
   };
 
   const openForEdit = async (id: string) => {
+    setUnlinkedDirty(false);
     setEditingLoadedId(null);
     const { data } = await goodsNotesControllerGet(id);
     queryClient.setQueryData(['goods-note', id], data);
@@ -300,6 +301,7 @@ export function GoodsNotesSection({
     setScreen('list');
     setEntryId(null);
     setEditingUnlinked(false);
+    setUnlinkedDirty(false);
   };
 
   useEffect(() => {
