@@ -425,13 +425,13 @@ export class SalesReturnsService {
       select: { status: true, originalInvoiceId: true, originalInvoice: { select: { branchId: true } } },
     });
     if (!head) throw DomainError.notFound('SalesReturn', id.toString());
+    assertBranchAllowed(head.originalInvoice.branchId);
     if (head.status !== 'DRAFT') {
       throw new DomainError(ErrorCode.CONFLICT, 'Only draft sales returns can be modified');
     }
     if (BigInt(dto.originalInvoiceId) !== head.originalInvoiceId) {
       throw new DomainError(ErrorCode.VALIDATION, "A return's original invoice is set when it is created and never changes");
     }
-    assertBranchAllowed(head.originalInvoice.branchId);
     await this.assertCashRefundAccount(companyId, dto);
 
     await this.support.withRetry(() => db.$transaction(async (tx) => {

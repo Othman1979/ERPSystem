@@ -230,8 +230,8 @@ export class AdjustmentsService {
     const companyId = await this.companyId(db);
     const head = await db.stockAdjustment.findFirst({ where: { id }, include: { warehouse: { select: { branchId: true } } } });
     if (!head) throw DomainError.notFound('StockAdjustment', id.toString());
-    if (head.status !== 'DRAFT') throw new DomainError(ErrorCode.CONFLICT, 'Only draft adjustments can be modified');
     assertBranchAllowed(head.warehouse.branchId);
+    if (head.status !== 'DRAFT') throw new DomainError(ErrorCode.CONFLICT, 'Only draft adjustments can be modified');
     const warehouse = await db.warehouse.findFirst({
       where: { id: BigInt(dto.warehouseId), companyId, isActive: true },
       select: { id: true, branchId: true, consignmentSupplierId: true },
