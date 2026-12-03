@@ -964,7 +964,7 @@ describe('Payroll PY1–PY3', () => {
       company.id,
     );
     expect(noPeriod.status).toBe(409);
-    expect(noPeriod.body.error.code).toBe('PERIOD_CLOSED');
+    expect(noPeriod.body.error.code).toBe('FISCAL_PERIOD_MISSING');
 
     const paid = h.ok(
       await act(tokenA, `payroll/runs/${draft.id}/pay`, { bankAccountId: bankAccount.id, date: '2033-01-31' }, company.id),

@@ -107,6 +107,7 @@ const STATUS_BY_CODE: Partial<Record<ErrorCode, HttpStatus>> = {
   [ErrorCode.RETURN_WAREHOUSE_MISMATCH]: HttpStatus.BAD_REQUEST,
   [ErrorCode.RETURN_WAREHOUSE_REQUIRED]: HttpStatus.BAD_REQUEST,
   [ErrorCode.UNBALANCED_ENTRY]: HttpStatus.BAD_REQUEST,
+  [ErrorCode.FISCAL_PERIOD_MISSING]: HttpStatus.CONFLICT,
   [ErrorCode.PERIOD_CLOSED]: HttpStatus.CONFLICT,
   [ErrorCode.STOCK_INSUFFICIENT]: HttpStatus.CONFLICT,
   [ErrorCode.CONSIGNMENT_DISABLED]: HttpStatus.CONFLICT,
