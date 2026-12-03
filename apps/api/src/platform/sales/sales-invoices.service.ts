@@ -602,8 +602,35 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
       },
       (dir) => ({ id: dir }),
     );
+    const window = pageWindow(query);
+    if (treasuryOnly) {
+      return db.$transaction(async (tx) => {
+        const invoices = await tx.salesInvoice.findMany({
+          where,
+          include: {
+            customer: { select: { id: true, code: true, nameAr: true, nameEn: true } },
+            warehouse: { select: { id: true, code: true, nameAr: true } },
+          },
+          orderBy,
+        });
+        const rows = await withLineCounts(invoices, 'invoiceId', (ids) =>
+          tx.salesInvoiceLine.groupBy({ by: ['invoiceId'], where: { invoiceId: { in: ids } }, _count: { _all: true } }),
+        );
+        const credited = await this.creditedFor(tx, rows.map((r) => r.id));
+        const outstanding = rows
+          .map((r) => withBalance(r, credited))
+          .filter((r) => new Decimal(r.outstanding).gt(0));
+        const skip = (window.page - 1) * window.pageSize;
+        return {
+          items: outstanding.slice(skip, skip + window.pageSize),
+          page: window.page,
+          pageSize: window.pageSize,
+          total: outstanding.length,
+        };
+      });
+    }
     // The rows, their credited returns and the total read on one snapshot (ADR-022 §3).
-    return findPage(db, pageWindow(query), {
+    return findPage(db, window, {
       rows: async (tx, window) => {
         const page = await tx.salesInvoice.findMany({
           where,
@@ -619,8 +646,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
           tx.salesInvoiceLine.groupBy({ by: ['invoiceId'], where: { invoiceId: { in: ids } }, _count: { _all: true } }),
         );
         const credited = await this.creditedFor(tx, rows.map((r) => r.id));
-        const balanced = rows.map((r) => withBalance(r, credited));
-        return treasuryOnly ? balanced.filter((r) => new Decimal(r.outstanding).gt(0)) : balanced;
+        return rows.map((r) => withBalance(r, credited));
       },
       count: (tx) => tx.salesInvoice.count({ where }),
     });

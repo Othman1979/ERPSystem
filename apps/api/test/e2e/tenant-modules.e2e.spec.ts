@@ -370,5 +370,109 @@ describe('tenant modules (shared tenancy)', () => {
     expect(denied.map((result) => [result.status, result.body.error.code])).toEqual(
       Array.from({ length: 6 }, () => [403, 'MODULE_NOT_ENABLED']),
     );
-  });
+
+    const pageCustomer = await api()
+      .post('/api/v1/parties')
+      .set(auth(ownerAToken))
+      .send({ code: `TM-PC-${RUN}`, nameAr: `Paged customer ${RUN}`, partyType: 'CUSTOMER' });
+    expect(pageCustomer.status).toBe(201);
+    const pageSupplier = await api()
+      .post('/api/v1/parties')
+      .set(auth(ownerAToken))
+      .send({ code: `TM-PS-${RUN}`, nameAr: `Paged supplier ${RUN}`, partyType: 'SUPPLIER' });
+    expect(pageSupplier.status).toBe(201);
+
+    const insertSalesInvoices = async (prefix: string, count: number) => {
+      const values: (string | bigint)[] = [];
+      const rows = Array.from({ length: count }, (_, index) => {
+        values.push(
+          tenantA,
+          companies[0]!.id,
+          `${prefix}${String(index).padStart(3, '0')}`,
+          pageCustomer.body.id,
+          warehouseResponse.body.id,
+        );
+        return "(?, ?, NULL, ?, '2026-01-01', ?, ?, 'CREDIT', 'POSTED', 10.000, 0.000, 10.000, 0.000, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))";
+      });
+      await db.query(
+        `INSERT INTO sales_invoices
+           (tenant_id, company_id, branch_id, invoice_no, invoice_date, customer_id, warehouse_id, payment_type,
+            status, net_total, tax_total, grand_total, paid_amount, posted_at, created_at, updated_at)
+         VALUES ${rows.join(', ')}`,
+        values,
+      );
+    };
+    const insertPurchaseInvoices = async (prefix: string, count: number) => {
+      const values: (string | bigint)[] = [];
+      const rows = Array.from({ length: count }, (_, index) => {
+        values.push(tenantA, companies[0]!.id, `${prefix}${String(index).padStart(3, '0')}`, pageSupplier.body.id);
+        return "(?, ?, NULL, ?, '2026-01-01', ?, 'CREDIT', 'POSTED', 10.000, 0.000, 10.000, 0.000, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))";
+      });
+      await db.query(
+        `INSERT INTO purchase_invoices
+           (tenant_id, company_id, branch_id, invoice_no, invoice_date, supplier_id, payment_type, status,
+            net_total, tax_total, grand_total, paid_amount, posted_at, created_at, updated_at)
+         VALUES ${rows.join(', ')}`,
+        values,
+      );
+    };
+
+    const closedSalesPrefix = `TM-SC-${RUN}-`;
+    const openSalesPrefix = `TM-SO-${RUN}-`;
+    const closedPurchasePrefix = `TM-PC-${RUN}-`;
+    const openPurchasePrefix = `TM-PO-${RUN}-`;
+    await insertSalesInvoices(closedSalesPrefix, 100);
+    await insertSalesInvoices(openSalesPrefix, 101);
+    await insertPurchaseInvoices(closedPurchasePrefix, 100);
+    await insertPurchaseInvoices(openPurchasePrefix, 101);
+
+    await db.query(
+      `INSERT INTO sales_returns
+         (tenant_id, company_id, return_date, original_invoice_id, customer_id, warehouse_id, refund_type, status,
+          net_total, tax_total, grand_total, posted_at, created_at, updated_at)
+       SELECT tenant_id, company_id, '2026-01-02', id, customer_id, warehouse_id, 'CREDIT', 'POSTED',
+              10.000, 0.000, 10.000, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3)
+         FROM sales_invoices
+        WHERE tenant_id = ? AND company_id = ? AND invoice_no LIKE ?`,
+      [tenantA, companies[0]!.id, `${closedSalesPrefix}%`],
+    );
+    await db.query(
+      `INSERT INTO purchase_returns
+         (tenant_id, company_id, return_date, original_invoice_id, supplier_id, warehouse_id, refund_type, status,
+          net_total, tax_total, grand_total, posted_at, created_at, updated_at)
+       SELECT tenant_id, company_id, '2026-01-02', id, supplier_id, NULL, 'CREDIT', 'POSTED',
+              10.000, 0.000, 10.000, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3)
+         FROM purchase_invoices
+        WHERE tenant_id = ? AND company_id = ? AND invoice_no LIKE ?`,
+      [tenantA, companies[0]!.id, `${closedPurchasePrefix}%`],
+    );
+
+    const pageQuery = (page: number) => `open=true&sort=invoiceDate&page=${page}&pageSize=100`;
+    const [salesPage1, salesPage2, purchasesPage1, purchasesPage2] = await Promise.all([
+      api().get(`/api/v1/sales-invoices?customerId=${pageCustomer.body.id}&${pageQuery(1)}`).set(auth(ownerAToken)),
+      api().get(`/api/v1/sales-invoices?customerId=${pageCustomer.body.id}&${pageQuery(2)}`).set(auth(ownerAToken)),
+      api().get(`/api/v1/purchase-invoices?supplierId=${pageSupplier.body.id}&${pageQuery(1)}`).set(auth(ownerAToken)),
+      api().get(`/api/v1/purchase-invoices?supplierId=${pageSupplier.body.id}&${pageQuery(2)}`).set(auth(ownerAToken)),
+    ]);
+    expect([salesPage1.status, salesPage2.status, purchasesPage1.status, purchasesPage2.status]).toEqual([
+      200, 200, 200, 200,
+    ]);
+    for (const page of [salesPage1.body, salesPage2.body, purchasesPage1.body, purchasesPage2.body]) {
+      expect(page.total).toBe(101);
+    }
+    expect(salesPage1.body.items).toHaveLength(100);
+    expect(salesPage2.body.items).toHaveLength(1);
+    expect(purchasesPage1.body.items).toHaveLength(100);
+    expect(purchasesPage2.body.items).toHaveLength(1);
+    expect(salesPage1.body.items.every((item: { outstanding: string }) => item.outstanding === '10.000')).toBe(true);
+    expect(salesPage2.body.items[0].outstanding).toBe('10.000');
+    expect(purchasesPage1.body.items.every((item: { outstanding: string }) => item.outstanding === '10.000')).toBe(true);
+    expect(purchasesPage2.body.items[0].outstanding).toBe('10.000');
+    expect(salesPage1.body.items.every((item: { invoiceNo: string }) => item.invoiceNo.startsWith(openSalesPrefix))).toBe(true);
+    expect(salesPage2.body.items[0].invoiceNo).toBe(`${openSalesPrefix}100`);
+    expect(
+      purchasesPage1.body.items.every((item: { invoiceNo: string }) => item.invoiceNo.startsWith(openPurchasePrefix)),
+    ).toBe(true);
+    expect(purchasesPage2.body.items[0].invoiceNo).toBe(`${openPurchasePrefix}100`);
+  }, 60_000);
 });
