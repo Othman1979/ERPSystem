@@ -253,7 +253,7 @@ describe('Phase 34 supplier tax treatment', () => {
 
   it('re-resolves PO tax categories and net prices when supplier treatment changes', async () => {
     const exemptOrder = h.ok(await h.api().post('/api/v1/purchase-orders').set(h.auth(ownerA)).send({
-      orderDate: '2025-03-01',
+      orderDate: '2025-02-12',
       supplierId: exemptSupplier,
       warehouseId: warehouseA,
       lines: [{ itemId: itemA, qty: '1', unitPrice: '10.000' }],
@@ -262,7 +262,7 @@ describe('Phase 34 supplier tax treatment', () => {
     h.ok(await h.act(ownerA, `purchase-orders/${exemptOrder.id}/submit`), 201, 'submit exempt purchase order');
     h.ok(await h.act(ownerA, `purchase-orders/${exemptOrder.id}/approve`), 201, 'approve exempt purchase order');
     const exemptGrn = h.ok(await h.act(ownerA, `purchase-orders/${exemptOrder.id}/receive`, {
-      noteDate: '2025-03-02',
+      noteDate: '2025-02-12',
       lines: [{ poLineId: exemptOrder.lines[0]!.id, qty: '1' }],
     }), 201, 'receive exempt purchase order') as { lines: { id: string }[] };
     expect((await h.api().put(`/api/v1/parties/${exemptSupplier}`).set(h.auth(ownerA)).send({
@@ -293,7 +293,7 @@ describe('Phase 34 supplier tax treatment', () => {
 
     expect((await h.api().patch('/api/v1/company').set(h.auth(ownerA)).send({ pricesIncludeTax: true })).status).toBe(200);
     const standardInclusiveOrder = h.ok(await h.api().post('/api/v1/purchase-orders').set(h.auth(ownerA)).send({
-      orderDate: '2025-03-04',
+      orderDate: '2025-02-12',
       supplierId: standardSupplier,
       warehouseId: warehouseA,
       lines: [{ itemId: itemA, qty: '1', unitPrice: '11.600' }],
@@ -302,7 +302,7 @@ describe('Phase 34 supplier tax treatment', () => {
     h.ok(await h.act(ownerA, `purchase-orders/${standardInclusiveOrder.id}/submit`), 201, 'submit standard order');
     h.ok(await h.act(ownerA, `purchase-orders/${standardInclusiveOrder.id}/approve`), 201, 'approve standard order');
     const standardGrn = h.ok(await h.act(ownerA, `purchase-orders/${standardInclusiveOrder.id}/receive`, {
-      noteDate: '2025-03-05',
+      noteDate: '2025-02-12',
       lines: [{ poLineId: standardInclusiveOrder.lines[0]!.id, qty: '1' }],
     }), 201, 'receive standard order') as { lines: { id: string }[] };
     expect((await h.api().put(`/api/v1/parties/${standardSupplier}`).set(h.auth(ownerA)).send({
