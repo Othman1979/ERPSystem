@@ -34,7 +34,15 @@ export class SalesLineCountDto {
 // ------------------------------------------------------- sales invoices
 
 /** Item summary on an invoice line (SalesInvoicesService.get). */
-export class SalesInvoiceItemRefDto extends PickType(ItemRow, ['id', 'code', 'nameAr', 'baseUnitId', 'itemKind'] as const) {}
+export class SalesInvoiceItemRefDto extends PickType(ItemRow, [
+  'id',
+  'code',
+  'nameAr',
+  'baseUnitId',
+  'itemKind',
+  'salePrice',
+  'taxCategoryId',
+] as const) {}
 
 /** An item unit with its unit (SalesInvoicesService.get). */
 export class SalesInvoiceItemUnitDto extends ItemUnitRow {

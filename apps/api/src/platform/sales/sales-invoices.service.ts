@@ -13,11 +13,17 @@ import { withLineCounts } from '../../common/paging/line-counts.js';
 import { orderByOf, pageWindow } from '../../common/paging/page-query.dto.js';
 import { DomainError } from '../../common/errors/domain.error.js';
 import { ErrorCode } from '../../common/errors/error-codes.js';
-import { Prisma } from '../../generated/prisma/client.js';
+import { Prisma, type CustomerTaxTreatment } from '../../generated/prisma/client.js';
 import type { PrismaService } from '../../prisma/prisma.service.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { PlanLimitsService } from '../../common/plan-limits/plan-limits.service.js';
 import { DocumentSupportService } from '../shared/document-support.service.js';
+import { PartiesService } from '../parties/parties.service.js';
+import {
+  assertCustomerTaxDocuments,
+  ensureZeroRatedCategory,
+  isZeroRatedTreatment,
+} from '../shared/customer-tax.js';
 import {
   dayKey,
   foldMonths,
@@ -192,6 +198,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
     private readonly einvoice: EInvoiceOutboxService,
     private readonly limits: PlanLimitsService,
     private readonly partyUsage: PartyUsageRegistry,
+    private readonly parties: PartiesService,
     private readonly costCenters: CostCentersService,
     private readonly costCenterUsage: CostCenterUsageRegistry,
     private readonly bom: BomService,
@@ -382,15 +389,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
    * the sums of its lines).
    */
   async summary(range: SummaryRange, groupBy: SummaryGroupBy): Promise<DocumentSummaryRow[]> {
-    const { db } = this.support.tenant();
-    const companyId = await this.support.companyId(db);
-    // Branch of the caller (ADR-003 §12). `where` also filters the line groupBys through `invoice: where`.
-    const where = {
-      companyId,
-      status: 'POSTED' as const,
-      invoiceDate: { gte: range.from, lte: range.to },
-      AND: [branchWhere()],
-    };
+    const { db, where } = await this.summaryScope(range);
     if (groupBy === 'day' || groupBy === 'month') {
       const groups = await db.salesInvoice.groupBy({
         by: ['invoiceDate'],
@@ -457,6 +456,33 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
         sums: { qty: g._sum.qtyBase, net: g._sum.netAmount, tax: g._sum.taxAmount, grand: g._sum.lineTotal, cost: g._sum.costTotal },
       })),
     );
+  }
+
+  async taxTreatmentSummary(range: SummaryRange) {
+    const { db, where } = await this.summaryScope(range);
+    const groups = await db.salesInvoice.groupBy({
+      by: ['taxTreatment'],
+      where,
+      _sum: { netTotal: true },
+    });
+    return groups.map((group) => ({
+      treatment: group.taxTreatment,
+      base: new Decimal(group._sum.netTotal?.toString() ?? '0'),
+    }));
+  }
+
+  private async summaryScope(range: SummaryRange) {
+    const { db } = this.support.tenant();
+    const companyId = await this.support.companyId(db);
+    return {
+      db,
+      where: {
+        companyId,
+        status: 'POSTED' as const,
+        invoiceDate: { gte: range.from, lte: range.to },
+        AND: [branchWhere()],
+      } satisfies Prisma.SalesInvoiceWhereInput,
+    };
   }
 
   // --------------------------------------------- settlement (treasury, ADR-004)
@@ -631,7 +657,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
         lines: {
           orderBy: { lineNo: 'asc' },
           include: {
-            item: { select: { id: true, code: true, nameAr: true, baseUnitId: true, itemKind: true } },
+            item: { select: { id: true, code: true, nameAr: true, baseUnitId: true, itemKind: true, salePrice: true, taxCategoryId: true } },
             itemUnit: { include: { unit: { select: { id: true, code: true, nameAr: true } } } },
             // ADR-032 §12: what a recipe line took from stock, per merged component.
             components: {
@@ -789,6 +815,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
         id: true,
         invoiceNo: true,
         invoiceDate: true,
+        taxTreatment: true,
         paymentType: true,
         pricesIncludeTax: true,
         description: true,
@@ -819,12 +846,26 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
     const companyId = await this.support.companyId(db);
     const pricesIncludeTax = await this.invoicePricesIncludeTax(db);
     assertDirectLines(dto.lines);
-    const resolved = await this.resolveLines(db, tenantId, companyId, dto.lines, pricesIncludeTax);
-    const calculation = this.applyInvoiceDiscount(resolved, dto, pricesIncludeTax);
-    const lines = calculation.lines;
     await this.assertHeader(db, companyId, dto);
 
     const inv = await db.$transaction(async (tx) => {
+      const customer = await this.parties.assertActiveCustomer(BigInt(dto.customerId), tx);
+      const invoiceDate = new Date(dto.invoiceDate);
+      assertCustomerTaxDocuments(customer, invoiceDate);
+      const zeroRatedCategory = isZeroRatedTreatment(customer.taxTreatment)
+        ? await ensureZeroRatedCategory(tx, tenantId)
+        : null;
+      const resolved = await this.resolveLines(
+        tx,
+        tenantId,
+        companyId,
+        dto.lines,
+        pricesIncludeTax,
+        customer.taxTreatment,
+        zeroRatedCategory?.id,
+      );
+      const calculation = this.applyInvoiceDiscount(resolved, dto, pricesIncludeTax);
+      const lines = calculation.lines;
       // Share-lock the header centre before the row that references it (ADR-024 §1.4).
       if (dto.costCenterId) await this.costCenters.assertUsable(tx, tenantId, companyId, BigInt(dto.costCenterId));
       const created = await tx.salesInvoice.create({
@@ -833,9 +874,10 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
           companyId,
           // Branch from the request context (BranchGuard), never the body — ADR-003.
           branchId: currentBranchId(),
-          invoiceDate: new Date(dto.invoiceDate),
+          invoiceDate,
           dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
           customerId: BigInt(dto.customerId),
+          taxTreatment: customer.taxTreatment,
           warehouseId: BigInt(dto.warehouseId),
           paymentType: dto.paymentType,
           invoiceDiscountPct: dto.invoiceDiscountPct ?? null,
@@ -868,13 +910,13 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
           lineTotal: l.amounts.lineTotal,
         })),
       });
-      return created;
+      return { id: created.id, lineCount: lines.length };
     }, POSTING_TX_OPTIONS);
     await this.audit.log({
       action: 'sales_invoice.create',
       entityType: 'sales_invoice',
       entityId: inv.id,
-      after: { lines: lines.length },
+      after: { lines: inv.lineCount },
     });
     return this.get(inv.id);
   }
@@ -897,9 +939,6 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
       assertDirectLines(dto.lines);
     }
     const pricesIncludeTax = await this.invoicePricesIncludeTax(db, inv);
-    const resolved = await this.resolveLines(db, tenantId, companyId, dto.lines, pricesIncludeTax);
-    const calculation = this.applyInvoiceDiscount(resolved, dto, pricesIncludeTax);
-    const lines = calculation.lines;
     await this.assertHeader(db, companyId, dto);
 
     await db.$transaction(async (tx) => {
@@ -913,6 +952,22 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
         throw new DomainError(ErrorCode.CONFLICT, 'Only draft invoices can be modified');
       }
       await this.documentLocks.requireHeld(tx, 'SALES_INVOICE', id);
+      const customer = await this.parties.assertActiveCustomer(BigInt(dto.customerId), tx);
+      assertCustomerTaxDocuments(customer, new Date(dto.invoiceDate));
+      const zeroRatedCategory = isZeroRatedTreatment(customer.taxTreatment)
+        ? await ensureZeroRatedCategory(tx, tenantId)
+        : null;
+      const resolved = await this.resolveLines(
+        tx,
+        tenantId,
+        companyId,
+        dto.lines,
+        pricesIncludeTax,
+        customer.taxTreatment,
+        zeroRatedCategory?.id,
+      );
+      const calculation = this.applyInvoiceDiscount(resolved, dto, pricesIncludeTax);
+      const lines = calculation.lines;
       if (inv.salesOrderId !== null) await this.lockDraftOrder(tx, tenantId, inv.salesOrderId, lines);
       // Share-lock the header centre before the row that references it (ADR-024 §1.4).
       if (dto.costCenterId) await this.costCenters.assertUsable(tx, tenantId, companyId, BigInt(dto.costCenterId));
@@ -923,6 +978,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
           invoiceDate: new Date(dto.invoiceDate),
           dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
           customerId: BigInt(dto.customerId),
+          taxTreatment: customer.taxTreatment,
           warehouseId: BigInt(dto.warehouseId),
           paymentType: dto.paymentType,
           invoiceDiscountPct: dto.invoiceDiscountPct ?? null,
@@ -974,7 +1030,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
     const invoice = dto.invoiceId
       ? await db.salesInvoice.findFirst({
           where: { id: BigInt(dto.invoiceId), companyId },
-          select: { id: true, status: true, branchId: true, pricesIncludeTax: true },
+          select: { id: true, status: true, branchId: true, pricesIncludeTax: true, customerId: true },
         })
       : null;
     if (dto.invoiceId && !invoice) throw DomainError.notFound('SalesInvoice', dto.invoiceId);
@@ -983,7 +1039,11 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
       if (invoice.status !== 'DRAFT') throw new DomainError(ErrorCode.CONFLICT, 'Only draft invoices can be previewed');
     }
     const pricesIncludeTax = await this.invoicePricesIncludeTax(db, invoice ?? undefined);
-    const resolved = await this.resolveLines(db, tenantId, companyId, dto.lines, pricesIncludeTax);
+    const customerId = dto.customerId ? BigInt(dto.customerId) : invoice?.customerId;
+    const treatment = customerId
+      ? (await this.parties.assertActiveCustomer(customerId)).taxTreatment
+      : ('STANDARD' as const);
+    const resolved = await this.resolveLines(db, tenantId, companyId, dto.lines, pricesIncludeTax, treatment);
     const calculation = this.applyInvoiceDiscount(resolved, dto, pricesIncludeTax);
     const lineDiscountAmount = sum(
       calculation.lines.map((line) => line.amounts.discountAmount.minus(line.invoiceDiscountShare)),
@@ -1026,9 +1086,10 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
 
   /**
    * POST sales-orders/:id/invoice (ADR-027 §4): a draft invoice of what is left on each
-   * line of a confirmed or partly invoiced order. The customer, warehouse, branch, cost
-   * centre, prices-include-tax flag and tax come from the order. Several drafts may
-   * exist at once; the posting decides (§4). A line with nothing left is not copied.
+   * line of a confirmed or partly invoiced order. Source prices and the customer, warehouse,
+   * branch, cost centre and prices-include-tax flag come from the order; tax follows the
+   * customer's current treatment. Several drafts may exist at once; posting decides (§4).
+   * A line with nothing left is not copied.
    */
   async createFromOrder(orderId: bigint, dto: CreateInvoiceFromOrderDto) {
     const { tenantId, db } = this.support.tenant();
@@ -1052,12 +1113,42 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
         const lines = await lockOrderLines(tx, tenantId, orderId);
         const header = await tx.salesOrder.findFirstOrThrow({
           where: { id: orderId },
-          select: { branchId: true, customerId: true, warehouseId: true, costCenterId: true, pricesIncludeTax: true, paymentTermsDays: true },
+          select: {
+            branchId: true,
+            customerId: true,
+            taxTreatment: true,
+            warehouseId: true,
+            costCenterId: true,
+            pricesIncludeTax: true,
+            paymentTermsDays: true,
+          },
         });
+        const customer = await this.parties.assertActiveCustomer(header.customerId, tx);
+        assertCustomerTaxDocuments(customer, invoiceDate);
+        const zeroRatedCategory = isZeroRatedTreatment(customer.taxTreatment)
+          ? await ensureZeroRatedCategory(tx, tenantId)
+          : null;
         const open = lines.filter((l) => leftToInvoice(l.qtyBase, l.invoicedQty).gt(0));
         if (open.length === 0) {
           throw new DomainError(ErrorCode.SALES_ORDER_NOT_INVOICEABLE, 'Nothing is left to invoice on the sales order', { status: order.status });
         }
+        const standardLines =
+          customer.taxTreatment === 'STANDARD' && header.taxTreatment !== 'STANDARD'
+            ? await this.resolveLines(
+                tx,
+                tenantId,
+                companyId,
+                open.map((l) => ({
+                  itemId: l.itemId.toString(),
+                  itemUnitId: l.itemUnitId?.toString(),
+                  qty: unitQtyFloor(leftToInvoice(l.qtyBase, l.invoicedQty), l.factorToBase).toString(),
+                  unitPrice: l.unitPrice.toString(),
+                  discountPct: l.discountPct.toString(),
+                })),
+                header.pricesIncludeTax,
+                customer.taxTreatment,
+              )
+            : null;
         if (header.costCenterId) await this.costCenters.assertUsable(tx, tenantId, companyId, header.costCenterId);
         const dueDate = dto.dueDate
           ? new Date(dto.dueDate)
@@ -1066,16 +1157,33 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
             : null;
 
         const drafts = open.map((l, i) => {
-          const qty = unitQtyFloor(leftToInvoice(l.qtyBase, l.invoicedQty), l.factorToBase);
-          const amounts = computeLineAmounts({
-            qty: qty.toString(),
-            factorToBase: l.factorToBase.toString(),
-            unitPrice: l.unitPrice.toString(),
-            discountPct: l.discountPct.toString(),
-            taxRate: l.taxRate.toString(),
-            pricesIncludeTax: header.pricesIncludeTax,
-          });
-          return { lineNo: i + 1, line: l, qty, amounts };
+          const resolved = standardLines?.[i];
+          const qty = resolved
+            ? new Decimal(resolved.dto.qty)
+            : unitQtyFloor(leftToInvoice(l.qtyBase, l.invoicedQty), l.factorToBase);
+          const taxRate = zeroRatedCategory ? new Decimal(0) : resolved?.taxRate ?? l.taxRate;
+          const amounts =
+            resolved?.amounts ??
+            computeLineAmounts({
+              qty: qty.toString(),
+              factorToBase: l.factorToBase.toString(),
+              unitPrice: l.unitPrice.toString(),
+              discountPct: l.discountPct.toString(),
+              taxRate: taxRate.toString(),
+              pricesIncludeTax: header.pricesIncludeTax,
+            });
+          return {
+            lineNo: i + 1,
+            line: l,
+            qty,
+            amounts,
+            taxCategoryId: zeroRatedCategory
+              ? zeroRatedCategory.id
+              : resolved
+                ? resolved.taxCategoryId
+                : l.taxCategoryId,
+            taxRate,
+          };
         });
         const created = await tx.salesInvoice.create({
           data: {
@@ -1085,6 +1193,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
             invoiceDate,
             dueDate,
             customerId: header.customerId,
+            taxTreatment: customer.taxTreatment,
             warehouseId: header.warehouseId,
             paymentType,
             invoiceDiscountPct: null,
@@ -1115,8 +1224,8 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
             discountAmount: d.amounts.discountAmount,
             invoiceDiscountShare: new Decimal(0),
             netAmount: d.amounts.netAmount,
-            taxCategoryId: d.line.taxCategoryId,
-            taxRate: d.line.taxRate,
+            taxCategoryId: d.taxCategoryId,
+            taxRate: d.taxRate,
             taxAmount: d.amounts.taxAmount,
             lineTotal: d.amounts.lineTotal,
           })),
@@ -1304,6 +1413,14 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
           where: { id: draft.customerId },
           select: { nameAr: true, taxNumber: true, nationalId: true, nationalIdKind: true, phone: true, isCashCustomer: true },
         });
+        const currentCustomer = await this.parties.assertActiveCustomer(draft.customerId, tx);
+        if (currentCustomer.taxTreatment !== draft.taxTreatment) {
+          throw new DomainError(
+            ErrorCode.CUSTOMER_TAX_TREATMENT_CHANGED,
+            'The customer tax treatment changed; re-save the draft before posting',
+          );
+        }
+        assertCustomerTaxDocuments(currentCustomer, draft.invoiceDate);
         const categoryIds = [...new Set(draft.lines.map((l) => l.taxCategoryId).filter((x): x is bigint => x !== null))];
         const codes = new Map(
           (
@@ -1315,6 +1432,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
             paymentType: draft.paymentType,
             grandTotal: draft.grandTotal.toString(),
             buyer,
+            taxTreatment: draft.taxTreatment,
             lines: draft.lines.map((l) => ({
               taxRate: l.taxRate.toString(),
               taxAmount: l.taxAmount.toString(),
@@ -1837,11 +1955,13 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
   }
 
   private async resolveLines(
-    db: ReturnType<PrismaService['forTenant']>,
+    db: ReturnType<PrismaService['forTenant']> | Prisma.TransactionClient,
     tenantId: bigint,
     companyId: bigint,
     dtos: SalesInvoiceLineDto[],
     pricesIncludeTax = false,
+    treatment: CustomerTaxTreatment = 'STANDARD',
+    zeroRatedCategoryId?: bigint,
   ): Promise<ResolvedLine[]> {
     const itemIds = dtos.map((l) => BigInt(l.itemId));
     const items = await db.item.findMany({
@@ -1859,7 +1979,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
       : [];
     const unitById = new Map(units.map((u) => [u.id, u]));
 
-    const taxIds = [
+    const taxIds = isZeroRatedTreatment(treatment) ? [] : [
       ...new Set(
         dtos
           .map((l) => l.taxCategoryId ?? itemById.get(BigInt(l.itemId))?.taxCategoryId?.toString())
@@ -1895,12 +2015,18 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
         factorToBase = iu.factorToBase;
       }
 
-      const taxCategoryId = l.taxCategoryId
+    const itemTax = item.taxCategoryId ? taxById.get(item.taxCategoryId) : undefined;
+    const fallbackTax = itemTax ?? defaultTax;
+    const taxCategoryId = isZeroRatedTreatment(treatment)
+      ? (zeroRatedCategoryId ?? null)
+      : l.taxCategoryId
         ? BigInt(l.taxCategoryId)
-        : (item.taxCategoryId ?? defaultTax?.id ?? null);
-      const taxRate = taxCategoryId
-        ? new Decimal(taxById.get(taxCategoryId)?.rate ?? item.taxCategory?.rate ?? defaultTax?.rate ?? 0)
-        : new Decimal(0);
+        : (fallbackTax?.id ?? null);
+    const taxRate = isZeroRatedTreatment(treatment)
+      ? new Decimal(0)
+      : l.taxCategoryId
+        ? new Decimal(taxById.get(taxCategoryId!)?.rate ?? item.taxCategory?.rate ?? defaultTax?.rate ?? 0)
+        : new Decimal(fallbackTax?.rate ?? 0);
 
       const qty = new Decimal(l.qty);
       if (qty.lte(0)) throw new DomainError(ErrorCode.VALIDATION, 'Line qty must be > 0');

@@ -118,6 +118,12 @@ export class PreviewSalesInvoiceDto {
   invoiceId?: string;
 
   @IsOptional()
+  @ApiPropertyOptional({ type: String })
+  @IsString()
+  @Matches(ID_PATTERN)
+  customerId?: string;
+
+  @IsOptional()
   @ApiPropertyOptional({ type: String, pattern: '^-?\\d+(\\.\\d{1,4})?$' })
   @IsString()
   @Matches(/^-?\d+(\.\d{1,4})?$/)

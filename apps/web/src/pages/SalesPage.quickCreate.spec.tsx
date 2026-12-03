@@ -39,6 +39,19 @@ const NEW_CUSTOMER = {
   partyType: 'CUSTOMER',
   isActive: true,
 };
+const QUICK_ITEM = {
+  id: 'item-quick',
+  code: 'I-QUICK',
+  nameAr: 'صنف سريع',
+  nameEn: 'Quick item',
+  itemKind: 'STOCK',
+  salePrice: '116.000',
+  taxCategoryId: 'tax16',
+};
+const customerTaxMocks = vi.hoisted(() => ({
+  treatment: 'STANDARD' as 'STANDARD' | 'EXPORT',
+  pricesIncludeTax: false,
+}));
 const DRAFT_INVOICE = {
   id: 'invoice-1',
   invoiceNo: null,
@@ -109,6 +122,7 @@ vi.mock('@erp/api-client', async (original) => ({
   ...(await original<typeof import('@erp/api-client')>()),
   accountingControllerListAccounts: () => ok([]),
   catalogControllerListItems: () => ok({ items: [], total: 0, page: 1, pageSize: 20 }),
+  partiesControllerGet: () => ok({ taxTreatment: customerTaxMocks.treatment }),
   companyControllerGet: () => ok({ costCentersEnabled: false }),
   partiesControllerList: (params: { q?: string }) =>
     ok({
@@ -117,7 +131,7 @@ vi.mock('@erp/api-client', async (original) => ({
       page: 1,
       pageSize: 20,
     }),
-  settingsControllerListTaxCategories: () => ok([]),
+  settingsControllerListTaxCategories: () => ok([{ id: 'tax16', rate: '16', isDefault: true }]),
   warehousesControllerList: () =>
     ok([{ id: 'warehouse-1', code: 'W-1', nameAr: 'مستودع', nameEn: 'Warehouse', isActive: true }]),
   salesControllerListInvoices: () => ok({ items: [], total: 0, page: 1, pageSize: 25 }),
@@ -134,6 +148,9 @@ vi.mock('../hooks/useDocumentLockStatus', () => ({
     refetch: vi.fn(),
   }),
 }));
+vi.mock('./sales/useCustomerTaxTreatment', () => ({
+  useCustomerTaxTreatment: () => customerTaxMocks.treatment,
+}));
 vi.mock('../auth/AuthContext', () => ({
   useAuth: () => ({
     can: (permission: string) => permission !== 'sales.return' || liveRefreshMocks.canSalesReturn,
@@ -143,7 +160,7 @@ vi.mock('../auth/AuthContext', () => ({
 }));
 vi.mock('../components/CompanyProfileForm', () => ({
   useCompany: () => ({
-    data: { costCentersEnabled: false },
+    data: { costCentersEnabled: false, pricesIncludeTax: customerTaxMocks.pricesIncludeTax },
     isSuccess: true,
   }),
 }));
@@ -177,7 +194,19 @@ vi.mock('../components/PartyFormDialog', () => ({
       </div>
     ) : null,
 }));
-vi.mock('../components/ItemFormDialog', () => ({ ItemFormDialog: () => null }));
+vi.mock('../components/ItemFormDialog', () => ({
+  ItemFormDialog: (props: {
+    open: boolean;
+    initialValues?: { nameAr?: string };
+    onSaved: (created: typeof QUICK_ITEM) => void;
+  }) =>
+    props.open ? (
+      <div role="dialog">
+        <span>{props.initialValues?.nameAr}</span>
+        <button onClick={() => props.onSaved(QUICK_ITEM)}>Save mocked item</button>
+      </div>
+    ) : null,
+}));
 
 const { SalesPage } = await import('./SalesPage');
 let root: Root | undefined;
@@ -196,6 +225,8 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  customerTaxMocks.treatment = 'STANDARD';
+  customerTaxMocks.pricesIncludeTax = false;
   liveRefreshMocks.holder = null;
   liveRefreshMocks.rows = [];
   liveRefreshMocks.canSalesReturn = true;
@@ -277,6 +308,40 @@ describe('SalesPage customer quick-create', () => {
     await settle(50);
     expect(host.querySelector('.ant-select')?.textContent).toContain('C-2');
     expect(host.querySelector('.ant-select')?.textContent).toContain('New customer');
+  });
+
+  it('applies the inclusive zero-rated price when a quick-created item is added', async () => {
+    customerTaxMocks.treatment = 'EXPORT';
+    customerTaxMocks.pricesIncludeTax = true;
+    await renderPage('/sales');
+    await settle();
+
+    const newInvoice = [...host.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes(i18n.t('sales.newInvoice')),
+    )!;
+    act(() => newInvoice.click());
+    await settle();
+
+    const itemInput = [...host.querySelectorAll<HTMLInputElement>('.ant-select input')].find((input) =>
+      input.getAttribute('aria-label')?.toLowerCase().includes('item'),
+    )!;
+    act(() => itemInput.focus());
+    act(() => itemInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
+    type(itemInput, 'quick item');
+    await settle(450);
+    const createAction = document.querySelector<HTMLElement>(
+      '.ant-select-dropdown:not(.ant-select-dropdown-hidden):not([class*="-leave"]) .grid-select-create-new',
+    )!;
+    act(() => createAction.click());
+    const save = [...document.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('Save mocked item'),
+    )!;
+    act(() => save.click());
+    await settle(50);
+
+    expect(
+      [...host.querySelectorAll<HTMLInputElement>('.ant-input-number-input')].map((input) => input.value),
+    ).toContain('100');
   });
 });
 

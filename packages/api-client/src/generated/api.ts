@@ -1522,6 +1522,16 @@ export const PartyType = {
   BOTH: 'BOTH',
 } as const;
 
+export type CustomerTaxTreatment = typeof CustomerTaxTreatment[keyof typeof CustomerTaxTreatment];
+
+
+export const CustomerTaxTreatment = {
+  STANDARD: 'STANDARD',
+  EXEMPT_ENTITY: 'EXEMPT_ENTITY',
+  DEVELOPMENT_ZONE: 'DEVELOPMENT_ZONE',
+  EXPORT: 'EXPORT',
+} as const;
+
 /**
  * JoFotara buyer scheme for national_id (0005 §5): NIN Jordanian, PN non-Jordanian.
  */
@@ -1544,6 +1554,11 @@ export interface PartyDto {
   partyType: PartyType;
   /** @nullable */
   taxNumber: string | null;
+  taxTreatment: CustomerTaxTreatment;
+  /** @nullable */
+  taxExemptionRef: string | null;
+  /** @nullable */
+  taxExemptionExpiresAt: string | null;
   /** @nullable */
   nationalId: string | null;
   /** JoFotara buyer scheme for national_id (0005 §5): NIN Jordanian, PN non-Jordanian. */
@@ -1593,6 +1608,16 @@ export const CreatePartyDtoPartyType = {
   BOTH: 'BOTH',
 } as const;
 
+export type CreatePartyDtoTaxTreatment = typeof CreatePartyDtoTaxTreatment[keyof typeof CreatePartyDtoTaxTreatment];
+
+
+export const CreatePartyDtoTaxTreatment = {
+  STANDARD: 'STANDARD',
+  EXEMPT_ENTITY: 'EXEMPT_ENTITY',
+  DEVELOPMENT_ZONE: 'DEVELOPMENT_ZONE',
+  EXPORT: 'EXPORT',
+} as const;
+
 /**
  * JoFotara buyer scheme for nationalId (0005 §5): NIN Jordanian, PN non-Jordanian.
  */
@@ -1620,6 +1645,10 @@ export interface CreatePartyDto {
   partyType: CreatePartyDtoPartyType;
   /** @maxLength 50 */
   taxNumber?: string;
+  taxTreatment?: CreatePartyDtoTaxTreatment;
+  /** @maxLength 100 */
+  taxExemptionRef?: string;
+  taxExemptionExpiresAt?: string;
   /** @maxLength 50 */
   nationalId?: string;
   /** JoFotara buyer scheme for nationalId (0005 §5): NIN Jordanian, PN non-Jordanian. */
@@ -1650,6 +1679,16 @@ export const UpdatePartyDtoPartyType = {
   BOTH: 'BOTH',
 } as const;
 
+export type UpdatePartyDtoTaxTreatment = typeof UpdatePartyDtoTaxTreatment[keyof typeof UpdatePartyDtoTaxTreatment];
+
+
+export const UpdatePartyDtoTaxTreatment = {
+  STANDARD: 'STANDARD',
+  EXEMPT_ENTITY: 'EXEMPT_ENTITY',
+  DEVELOPMENT_ZONE: 'DEVELOPMENT_ZONE',
+  EXPORT: 'EXPORT',
+} as const;
+
 /**
  * JoFotara buyer scheme for nationalId (0005 §5): NIN Jordanian, PN non-Jordanian.
  */
@@ -1678,6 +1717,14 @@ export interface UpdatePartyDto {
      * @nullable
      */
   taxNumber?: string | null;
+  taxTreatment?: UpdatePartyDtoTaxTreatment;
+  /**
+     * @maxLength 100
+     * @nullable
+     */
+  taxExemptionRef?: string | null;
+  /** @nullable */
+  taxExemptionExpiresAt?: string | null;
   /**
      * @maxLength 50
      * @nullable
@@ -3808,6 +3855,7 @@ export interface SalesInvoiceListItemDto {
   /** @nullable */
   dueDate: string | null;
   customerId: string;
+  taxTreatment: CustomerTaxTreatment;
   warehouseId: string;
   paymentType: InvoicePaymentType;
   /** ADR-017: line prices were entered including tax (company setting when the draft was saved). */
@@ -3891,6 +3939,7 @@ export interface SalesInvoiceLineDto {
 
 export interface PreviewSalesInvoiceDto {
   invoiceId?: string;
+  customerId?: string;
   /** @pattern ^-?\d+(\.\d{1,4})?$ */
   invoiceDiscountPct?: string;
   /** @pattern ^-?\d+(\.\d{1,3})?$ */
@@ -3954,6 +4003,10 @@ export interface SalesInvoiceItemRefDto {
   nameAr: string;
   itemKind: ItemKind;
   baseUnitId: string;
+  /** @nullable */
+  taxCategoryId: string | null;
+  /** @nullable */
+  salePrice: string | null;
 }
 
 export interface SalesInvoiceLineComponentViewDto {
@@ -4110,6 +4163,7 @@ export interface SalesInvoiceDetailDto {
   /** @nullable */
   dueDate: string | null;
   customerId: string;
+  taxTreatment: CustomerTaxTreatment;
   warehouseId: string;
   paymentType: InvoicePaymentType;
   /** ADR-017: line prices were entered including tax (company setting when the draft was saved). */
@@ -4249,6 +4303,7 @@ export interface SalesReturnListItemDto {
   returnDate: string;
   originalInvoiceId: string;
   customerId: string;
+  taxTreatment: CustomerTaxTreatment;
   warehouseId: string;
   refundType: InvoicePaymentType;
   /** @nullable */
@@ -4365,6 +4420,7 @@ export interface SalesReturnDetailDto {
   returnDate: string;
   originalInvoiceId: string;
   customerId: string;
+  taxTreatment: CustomerTaxTreatment;
   warehouseId: string;
   refundType: InvoicePaymentType;
   /** @nullable */
@@ -4475,6 +4531,7 @@ export interface SalesCycleQuoteListItemDto {
      */
   warehouseId: string | null;
   customerId: string;
+  taxTreatment: CustomerTaxTreatment;
   /** @nullable */
   costCenterId: string | null;
   /** @nullable */
@@ -4570,6 +4627,10 @@ export interface SalesCycleItemRefDto {
   nameEn: string | null;
   itemKind: ItemKind;
   baseUnitId: string;
+  /** @nullable */
+  taxCategoryId: string | null;
+  /** @nullable */
+  salePrice: string | null;
 }
 
 export interface SalesCycleUnitRefDto {
@@ -4654,6 +4715,7 @@ export interface SalesCycleQuoteDetailDto {
      */
   warehouseId: string | null;
   customerId: string;
+  taxTreatment: CustomerTaxTreatment;
   /** @nullable */
   costCenterId: string | null;
   /** @nullable */
@@ -4834,6 +4896,7 @@ export interface SalesCycleOrderDetailDto {
   /** @nullable */
   expectedDate: string | null;
   customerId: string;
+  taxTreatment: CustomerTaxTreatment;
   warehouseId: string;
   /** @nullable */
   costCenterId: string | null;
@@ -4924,6 +4987,7 @@ export interface SalesCycleOrderListItemDto {
   /** @nullable */
   expectedDate: string | null;
   customerId: string;
+  taxTreatment: CustomerTaxTreatment;
   warehouseId: string;
   /** @nullable */
   costCenterId: string | null;
@@ -7837,6 +7901,11 @@ export interface PartyRow {
   partyType: PartyType;
   /** @nullable */
   taxNumber: string | null;
+  taxTreatment: CustomerTaxTreatment;
+  /** @nullable */
+  taxExemptionRef: string | null;
+  /** @nullable */
+  taxExemptionExpiresAt: string | null;
   /** @nullable */
   nationalId: string | null;
   /** JoFotara buyer scheme for national_id (0005 §5): NIN Jordanian, PN non-Jordanian. */
@@ -10118,6 +10187,22 @@ export interface TaxSummaryAmountsDto {
   payable: string;
 }
 
+export type TaxSummaryByTreatmentDtoTreatment = typeof TaxSummaryByTreatmentDtoTreatment[keyof typeof TaxSummaryByTreatmentDtoTreatment];
+
+
+export const TaxSummaryByTreatmentDtoTreatment = {
+  EXEMPT_ENTITY: 'EXEMPT_ENTITY',
+  DEVELOPMENT_ZONE: 'DEVELOPMENT_ZONE',
+  EXPORT: 'EXPORT',
+} as const;
+
+export interface TaxSummaryByTreatmentDto {
+  treatment: TaxSummaryByTreatmentDtoTreatment;
+  salesBase: string;
+  salesReturnsBase: string;
+  outputBase: string;
+}
+
 export interface TaxLedgerAmountsDto {
   output: string;
   input: string;
@@ -10128,6 +10213,7 @@ export interface TaxSummaryDto {
   to: string;
   rows: TaxSummaryRowDto[];
   totals: TaxSummaryAmountsDto;
+  zeroRatedByTreatment: TaxSummaryByTreatmentDto[];
   ledger: TaxLedgerAmountsDto;
   ledgerDifference: TaxLedgerAmountsDto;
 }
@@ -10805,6 +10891,8 @@ export const ErrorCode = {
   EINVOICE_BUYER_REQUIRED: 'EINVOICE_BUYER_REQUIRED',
   EINVOICE_REASON_REQUIRED: 'EINVOICE_REASON_REQUIRED',
   EINVOICE_NOT_READY: 'EINVOICE_NOT_READY',
+  CUSTOMER_TAX_EXEMPTION_INVALID: 'CUSTOMER_TAX_EXEMPTION_INVALID',
+  CUSTOMER_TAX_TREATMENT_CHANGED: 'CUSTOMER_TAX_TREATMENT_CHANGED',
   ENTRY_NOT_DRAFT: 'ENTRY_NOT_DRAFT',
   ENTRY_NOT_POSTED: 'ENTRY_NOT_POSTED',
   ENTRY_ALREADY_REVERSED: 'ENTRY_ALREADY_REVERSED',

@@ -1849,6 +1849,13 @@ enum PartyType {
   BOTH
 }
 
+enum CustomerTaxTreatment {
+  STANDARD
+  EXEMPT_ENTITY
+  DEVELOPMENT_ZONE
+  EXPORT
+}
+
 enum InvoicePaymentType {
   CASH
   CREDIT
@@ -1870,6 +1877,9 @@ model Party {
   nameEn           String?        @map("name_en") @db.VarChar(191)
   partyType        PartyType      @map("party_type")
   taxNumber        String?        @map("tax_number") @db.VarChar(50)
+  taxTreatment     CustomerTaxTreatment @default(STANDARD) @map("tax_treatment")
+  taxExemptionRef  String?        @map("tax_exemption_ref") @db.VarChar(100)
+  taxExemptionExpiresAt DateTime? @map("tax_exemption_expires_at") @db.Date
   nationalId       String?        @map("national_id") @db.VarChar(50)
   /// JoFotara buyer scheme for national_id (0005 §5): NIN Jordanian, PN non-Jordanian.
   nationalIdKind   NationalIdKind @default(NIN) @map("national_id_kind")
@@ -2047,6 +2057,7 @@ model SalesInvoice {
   invoiceDate           DateTime           @map("invoice_date") @db.Date
   dueDate               DateTime?          @map("due_date") @db.Date
   customerId            BigInt             @map("customer_id") @db.UnsignedBigInt
+  taxTreatment          CustomerTaxTreatment @default(STANDARD) @map("tax_treatment")
   warehouseId           BigInt             @map("warehouse_id") @db.UnsignedBigInt
   paymentType           InvoicePaymentType @map("payment_type")
   /// ADR-017: line prices were entered including tax (company setting when the draft was saved).
@@ -2285,6 +2296,7 @@ model SalesReturn {
   returnDate        DateTime           @map("return_date") @db.Date
   originalInvoiceId BigInt             @map("original_invoice_id") @db.UnsignedBigInt
   customerId        BigInt             @map("customer_id") @db.UnsignedBigInt
+  taxTreatment      CustomerTaxTreatment @default(STANDARD) @map("tax_treatment")
   warehouseId       BigInt             @map("warehouse_id") @db.UnsignedBigInt
   refundType        InvoicePaymentType @map("refund_type")
   cashAccountId     BigInt?            @map("cash_account_id") @db.UnsignedBigInt
@@ -3214,6 +3226,7 @@ model SalesQuote {
   /// The warehouse the quote is for; the order takes its own at conversion.
   warehouseId      BigInt?          @map("warehouse_id") @db.UnsignedBigInt
   customerId       BigInt           @map("customer_id") @db.UnsignedBigInt
+  taxTreatment     CustomerTaxTreatment @default(STANDARD) @map("tax_treatment")
   costCenterId     BigInt?          @map("cost_center_id") @db.UnsignedBigInt
   quoteNo          String?          @map("quote_no") @db.VarChar(50)
   quoteDate        DateTime         @map("quote_date") @db.Date
@@ -3301,6 +3314,7 @@ model SalesOrder {
   orderDate        DateTime         @map("order_date") @db.Date
   expectedDate     DateTime?        @map("expected_date") @db.Date
   customerId       BigInt           @map("customer_id") @db.UnsignedBigInt
+  taxTreatment     CustomerTaxTreatment @default(STANDARD) @map("tax_treatment")
   warehouseId      BigInt           @map("warehouse_id") @db.UnsignedBigInt
   costCenterId     BigInt?          @map("cost_center_id") @db.UnsignedBigInt
   /// The quote it was converted from (once only, ADR-027 §2).

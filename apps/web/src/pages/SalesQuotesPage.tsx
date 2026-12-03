@@ -17,12 +17,13 @@ import {
 import { DatePicker } from '../components/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
 import { formatDate } from '../format/date';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import {
   catalogControllerListItems,
   partiesControllerList,
+  settingsControllerListTaxCategories,
   salesCycleControllerAcceptQuote,
   salesCycleControllerCancelQuote,
   salesCycleControllerConvertQuote,
@@ -41,6 +42,7 @@ import {
   type SalesCycleQuoteDetailDto,
   type SalesCycleQuoteLineViewDto,
   type SalesCycleQuoteListItemDto,
+  type CustomerTaxTreatment,
   type SalesQuoteStatus,
 } from '@erp/api-client';
 import { useAuth } from '../auth/AuthContext';
@@ -69,6 +71,8 @@ import { amountCell, qtyCell, unitCostCell } from '../format/cells';
 import { invalidateSalesCycle, salesCycleKeys } from './sales/cycleQueryKeys';
 import { apiErrorText as errorText } from '../components/ExportButtons';
 import { CustomerFilter } from './sales/CustomerFilter';
+import { defaultSalesUnitPrice, redefaultSalesPrices, type SalesPriceItem } from './sales/customerPricing';
+import { useCustomerTaxTreatment } from './sales/useCustomerTaxTreatment';
 import { SalesLinesGrid, type SalesLineDraft } from './sales/SalesLinesGrid';
 import { convertQuoteBody, defaultValidUntil, isQuoteExpired, salesQuoteBody } from './sales/quotePayload';
 import { missingSalesPriceLines } from './sales/salesLines';
@@ -80,7 +84,7 @@ import { EnterNav } from '../components/EnterNav';
 type Screen = { kind: 'list' } | { kind: 'new' } | { kind: 'quote'; id: string };
 
 /** An item as the item picker holds it: a search result, or a line of a saved quote. */
-type ItemRow = Pick<ItemListItemDto, 'id' | 'code' | 'nameAr' | 'nameEn' | 'itemKind' | 'salePrice'>;
+type ItemRow = Pick<ItemListItemDto, 'id' | 'code' | 'nameAr' | 'nameEn' | 'itemKind' | 'salePrice' | 'taxCategoryId'>;
 
 const STATUSES: SalesQuoteStatus[] = ['DRAFT', 'SENT', 'ACCEPTED', 'REJECTED', 'CANCELLED'];
 
@@ -342,6 +346,8 @@ function QuoteEditor({
 
   const [quoteDate, setQuoteDate] = useState<Dayjs>(quote ? dayjs(quote.quoteDate) : dayjs());
   const [customerId, setCustomerId] = useState<string | undefined>(quote?.customerId);
+  const customerTaxTreatment = useCustomerTaxTreatment(customerId);
+  const taxTreatment = customerTaxTreatment ?? 'STANDARD';
   const [warehouseId, setWarehouseId] = useState<string | undefined>(quote?.warehouseId ?? undefined);
   const [costCenterId, setCostCenterId] = useState<string | undefined>(quote?.costCenterId ?? undefined);
   const [validUntil, setValidUntil] = useState<Dayjs | null>(quote?.validUntil ? dayjs(quote.validUntil) : null);
@@ -380,6 +386,39 @@ function QuoteEditor({
         (r) => r.data.items,
       ),
   });
+  const taxCategories = useQuery({
+    queryKey: ['tax-categories'],
+    queryFn: ({ signal }) => settingsControllerListTaxCategories({ signal }).then((r) => r.data),
+  });
+  const taxRateById = useMemo(
+    () => new Map((taxCategories.data ?? []).map((tax) => [tax.id, tax.rate])),
+    [taxCategories.data],
+  );
+  const defaultTaxId = taxCategories.data?.find((tax) => tax.isDefault)?.id;
+  const pricesIncludeTax = quote?.pricesIncludeTax ?? company.data?.pricesIncludeTax ?? false;
+  const taxRateFor = (item: SalesPriceItem) =>
+    taxRateById.get(item.taxCategoryId ?? '') ?? taxRateById.get(defaultTaxId ?? '') ?? '0';
+  const previousTreatment = useRef<CustomerTaxTreatment>(quote?.taxTreatment ?? 'STANDARD');
+  useEffect(() => {
+    previousTreatment.current = quote?.taxTreatment ?? 'STANDARD';
+  }, [quote?.id, quote?.taxTreatment]);
+  useEffect(() => {
+    if (!customerTaxTreatment) return;
+    if (previousTreatment.current && previousTreatment.current !== customerTaxTreatment) {
+      const previous = previousTreatment.current;
+      setLines((current) =>
+        redefaultSalesPrices(
+          current,
+          previous,
+          customerTaxTreatment,
+          pricesIncludeTax,
+          (itemId) => items.byId(itemId),
+          taxRateFor,
+        ),
+      );
+    }
+    previousTreatment.current = customerTaxTreatment;
+  }, [customerTaxTreatment, items, pricesIncludeTax, taxRateById, defaultTaxId, taxRateFor]);
   const { remember: rememberItems } = items;
   useEffect(() => {
     rememberItems(
@@ -390,7 +429,8 @@ function QuoteEditor({
           nameAr: l.item.nameAr,
           nameEn: l.item.nameEn,
           itemKind: l.item.itemKind,
-          salePrice: null,
+          salePrice: l.item.salePrice ?? null,
+          taxCategoryId: l.taxCategoryId,
         }),
       ),
     );
@@ -566,12 +606,26 @@ function QuoteEditor({
           </DocField>
         </DocFields>
 
+        {customerTaxTreatment && customerTaxTreatment !== 'STANDARD' && (
+          <Alert
+            type="info"
+            showIcon
+            message={t('sales.customerTaxTreatmentZeroRated', {
+              treatment: t(`parties.taxTreatment_${customerTaxTreatment}`),
+            })}
+          />
+        )}
         <SalesLinesGrid
           lines={lines}
           onChange={setLines}
           itemOptions={itemOptions}
           onItemSearch={items.onSearch}
-          priceOf={(itemId) => items.byId(itemId)?.salePrice ?? undefined}
+          priceOf={(itemId) => {
+            const item = items.byId(itemId);
+            return item
+              ? defaultSalesUnitPrice(item, taxTreatment, pricesIncludeTax, taxRateFor(item))
+              : undefined;
+          }}
           nextKey={() => {
             lineSeq.current += 1;
             return lineSeq.current;

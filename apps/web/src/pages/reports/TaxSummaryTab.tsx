@@ -16,7 +16,11 @@ import { isoDay, PeriodMeta, PeriodPickers, ScreenPrintButton } from './PeriodFi
 import { bimonthEnd, bimonthPresets, bimonthStart } from './taxPeriods';
 
 const AMOUNT_FIELDS = ['outputBase', 'outputTax', 'inputBase', 'inputTax', 'payable'] as const;
-type AmountField = (typeof AMOUNT_FIELDS)[number];
+type AmountField =
+  | (typeof AMOUNT_FIELDS)[number]
+  | 'salesBase'
+  | 'salesReturnsBase'
+  | 'zeroRatedOutputBase';
 
 const PATH = '/reports/tax-summary';
 
@@ -159,6 +163,25 @@ export function TaxSummaryTab() {
             </Table.Summary.Row>
           ) : null
         }
+      />
+      <Typography.Title level={5}>{t('reports.zeroRatedByTreatment')}</Typography.Title>
+      <Table
+        rowKey="treatment"
+        size="small"
+        loading={isLoading}
+        dataSource={data?.zeroRatedByTreatment ?? []}
+        locale={tableLocale(listQuery)}
+        pagination={false}
+        columns={[
+          {
+            title: t('reports.customerTaxTreatment'),
+            dataIndex: 'treatment',
+            render: (value: string) => t(`parties.taxTreatment_${value}`),
+          },
+          amountCol('salesBase', t('reports.salesBase')),
+          amountCol('salesReturnsBase', t('reports.salesReturnsBase')),
+          amountCol('outputBase', t('reports.zeroRatedOutputBase')),
+        ]}
       />
     </>
   );

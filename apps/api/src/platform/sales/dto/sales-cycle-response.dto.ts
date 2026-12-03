@@ -27,7 +27,16 @@ export class SalesCycleCustomerRefDto extends PickType(PartyRow, ['id', 'code', 
 export class SalesCycleCustomerDto extends PickType(PartyRow, ['id', 'code', 'nameAr', 'nameEn', 'taxNumber', 'phone', 'address'] as const) {}
 
 /** Item summary on a quote or order line. */
-export class SalesCycleItemRefDto extends PickType(ItemRow, ['id', 'code', 'nameAr', 'nameEn', 'baseUnitId', 'itemKind'] as const) {}
+export class SalesCycleItemRefDto extends PickType(ItemRow, [
+  'id',
+  'code',
+  'nameAr',
+  'nameEn',
+  'baseUnitId',
+  'itemKind',
+  'salePrice',
+  'taxCategoryId',
+] as const) {}
 
 /** Unit summary of an item unit. */
 export class SalesCycleUnitRefDto extends PickType(UnitRow, ['id', 'code', 'nameAr'] as const) {}

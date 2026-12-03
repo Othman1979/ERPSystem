@@ -7,6 +7,9 @@ const emptied: PartyFormValues = {
   nameAr: 'عميل',
   nameEn: '',
   partyType: 'CUSTOMER',
+  taxTreatment: 'STANDARD',
+  taxExemptionRef: '',
+  taxExemptionExpiresAt: '',
   taxNumber: '',
   nationalId: undefined,
   nationalIdKind: 'NIN',
@@ -25,6 +28,9 @@ describe('party form bodies', () => {
       nameAr: 'عميل',
       nameEn: null,
       partyType: 'CUSTOMER',
+      taxTreatment: 'STANDARD',
+      taxExemptionRef: null,
+      taxExemptionExpiresAt: null,
       taxNumber: null,
       nationalId: null,
       nationalIdKind: 'NIN',
@@ -46,9 +52,26 @@ describe('party form bodies', () => {
       code: 'C1',
       nameAr: 'عميل',
       partyType: 'CUSTOMER',
+      taxTreatment: 'STANDARD',
       nationalIdKind: 'NIN',
       isCashCustomer: false,
       isActive: true,
+    });
+  });
+
+  it('an exemption customer sends the treatment, reference and expiry', () => {
+    const body = sent(partyUpdateBody({
+      ...emptied,
+      taxTreatment: 'DEVELOPMENT_ZONE',
+      taxNumber: '123456',
+      taxExemptionRef: 'EX-1',
+      taxExemptionExpiresAt: '2027-12-31',
+    }));
+    expect(body).toMatchObject({
+      taxTreatment: 'DEVELOPMENT_ZONE',
+      taxExemptionRef: 'EX-1',
+      taxExemptionExpiresAt: '2027-12-31',
+      taxNumber: '123456',
     });
   });
 });

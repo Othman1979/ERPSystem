@@ -100,11 +100,14 @@ import {
   type SalesInvoiceDetailDto,
   type SalesInvoiceListItemDto,
   type SalesInvoicePreviewDto,
+  type CustomerTaxTreatment,
   type SalesReturnLineViewDto,
   type SalesReturnListItemDto,
 } from '@erp/api-client';
 import { idemHeaders } from '../idempotency';
 import { codeAndName, displayName } from '../i18n/displayName';
+import { defaultSalesUnitPrice, redefaultSalesPrices } from './sales/customerPricing';
+import { useCustomerTaxTreatment } from './sales/useCustomerTaxTreatment';
 import { amountCell, qtyCell, unitCostCell } from '../format/cells';
 import { dec, formatAmount } from '../format/number';
 import { invalidateStockDocument } from '../stockQueries';
@@ -644,6 +647,8 @@ function InvoiceForm({
     invoice?.dueDate ? dayjs(invoice.dueDate) : null,
   );
   const [customerId, setCustomerId] = useState<string | undefined>(invoice?.customerId);
+  const customerTaxTreatment = useCustomerTaxTreatment(customerId);
+  const taxTreatment = customerTaxTreatment ?? 'STANDARD';
   const [warehouseId, setWarehouseId] = useState<string | undefined>(invoice?.warehouseId);
   const formDefaults = salesInvoiceFormDefaults(invoice);
   const [paymentType, setPaymentType] = useState<'CASH' | 'CREDIT'>(formDefaults.paymentType);
@@ -707,8 +712,8 @@ function InvoiceForm({
                 nameAr: l.item.nameAr,
                 nameEn: null,
                 itemKind: l.item.itemKind,
-                salePrice: l.unitPrice,
-                taxCategoryId: null,
+                salePrice: l.item.salePrice ?? null,
+                taxCategoryId: l.item.taxCategoryId ?? null,
                 taxRate: l.taxRate,
               },
             ]
@@ -716,9 +721,40 @@ function InvoiceForm({
       ),
     );
   }, [invoice, rememberItems]);
+  const pricesIncludeTax = invoice?.pricesIncludeTax ?? company.data?.pricesIncludeTax ?? false;
   const itemOptions = items
     .withSelected(lines.map((l) => l.itemId))
-    .map((row) => itemOption(row, lookups.taxRateById, lookups.defaultTaxId));
+    .map((row) => {
+      const option = itemOption(row, lookups.taxRateById, lookups.defaultTaxId);
+      return {
+        ...option,
+        price: defaultSalesUnitPrice(row, taxTreatment, pricesIncludeTax, option.taxRate) ?? null,
+      };
+    });
+  const previousTreatment = useRef<CustomerTaxTreatment>(invoice?.taxTreatment ?? 'STANDARD');
+  useEffect(() => {
+    previousTreatment.current = invoice?.taxTreatment ?? 'STANDARD';
+  }, [invoice?.id, invoice?.taxTreatment]);
+  useEffect(() => {
+    if (!customerTaxTreatment) return;
+    if (previousTreatment.current && previousTreatment.current !== customerTaxTreatment) {
+      const previous = previousTreatment.current;
+      setLines((current) =>
+        redefaultSalesPrices(
+          current,
+          previous,
+          customerTaxTreatment,
+          pricesIncludeTax,
+          (itemId) => items.byId(itemId),
+          (item) =>
+            lookups.taxRateById.get(item.taxCategoryId ?? '') ??
+            lookups.taxRateById.get(lookups.defaultTaxId ?? '') ??
+            '0',
+        ),
+      );
+    }
+    previousTreatment.current = customerTaxTreatment;
+  }, [customerTaxTreatment, items, lookups.defaultTaxId, lookups.taxRateById, pricesIncludeTax, itemOptions]);
   const selectedItems = items.withSelected(lines.map((line) => line.itemId)).filter((row) =>
     lines.some((line) => line.itemId === row.id),
   );
@@ -806,6 +842,7 @@ function InvoiceForm({
     if (previewLineKeys.length === 0 || hasUnpricedLine) return null;
     return {
       ...(invoice?.id ? { invoiceId: invoice.id } : {}),
+      ...(customerId ? { customerId } : {}),
       ...(invoiceDiscountValue?.trim()
         ? invoiceDiscountType === 'PERCENT'
           ? { invoiceDiscountPct: invoiceDiscountValue.trim() }
@@ -822,7 +859,7 @@ function InvoiceForm({
           : [],
       ),
     };
-  }, [invoice?.id, invoiceDiscountType, invoiceDiscountValue, lines, previewLineKeys.length, hasUnpricedLine]);
+  }, [customerId, invoice?.id, invoiceDiscountType, invoiceDiscountValue, lines, previewLineKeys.length, hasUnpricedLine]);
   const preview = useQuery({
     queryKey: ['sales-invoice-preview', previewPayload],
     queryFn: () => {
@@ -1068,6 +1105,15 @@ function InvoiceForm({
         )}
       </DocFields>
 
+      {customerTaxTreatment && customerTaxTreatment !== 'STANDARD' && (
+        <Alert
+          type="info"
+          showIcon
+          message={t('sales.customerTaxTreatmentZeroRated', {
+            treatment: t(`parties.taxTreatment_${customerTaxTreatment}`),
+          })}
+        />
+      )}
       <InvoiceLinesGrid
         lines={lines}
         onChange={setLines}
@@ -1084,6 +1130,7 @@ function InvoiceForm({
         serverAmounts={serverAmounts}
         serverSummary={serverSummary}
         serverPreviewRequired
+        zeroRated={taxTreatment !== 'STANDARD'}
       />
       <PartyFormDialog
         open={quickCreate?.kind === 'party'}
@@ -1125,10 +1172,11 @@ function InvoiceForm({
           setQuickCreate(null);
           if (pending?.kind === 'item') {
             const option = itemOption(row, lookups.taxRateById, lookups.defaultTaxId);
+            const price = defaultSalesUnitPrice(row, taxTreatment, pricesIncludeTax, option.taxRate);
             setLines((current) =>
               current.map((line) =>
                 line.key === pending.lineKey
-                  ? { ...line, itemId: created.id, ...(line.price == null && option.price != null ? { price: option.price } : {}) }
+                  ? { ...line, itemId: created.id, ...(line.price == null && price != null ? { price } : {}) }
                   : line,
               ),
             );

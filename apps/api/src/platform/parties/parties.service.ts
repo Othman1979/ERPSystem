@@ -10,8 +10,12 @@ import { findPage } from '../../common/paging/find-page.js';
 import { orderByOf, pageWindow } from '../../common/paging/page-query.dto.js';
 import type { CreatePartyDto, ListPartiesQueryDto, UpdatePartyDto } from './dto/parties.dto.js';
 import { PartyUsageRegistry } from './party-usage.registry.js';
-import { Prisma, type PartyType } from '../../generated/prisma/client.js';
+import { Prisma, type CustomerTaxTreatment, type PartyType } from '../../generated/prisma/client.js';
 import { POSTING_TX_OPTIONS } from '../../prisma/transaction-options.js';
+import {
+  assertCustomerTaxPartyRequirements,
+  assertCustomerTaxPartyType,
+} from '../shared/customer-tax.js';
 
 /** Unified customers/suppliers (docs/BUILD_PLAN.md §7.5, partyType BOTH ok). */
 @Injectable()
@@ -93,17 +97,39 @@ export class PartiesService {
    * VALIDATION unless `id` is an active customer (CUSTOMER or BOTH) of the
    * company: the customer of a sales quote or order (module boundary, ADR-027 §8).
    */
-  async assertActiveCustomer(id: bigint, tx?: Prisma.TransactionClient): Promise<{ creditLimit: string | null }> {
+  async assertActiveCustomer(
+    id: bigint,
+    tx?: Prisma.TransactionClient,
+  ): Promise<{
+    creditLimit: string | null;
+    taxTreatment: CustomerTaxTreatment;
+    taxNumber: string | null;
+    taxExemptionRef: string | null;
+    taxExemptionExpiresAt: Date | null;
+  }> {
     const { tenantId, db: tenantDb } = this.support.tenant();
     const db = tx ?? tenantDb;
     const customer = await db.party.findFirst({
       where: { tenantId, company: { isActive: true }, id, isActive: true },
-      select: { partyType: true, creditLimit: true },
+      select: {
+        partyType: true,
+        creditLimit: true,
+        taxTreatment: true,
+        taxNumber: true,
+        taxExemptionRef: true,
+        taxExemptionExpiresAt: true,
+      },
     });
     if (!customer || (customer.partyType !== 'CUSTOMER' && customer.partyType !== 'BOTH')) {
       throw new DomainError(ErrorCode.VALIDATION, 'Customer not found or not a customer', { customerId: id.toString() });
     }
-    return { creditLimit: customer.creditLimit?.toString() ?? null };
+    return {
+      creditLimit: customer.creditLimit?.toString() ?? null,
+      taxTreatment: customer.taxTreatment,
+      taxNumber: customer.taxNumber,
+      taxExemptionRef: customer.taxExemptionRef,
+      taxExemptionExpiresAt: customer.taxExemptionExpiresAt,
+    };
   }
 
   async get(id: bigint) {
@@ -116,6 +142,14 @@ export class PartiesService {
   async create(dto: CreatePartyDto) {
     const { tenantId, db } = this.support.tenant();
     const companyId = await this.support.companyId(db);
+    const taxTreatment = dto.taxTreatment ?? 'STANDARD';
+    assertCustomerTaxPartyType(dto.partyType, taxTreatment);
+    assertCustomerTaxPartyRequirements({
+      taxTreatment,
+      taxNumber: dto.taxNumber,
+      taxExemptionRef: dto.taxExemptionRef,
+      taxExemptionExpiresAt: dto.taxExemptionExpiresAt,
+    });
     const created = await db.party.create({
       data: {
         tenantId,
@@ -125,6 +159,9 @@ export class PartiesService {
         nameEn: dto.nameEn ?? null,
         partyType: dto.partyType,
         taxNumber: dto.taxNumber ?? null,
+        taxTreatment,
+        taxExemptionRef: dto.taxExemptionRef ?? null,
+        taxExemptionExpiresAt: dto.taxExemptionExpiresAt ? new Date(dto.taxExemptionExpiresAt) : null,
         nationalId: dto.nationalId ?? null,
         nationalIdKind: dto.nationalIdKind ?? 'NIN',
         phone: dto.phone ?? null,
@@ -150,6 +187,18 @@ export class PartiesService {
     const { db } = this.support.tenant();
     const party = await db.party.findFirst({ where: { id } });
     if (!party) throw DomainError.notFound('Party', id.toString());
+    const taxTreatment = dto.taxTreatment ?? party.taxTreatment;
+    const partyType = dto.partyType ?? party.partyType;
+    assertCustomerTaxPartyType(partyType, taxTreatment);
+    assertCustomerTaxPartyRequirements({
+      taxTreatment,
+      taxNumber: dto.taxNumber !== undefined ? dto.taxNumber : party.taxNumber,
+      taxExemptionRef: dto.taxExemptionRef !== undefined ? dto.taxExemptionRef : party.taxExemptionRef,
+      taxExemptionExpiresAt:
+        dto.taxExemptionExpiresAt !== undefined
+          ? dto.taxExemptionExpiresAt
+          : party.taxExemptionExpiresAt,
+    });
     const updated = await db.party.update({
       where: { id },
       data: {
@@ -157,6 +206,14 @@ export class PartiesService {
         ...(dto.nameEn !== undefined ? { nameEn: dto.nameEn } : {}),
         ...(dto.partyType !== undefined ? { partyType: dto.partyType } : {}),
         ...(dto.taxNumber !== undefined ? { taxNumber: dto.taxNumber } : {}),
+        ...(dto.taxTreatment !== undefined ? { taxTreatment: dto.taxTreatment } : {}),
+        ...(dto.taxExemptionRef !== undefined ? { taxExemptionRef: dto.taxExemptionRef } : {}),
+        ...(dto.taxExemptionExpiresAt !== undefined
+          ? {
+              taxExemptionExpiresAt:
+                dto.taxExemptionExpiresAt === null ? null : new Date(dto.taxExemptionExpiresAt),
+            }
+          : {}),
         ...(dto.nationalId !== undefined ? { nationalId: dto.nationalId } : {}),
         ...(dto.nationalIdKind !== undefined ? { nationalIdKind: dto.nationalIdKind } : {}),
         ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
