@@ -845,6 +845,12 @@ export function StockPage() {
     'balances',
   );
   const [voucherRequest, setVoucherRequest] = useState<'GRN' | 'GIN' | null>(null);
+  const reportTab =
+    activeTab === 'movements'
+      ? { label: t('stock.movements'), content: <MovementsTab /> }
+      : activeTab === 'valuation'
+        ? { label: t('stock.valuation'), content: <ValuationTab /> }
+        : null;
 
   const openVoucher = (type: 'GRN' | 'GIN') => {
     setActiveTab('vouchers');
@@ -854,39 +860,41 @@ export function StockPage() {
   return (
     <div>
       <PageHeader
-        title={t('stock.title')}
-        actions={
+        title={reportTab?.label ?? t('stock.title')}
+        actions={!reportTab && (
           <Space>
             <Button onClick={() => openVoucher('GIN')}>{t('goods.exitVoucher')}</Button>
             <Button type="primary" onClick={() => openVoucher('GRN')}>
               {t('goods.entryVoucher')}
             </Button>
           </Space>
-        }
+        )}
       />
       <Card>
-      <Tabs
-        activeKey={activeTab}
-        onChange={setActiveTab}
-        items={[
-          { key: 'balances', label: t('stock.balances'), children: <BalancesTab /> },
-          { key: 'adjustments', label: t('stock.adjustments'), children: <AdjustmentsTab /> },
-          { key: 'transfers', label: t('stock.transfers'), children: <TransfersTab /> },
-          { key: 'counts', label: t('stock.counts'), children: <CountsTab /> },
-          {
-            key: 'vouchers',
-            label: t('stock.vouchers'),
-            children: (
-              <GoodsNotesSection
-                requestVoucher={voucherRequest}
-                onVoucherHandled={() => setVoucherRequest(null)}
-              />
-            ),
-          },
-          { key: 'movements', label: t('stock.movements'), children: <MovementsTab /> },
-          { key: 'valuation', label: t('stock.valuation'), children: <ValuationTab /> },
-        ]}
-      />
+        {reportTab ? (
+          reportTab.content
+        ) : (
+          <Tabs
+            activeKey={activeTab}
+            onChange={setActiveTab}
+            items={[
+              { key: 'balances', label: t('stock.balances'), children: <BalancesTab /> },
+              { key: 'adjustments', label: t('stock.adjustments'), children: <AdjustmentsTab /> },
+              { key: 'transfers', label: t('stock.transfers'), children: <TransfersTab /> },
+              { key: 'counts', label: t('stock.counts'), children: <CountsTab /> },
+              {
+                key: 'vouchers',
+                label: t('stock.vouchers'),
+                children: (
+                  <GoodsNotesSection
+                    requestVoucher={voucherRequest}
+                    onVoucherHandled={() => setVoucherRequest(null)}
+                  />
+                ),
+              },
+            ]}
+          />
+        )}
       </Card>
     </div>
   );

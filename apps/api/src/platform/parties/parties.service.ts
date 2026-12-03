@@ -24,15 +24,22 @@ export class PartiesService {
 
   /**
    * One numbered page of the company's parties (ADR-022). Master data, so no
-   * branch filter: parties are company master data. `partyType` is an exact match.
+   * branch filter: parties are company master data. Customer and supplier
+   * selections also include parties usable as both.
    */
   async list(query: ListPartiesQueryDto) {
     const { db } = this.support.tenant();
     const companyId = await this.support.companyId(db);
     const q = query.q;
+    const partyTypeFilter: Prisma.PartyWhereInput['partyType'] =
+      query.partyType === 'CUSTOMER'
+        ? { in: ['CUSTOMER', 'BOTH'] }
+        : query.partyType === 'SUPPLIER'
+          ? { in: ['SUPPLIER', 'BOTH'] }
+          : query.partyType;
     const where: Prisma.PartyWhereInput = {
       companyId,
-      ...(query.partyType ? { partyType: query.partyType } : {}),
+      ...(partyTypeFilter ? { partyType: partyTypeFilter } : {}),
       ...(query.isActive ? { isActive: query.isActive === 'true' } : {}),
       ...(q
         ? {

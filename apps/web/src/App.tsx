@@ -38,7 +38,7 @@ import { useCompany } from './components/CompanyProfileForm';
 import { CompanyBranding } from './components/CompanyBranding';
 import { GlobalLoadingBar } from './components/GlobalLoadingBar';
 import { ChangePasswordDialog } from './components/ChangePasswordDialog';
-import { Ribbon } from './components/Ribbon';
+import { filterRibbonLinksByAllowedRoutes, Ribbon } from './components/Ribbon';
 import { useCostCenters } from './hooks/useCostCenters';
 import { ServerUnreachable } from './components/ServerUnreachable';
 import { NoAccess } from './components/NoAccess';
@@ -212,31 +212,57 @@ function AppShell() {
     () => {
       // A screen in two groups (parties: sales and purchases) is listed once: menu keys must be unique.
       const listed = new Set<string>();
+      const groups = noCompany
+        ? APP_GROUPS.map((g) => ({
+            ...g,
+            routes: g.routes.filter((r) => r.path === INVITATIONS_PATH),
+            links: [],
+          })).filter((g) => g.routes.length > 0)
+        : (() => {
+            const allowed = allowedGroups(APP_GROUPS, can, procurementLevel, allBranches, consignmentEnabled);
+            const allowedByLabel = new Map(allowed.map((group) => [group.label, group]));
+            const allowedRoutePaths = new Set(allowed.flatMap((group) => group.routes.map((route) => route.path)));
+            return APP_GROUPS.flatMap((group) => {
+              const allowedGroup = allowedByLabel.get(group.label);
+              const routes = allowedGroup?.routes ?? [];
+              const links = filterRibbonLinksByAllowedRoutes(group.links ?? [], allowedRoutePaths).filter(
+                (link) =>
+                  (!link.permission || can(link.permission)) &&
+                  (!link.companyWide || allBranches) &&
+                  (link.requires !== 'costCenters' || costCentersEnabled) &&
+                  (link.requires !== 'consignment' || consignmentEnabled),
+              );
+              return routes.length || links.length ? [{ ...group, routes, links }] : [];
+            });
+          })();
       return [
       ...(noCompany ? [] : [{ key: '/', icon: <HomeOutlined />, label: t('nav.home') }]),
-      // Screens the role cannot use are not offered (the API would answer 403).
-      ...(noCompany
-        ? APP_GROUPS.filter((g) => g.routes.some((r) => r.path === INVITATIONS_PATH))
-        : allowedGroups(APP_GROUPS, can, procurementLevel, allBranches, consignmentEnabled)
-      ).map((g) => ({
+      ...groups.map((g) => ({
         type: 'group' as const,
         key: g.label,
         label: t(g.label),
-        children: g.routes
-          .filter((r) => (!noCompany || r.path === INVITATIONS_PATH) && !listed.has(r.path) && !!listed.add(r.path))
-          .map((r) => ({
-            key: r.path,
-            icon: r.icon,
-            label:
-              r.badge === 'pendingInvitations' && pendingInvitations > 0 ? (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  {t(r.label)}
-                  <Badge count={pendingInvitations} size="small" />
-                </span>
-              ) : (
-                t(r.label)
-              ),
-          })),
+        children: [
+          ...g.routes
+            .filter((r) => !listed.has(r.path) && !!listed.add(r.path))
+            .map((r) => ({
+              key: r.path,
+              icon: r.icon,
+              label:
+                r.badge === 'pendingInvitations' && pendingInvitations > 0 ? (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    {t(r.label)}
+                    <Badge count={pendingInvitations} size="small" />
+                  </span>
+                ) : (
+                  t(r.label)
+                ),
+            })),
+          ...(g.links ?? []).map((link) => ({
+              key: link.to,
+              icon: link.icon,
+              label: t(link.label),
+            })),
+        ],
       })),
       ...(isPlatformAdmin
         ? [{ key: PLATFORM_PATH, icon: <CloudServerOutlined />, label: t('platform.nav') }]
@@ -244,7 +270,7 @@ function AppShell() {
       ];
     },
     // Labels depend on the language; t identity changes with it.
-    [t, isPlatformAdmin, noCompany, pendingInvitations, can, procurementLevel, consignmentEnabled],
+    [t, isPlatformAdmin, noCompany, pendingInvitations, can, procurementLevel, consignmentEnabled, allBranches, costCentersEnabled],
   );
 
   const menu = (

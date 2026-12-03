@@ -313,6 +313,22 @@ afterEach(() => {
 });
 
 describe('payroll page payloads and run actions', () => {
+  it('keeps reports out of the operational strip and renders them standalone', async () => {
+    await mount('/payroll?tab=employees');
+    await until(() => expect(host?.querySelector('[role="tab"]')).not.toBeNull());
+    expect(
+      [...(host?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])].some((tab) =>
+        tab.textContent?.includes(i18n.t('payroll.reports.title')),
+      ),
+    ).toBe(false);
+
+    act(() => host!.querySelector<HTMLButtonElement>('[data-testid="open-reports"]')!.click());
+    await until(() =>
+      expect(host?.querySelector('.page-header h4')?.textContent).toBe(i18n.t('payroll.reports.title')),
+    );
+    expect(host?.querySelector('[role="tab"]')).toBeNull();
+  });
+
   it('consumes the quick-action flag so Back does not create another draft run', async () => {
     await mount('/payroll?tab=runs&new=1');
 

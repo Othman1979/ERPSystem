@@ -239,11 +239,8 @@ export function WarehousesPage() {
                       pageSize: PICKER_PAGE_SIZE,
                       ...(q ? { q } : {}),
                     };
-                    const [suppliers, both] = await Promise.all([
-                      partiesControllerList({ ...params, partyType: 'SUPPLIER' }, { signal }),
-                      partiesControllerList({ ...params, partyType: 'BOTH' }, { signal }),
-                    ]);
-                    return [...suppliers.data.items, ...both.data.items].map((party) => ({
+                    const suppliers = await partiesControllerList({ ...params, partyType: 'SUPPLIER' }, { signal });
+                    return suppliers.data.items.map((party) => ({
                       value: party.id,
                       label: codeAndName(party),
                     }));

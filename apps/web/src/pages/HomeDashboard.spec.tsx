@@ -8,12 +8,11 @@ import type { DashboardSummaryDto } from '@erp/api-client';
 import i18n from '../i18n';
 import { HomeDashboard, MonthlyBars } from './HomeDashboard';
 
-const mocks = vi.hoisted(() => ({ tenantRead: true, allBranches: true, summary: null as unknown }));
+const mocks = vi.hoisted(() => ({ tenantRead: true, summary: null as unknown }));
 
 vi.mock('../auth/AuthContext', () => ({
   useAuth: () => ({
     can: (permission: string) => permission === 'reports.view' || (permission === 'tenant.read' && mocks.tenantRead),
-    allBranches: mocks.allBranches,
   }),
 }));
 
@@ -84,7 +83,6 @@ async function until(check: () => void): Promise<void> {
 beforeEach(async () => {
   await i18n.changeLanguage('en');
   mocks.tenantRead = true;
-  mocks.allBranches = true;
   mocks.summary = summary;
 });
 
@@ -113,8 +111,7 @@ describe('home dashboard blocks', () => {
     expect(container.textContent).not.toContain(i18n.t('dashboard.pendingDrafts'));
   });
 
-  it('renders cash accounts as plain text when the general-ledger tab is unavailable', async () => {
-    mocks.allBranches = false;
+  it('does not expose a general-ledger shortcut from cash accounts', async () => {
     await mount(<HomeDashboard />);
     await until(() => expect(container.querySelector('.home-cash-row')).not.toBeNull());
 
@@ -122,5 +119,14 @@ describe('home dashboard blocks', () => {
     expect(row?.tagName).toBe('DIV');
     expect(row?.textContent).toContain('Cash');
     expect(container.querySelector('a.home-cash-row[href*="accountId=1"]')).toBeNull();
+  });
+
+  it('keeps aging shortcuts while removing sales and ledger report links', async () => {
+    await mount(<HomeDashboard />);
+    await until(() => expect(container.querySelectorAll('a[href="/reports?tab=aging"]').length).toBe(2));
+
+    expect(container.querySelector('a[href*="tab=sales"]')).toBeNull();
+    expect(container.querySelector('a[href*="tab=gl"]')).toBeNull();
+    expect(container.querySelectorAll('a[href="/reports?tab=aging"]')).toHaveLength(2);
   });
 });

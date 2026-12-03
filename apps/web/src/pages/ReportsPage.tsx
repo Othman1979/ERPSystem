@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { PrinterOutlined } from '@ant-design/icons';
-import { Button, Card, Select, Switch, Table, Tabs, Tag, type TabsProps } from 'antd';
+import { Button, Card, Select, Switch, Table, Tag, type TabsProps } from 'antd';
 import { DatePicker } from '../components/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import {
@@ -70,10 +70,10 @@ export function ReportsPage() {
   };
   const [from, setFrom] = useState<Dayjs | null>(null);
   const [to, setTo] = useState<Dayjs | null>(null);
-  // ?tab=gl&accountId= (account statement shortcuts on accounts and cash boxes).
+  // ?tab=gl&accountId= (account statement shortcut on the accounts list).
   const urlAccountId = searchParams.get('accountId') ?? undefined;
   const [accountId, setAccountId] = useState<string | undefined>(urlAccountId);
-  const [tab, setTab] = useUrlTab(REPORT_TAB_KEYS, allBranches ? 'tb' : 'statement');
+  const [tab] = useUrlTab(REPORT_TAB_KEYS, allBranches ? 'tb' : 'statement');
   useEffect(() => {
     if (urlAccountId) setAccountId(urlAccountId);
   }, [urlAccountId]);
@@ -452,14 +452,15 @@ export function ReportsPage() {
 
   // A branch-scoped member sees only the branch reports; a hidden or unknown
   // tab (e.g. ?tab=gl from a shortcut) falls back to the first visible one.
-  const visibleTabs = (allTabs ?? []).filter((item) => isReportTabAvailable(String(item.key), allBranches));
-  const activeTab = visibleTabs.some((item) => item.key === tab) ? tab : String(visibleTabs[0]?.key ?? 'statement');
+  const visibleReports = (allTabs ?? []).filter((item) => isReportTabAvailable(String(item.key), allBranches));
+  const activeReport =
+    visibleReports.find((item) => item.key === tab) ?? visibleReports[0];
 
   return (
     <div>
-      <PageHeader title={t('reports.title')} />
+      <PageHeader title={String(activeReport?.label ?? t('reports.title'))} />
       <Card>
-        <Tabs activeKey={activeTab} onChange={setTab} items={visibleTabs} />
+        {activeReport?.children && <Fragment key={activeReport.key}>{activeReport.children}</Fragment>}
         {!allBranches && (
           <div className="report-meta">
             <span>{t('reports.branchScopedNote')}</span>

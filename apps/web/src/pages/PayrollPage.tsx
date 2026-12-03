@@ -56,6 +56,7 @@ import { formatDate } from '../format/date';
 import { entryDescription } from '../i18n/entryDescription';
 import { DatePicker } from '../components/DatePicker';
 import { ResponsiveTable } from '../components/ResponsiveTable';
+import { PageHeader } from '../components/PageHeader';
 import { apiErrorText, ExportButtons, saveBlob } from '../components/ExportButtons';
 import { WinField, WinGroup, WinPanel } from '../components/WinForm';
 import { EnterNav } from '../components/EnterNav';
@@ -938,5 +939,14 @@ export function PayrollPage() {
     { key: 'settlements', label: t('payroll.settlementTab'), children: <PayrollSettlementsTab /> },
     { key: 'reports', label: t('payroll.reports.title'), children: <ReportsTab /> },
   ], [t, createOnLoad, onCreateHandled]);
-  return <Tabs activeKey={activeKey} onChange={changeTab} items={tabs} />;
+  const reportTab = tabs.find((tab) => tab.key === 'reports');
+  if (activeKey === 'reports' && reportTab) {
+    return (
+      <div>
+        <PageHeader title={String(reportTab.label)} />
+        {reportTab.children}
+      </div>
+    );
+  }
+  return <Tabs activeKey={activeKey} onChange={changeTab} items={tabs.filter((tab) => tab.key !== 'reports')} />;
 }
