@@ -10,6 +10,7 @@ import {
   type PartyDto,
   type CustomerTaxTreatment,
   type PartyType,
+  type SupplierTaxTreatment,
 } from '@erp/api-client';
 import { FormDialog, FormSection } from './FormDialog';
 import { partyCreateBody, partyUpdateBody, type PartyFormValues } from '../pages/parties/partyPayload';
@@ -51,6 +52,7 @@ export function PartyFormDialog({
         nameEn: editing.nameEn ?? undefined,
         partyType: editing.partyType,
         taxTreatment: editing.taxTreatment ?? 'STANDARD',
+        supplierTaxTreatment: editing.supplierTaxTreatment ?? 'STANDARD',
         taxExemptionRef: editing.taxExemptionRef ?? undefined,
         taxExemptionExpiresAt: editing.taxExemptionExpiresAt?.slice(0, 10) ?? undefined,
         taxNumber: editing.taxNumber ?? undefined,
@@ -66,6 +68,7 @@ export function PartyFormDialog({
       form.setFieldsValue({
         partyType: 'CUSTOMER',
         taxTreatment: 'STANDARD',
+        supplierTaxTreatment: 'STANDARD',
         nationalIdKind: 'NIN',
         isCashCustomer: false,
         isActive: true,
@@ -91,6 +94,7 @@ export function PartyFormDialog({
         form.setFieldsValue({
           partyType,
           taxTreatment: 'STANDARD',
+          supplierTaxTreatment: 'STANDARD',
           nationalIdKind: 'NIN',
           isCashCustomer: false,
           isActive: true,
@@ -141,6 +145,8 @@ export function PartyFormDialog({
                 taxExemptionRef: undefined,
                 taxExemptionExpiresAt: undefined,
               });
+            } else if (changed.partyType === 'CUSTOMER') {
+              form.setFieldsValue({ supplierTaxTreatment: 'STANDARD' });
             }
           }}
           onFinish={(values) => save.mutate(values)}
@@ -266,6 +272,23 @@ export function PartyFormDialog({
                   </Form.Item>
                 </>
               )}
+            </FormSection>
+          )}
+
+          {(partyType === 'SUPPLIER' || partyType === 'BOTH') && (
+            <FormSection title={t('parties.supplierTaxTreatment')} icon={<IdcardOutlined />}>
+              <Form.Item
+                name="supplierTaxTreatment"
+                label={t('parties.supplierTaxTreatment')}
+                rules={[{ required: true }]}
+              >
+                <Select<SupplierTaxTreatment>
+                  options={['STANDARD', 'ZERO_RATED', 'EXEMPT'].map((value) => ({
+                    value,
+                    label: t(`parties.supplierTaxTreatment_${value}`),
+                  }))}
+                />
+              </Form.Item>
             </FormSection>
           )}
 

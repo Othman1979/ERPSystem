@@ -9,7 +9,7 @@ import { withLineCounts } from '../../common/paging/line-counts.js';
 import { orderByOf, pageWindow } from '../../common/paging/page-query.dto.js';
 import { assertCanApprove, isAuthor, readApprover } from '../../common/procurement/approval.js';
 import { assertProcurementLevel, lockCompanyProcurement } from '../../common/procurement/procurement-level.js';
-import { Prisma, type ProcurementLevel } from '../../generated/prisma/client.js';
+import { Prisma, type ProcurementLevel, type SupplierTaxTreatment } from '../../generated/prisma/client.js';
 import { POSTING_TX_OPTIONS } from '../../prisma/transaction-options.js';
 import { CostCentersService } from '../cost-centers/cost-centers.service.js';
 import { CatalogService } from '../inventory/catalog.service.js';
@@ -17,6 +17,7 @@ import { WarehousesService } from '../inventory/warehouses.service.js';
 import { PartiesService } from '../parties/parties.service.js';
 import { allocateDocumentNo } from '../shared/document-numbering.js';
 import { DocumentSupportService } from '../shared/document-support.service.js';
+import { ensureSupplierTaxCategory, isZeroTaxSupplier } from '../shared/supplier-tax.js';
 import type {
   ConvertPurchaseRequestDto,
   CreatePurchaseOrderDto,
@@ -169,17 +170,34 @@ export class PurchaseOrdersService {
     const { tenantId, db } = this.support.tenant();
     const companyId = await this.support.companyId(db);
     const supplierId = BigInt(dto.supplierId);
-    await this.parties.assertActiveSupplier(supplierId);
     const branchId = await this.warehouseBranch(dto.warehouseId);
     const requestId = dto.requestId ? BigInt(dto.requestId) : null;
 
     const created = await this.support.withRetry(() =>
       db.$transaction(async (tx) => {
         const { level, pricesIncludeTax } = await this.lockCompany(tx, tenantId, companyId);
+        const supplierTaxTreatment = await this.parties.assertActiveSupplier(supplierId, tx);
         const reqLines = await this.lockRequestForOrder(tx, tenantId, level, requestId, dto.lines, branchId);
-        const lines = await this.priceLines(tx, dto.lines, pricesIncludeTax);
+        const supplierTaxCategory = await ensureSupplierTaxCategory(tx, tenantId, supplierTaxTreatment);
+        const lines = await this.priceLines(
+          tx,
+          dto.lines,
+          pricesIncludeTax,
+          supplierTaxTreatment,
+          supplierTaxCategory?.id ?? null,
+        );
         if (reqLines) await this.takeQty(tx, lines, reqLines, new Map());
-        return this.writeOrder(tx, tenantId, companyId, branchId, requestId, pricesIncludeTax, { ...dto, supplierId }, lines);
+        return this.writeOrder(
+          tx,
+          tenantId,
+          companyId,
+          branchId,
+          requestId,
+          pricesIncludeTax,
+          { ...dto, supplierId },
+          supplierTaxTreatment,
+          lines,
+        );
       }, POSTING_TX_OPTIONS),
     );
     await this.audit.log({ action: 'purchase_order.create', entityType: 'purchase_order', entityId: created, after: { requestId: requestId?.toString() ?? null } });
@@ -193,17 +211,24 @@ export class PurchaseOrdersService {
     // The order first: another tenant's or branch's id answers 404 before any body check.
     const requestId = await this.requestIdOf(id);
     const supplierId = BigInt(dto.supplierId);
-    await this.parties.assertActiveSupplier(supplierId);
     const branchId = await this.warehouseBranch(dto.warehouseId);
 
     await this.support.withRetry(() =>
       db.$transaction(async (tx) => {
         const { level, pricesIncludeTax } = await this.lockCompany(tx, tenantId, companyId);
+        const supplierTaxTreatment = await this.parties.assertActiveSupplier(supplierId, tx);
         const reqLines = await this.lockRequestForOrder(tx, tenantId, level, requestId, dto.lines, branchId);
         const order = await lockDocument(tx, 'purchase_orders', tenantId, id);
         assertBranchAllowed(order.branch_id);
         assertStatus('purchase order', order.status, ['DRAFT'], 'edited');
-        const lines = await this.priceLines(tx, dto.lines, pricesIncludeTax);
+        const supplierTaxCategory = await ensureSupplierTaxCategory(tx, tenantId, supplierTaxTreatment);
+        const lines = await this.priceLines(
+          tx,
+          dto.lines,
+          pricesIncludeTax,
+          supplierTaxTreatment,
+          supplierTaxCategory?.id ?? null,
+        );
         if (reqLines) await this.takeQty(tx, lines, reqLines, await this.heldQty(tx, id));
         // Share-lock the header centre before the row that references it (ADR-024 §1.4).
         if (dto.costCenterId) await this.costCenters.assertUsable(tx, tenantId, companyId, BigInt(dto.costCenterId));
@@ -212,6 +237,7 @@ export class PurchaseOrdersService {
           where: { id },
           data: {
             ...this.headerColumns({ ...dto, supplierId }),
+            supplierTaxTreatment,
             branchId,
             pricesIncludeTax,
             ...documentTotals(lines.map((l) => l.line)),
@@ -363,7 +389,12 @@ export class PurchaseOrdersService {
           quoteLines.filter((l) => l.itemUnitId).map((l) => l.itemUnitId!),
           tx,
         );
-        const groups = new Map<bigint, { pricesIncludeTax: boolean; lines: OrderLineInput[] }>();
+        const groups = new Map<bigint, {
+          pricesIncludeTax: boolean;
+          supplierTaxTreatment: SupplierTaxTreatment;
+          lines: OrderLineInput[];
+        }>();
+        const supplierTaxById = new Map<bigint, { treatment: SupplierTaxTreatment; categoryId: bigint | null }>();
         for (const s of dto.selections) {
           const ql = byId.get(BigInt(s.quoteLineId));
           if (!ql || ql.quote.requestId !== requestId) throw DomainError.notFound('PurchaseQuoteLine', s.quoteLineId);
@@ -385,26 +416,55 @@ export class PurchaseOrdersService {
           }
           // The quoted price, discount and tax category exactly (review #47): the order
           // costs per unit what the comparison showed, whatever the item's tax is today.
-          const item = {
-            ...resolvePurchaseItem(refs, { itemId: ql.itemId.toString(), itemUnitId: ql.itemUnitId?.toString() ?? null, qty: qty.toString() }),
-            taxCategoryId: ql.taxCategoryId,
-            taxRate: new Decimal(ql.taxRate.toString()),
-          };
+          let supplierTax = supplierTaxById.get(ql.quote.supplierId);
+          if (!supplierTax) {
+            const treatment = await this.parties.assertActiveSupplier(ql.quote.supplierId, tx);
+            const category = await ensureSupplierTaxCategory(tx, tenantId, treatment);
+            supplierTax = { treatment, categoryId: category?.id ?? null };
+            supplierTaxById.set(ql.quote.supplierId, supplierTax);
+          }
+          if (isZeroTaxSupplier(supplierTax.treatment) && supplierTax.categoryId === null) {
+            throw new DomainError(ErrorCode.INTERNAL, 'The supplier tax category was not created');
+          }
+          const resolvedItem = resolvePurchaseItem(refs, {
+            itemId: ql.itemId.toString(),
+            itemUnitId: ql.itemUnitId?.toString() ?? null,
+            qty: qty.toString(),
+          });
+          const item = isZeroTaxSupplier(supplierTax.treatment)
+            ? { ...resolvedItem, taxCategoryId: supplierTax.categoryId, taxRate: new Decimal(0) }
+            : {
+                ...resolvedItem,
+                taxCategoryId: ql.taxCategoryId,
+                taxRate: new Decimal(ql.taxRate.toString()),
+              };
           const line = priceLine(item, ql.unitPrice.toString(), ql.discountPct.toString(), ql.quote.pricesIncludeTax);
-          const group = groups.get(ql.quote.supplierId) ?? { pricesIncludeTax: ql.quote.pricesIncludeTax, lines: [] };
+          const group = groups.get(ql.quote.supplierId) ?? {
+            pricesIncludeTax: ql.quote.pricesIncludeTax,
+            supplierTaxTreatment: supplierTax.treatment,
+            lines: [],
+          };
           if (group.pricesIncludeTax !== ql.quote.pricesIncludeTax) {
             throw new DomainError(ErrorCode.VALIDATION, "The supplier's quotes were priced on different tax bases; order them separately");
           }
           group.lines.push({ line, requestLineId: ql.requestLineId, quoteLineId: ql.id, note: ql.note });
           groups.set(ql.quote.supplierId, group);
         }
-        // A supplier deactivated since its quote takes no new order (ADR-021).
-        for (const supplierId of groups.keys()) await this.parties.assertActiveSupplier(supplierId, tx);
         await this.takeQty(tx, [...groups.values()].flatMap((g) => g.lines), reqLines, new Map());
         const created: bigint[] = [];
         for (const [supplierId, group] of groups) {
           created.push(
-            await this.writeOrder(tx, tenantId, companyId, branchId, requestId, group.pricesIncludeTax, { ...dto, supplierId }, group.lines),
+            await this.writeOrder(
+              tx,
+              tenantId,
+              companyId,
+              branchId,
+              requestId,
+              group.pricesIncludeTax,
+              { ...dto, supplierId },
+              group.supplierTaxTreatment,
+              group.lines,
+            ),
           );
         }
         for (const id of created) {
@@ -512,18 +572,33 @@ export class PurchaseOrdersService {
     return reqLines;
   }
 
-  private async priceLines(tx: Prisma.TransactionClient, dtos: PurchaseOrderLineDto[], pricesIncludeTax: boolean): Promise<OrderLineInput[]> {
+  private async priceLines(
+    tx: Prisma.TransactionClient,
+    dtos: PurchaseOrderLineDto[],
+    pricesIncludeTax: boolean,
+    supplierTaxTreatment: SupplierTaxTreatment,
+    supplierTaxCategoryId: bigint | null,
+  ): Promise<OrderLineInput[]> {
     const refs = await this.catalog.itemsForLines(
       dtos.map((l) => BigInt(l.itemId)),
       dtos.filter((l) => l.itemUnitId).map((l) => BigInt(l.itemUnitId!)),
       tx,
     );
-    return dtos.map((l) => ({
-      line: priceLine(resolvePurchaseItem(refs, l), l.unitPrice, l.discountPct, pricesIncludeTax),
-      requestLineId: l.requestLineId ? BigInt(l.requestLineId) : null,
-      quoteLineId: null,
-      note: l.note ?? null,
-    }));
+    return dtos.map((l) => {
+      const item = resolvePurchaseItem(refs, l);
+      if (isZeroTaxSupplier(supplierTaxTreatment) && supplierTaxCategoryId === null) {
+        throw new DomainError(ErrorCode.INTERNAL, 'The supplier tax category was not created');
+      }
+      const taxedItem = isZeroTaxSupplier(supplierTaxTreatment)
+        ? { ...item, taxCategoryId: supplierTaxCategoryId, taxRate: new Decimal(0) }
+        : item;
+      return {
+        line: priceLine(taxedItem, l.unitPrice, l.discountPct, pricesIncludeTax),
+        requestLineId: l.requestLineId ? BigInt(l.requestLineId) : null,
+        quoteLineId: null,
+        note: l.note ?? null,
+      };
+    });
   }
 
   /** Quantity this order holds per request line. */
@@ -581,6 +656,7 @@ export class PurchaseOrdersService {
     requestId: bigint | null,
     pricesIncludeTax: boolean,
     header: OrderHeader,
+    supplierTaxTreatment: SupplierTaxTreatment,
     lines: OrderLineInput[],
   ): Promise<bigint> {
     // Share-lock the header centre before the row that references it (ADR-024 §1.4).
@@ -592,6 +668,7 @@ export class PurchaseOrdersService {
         branchId,
         requestId,
         pricesIncludeTax,
+        supplierTaxTreatment,
         ...this.headerColumns(header),
         ...documentTotals(lines.map((l) => l.line)),
         createdBy: this.support.userId() ?? null,

@@ -100,6 +100,7 @@ import { codeAndName, displayName } from '../i18n/displayName';
 import { amountCell, qtyCell, unitCostCell } from '../format/cells';
 import { dec, formatAmount } from '../format/number';
 import { invalidateStockDocument } from '../stockQueries';
+import { useSupplierTaxTreatment } from './purchases/useSupplierTaxTreatment';
 
 // ------------------------------------------------------------------ types
 
@@ -551,6 +552,7 @@ function PurchaseInvoiceForm({
     invoice?.dueDate ? dayjs(invoice.dueDate) : null,
   );
   const [supplierId, setSupplierId] = useState<string | undefined>(invoice?.supplierId);
+  const supplierTaxTreatment = useSupplierTaxTreatment(supplierId);
   const [warehouseId, setWarehouseId] = useState<string | undefined>(invoice?.warehouseId ?? undefined);
   const formDefaults = purchaseInvoiceFormDefaults(invoice);
   const [paymentType, setPaymentType] = useState<'CASH' | 'CREDIT'>(formDefaults.paymentType);
@@ -948,6 +950,15 @@ function PurchaseInvoiceForm({
         )}
       </DocFields>
 
+      {supplierTaxTreatment && supplierTaxTreatment !== 'STANDARD' && (
+        <Alert
+          type="info"
+          showIcon
+          message={t('sales.supplierTaxTreatmentZeroRated', {
+            treatment: t(`parties.supplierTaxTreatment_${supplierTaxTreatment}`),
+          })}
+        />
+      )}
       <InvoiceLinesGrid
         lines={lines}
         onChange={setLines}
@@ -961,6 +972,7 @@ function PurchaseInvoiceForm({
         }
         priceLabel={t(invoice?.consignmentSettlement ? 'consignment.supplierPrice' : 'purchases.unitCost')}
         lockedItems={invoice?.consignmentSettlement === true}
+        zeroRated={supplierTaxTreatment !== undefined && supplierTaxTreatment !== 'STANDARD'}
       />
       <PartyFormDialog
         open={quickCreate?.kind === 'party'}

@@ -22,6 +22,7 @@ const PARTY_TYPES = ['CUSTOMER', 'SUPPLIER', 'BOTH'] as const;
 const blankToUndefined = ({ value }: { value: unknown }) => (value === '' ? undefined : value);
 const MONEY = /^\d+(\.\d{1,3})?$/;
 const TAX_TREATMENTS = ['STANDARD', 'EXEMPT_ENTITY', 'DEVELOPMENT_ZONE', 'EXPORT'] as const;
+const SUPPLIER_TAX_TREATMENTS = ['STANDARD', 'ZERO_RATED', 'EXEMPT'] as const;
 
 export class CreatePartyDto {
   @IsString()
@@ -50,6 +51,10 @@ export class CreatePartyDto {
   @IsOptional()
   @IsIn(TAX_TREATMENTS)
   taxTreatment?: (typeof TAX_TREATMENTS)[number];
+
+  @IsOptional()
+  @IsIn(SUPPLIER_TAX_TREATMENTS)
+  supplierTaxTreatment?: (typeof SUPPLIER_TAX_TREATMENTS)[number];
 
   @IsOptional()
   @IsString()
@@ -131,6 +136,10 @@ export class UpdatePartyDto {
   @IsOptional()
   @IsIn(TAX_TREATMENTS)
   taxTreatment?: (typeof TAX_TREATMENTS)[number];
+
+  @IsOptional()
+  @IsIn(SUPPLIER_TAX_TREATMENTS)
+  supplierTaxTreatment?: (typeof SUPPLIER_TAX_TREATMENTS)[number];
 
   @IsOptional()
   @IsString()

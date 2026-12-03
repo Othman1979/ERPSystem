@@ -31,6 +31,7 @@ const STATUS_BY_CODE: Partial<Record<ErrorCode, HttpStatus>> = {
   [ErrorCode.EINVOICE_NOT_READY]: HttpStatus.BAD_REQUEST,
   [ErrorCode.CUSTOMER_TAX_EXEMPTION_INVALID]: HttpStatus.BAD_REQUEST,
   [ErrorCode.CUSTOMER_TAX_TREATMENT_CHANGED]: HttpStatus.CONFLICT,
+  [ErrorCode.SUPPLIER_TAX_TREATMENT_CHANGED]: HttpStatus.CONFLICT,
   [ErrorCode.REPORT_TOO_LARGE]: HttpStatus.PAYLOAD_TOO_LARGE,
   [ErrorCode.RATE_LIMITED]: HttpStatus.TOO_MANY_REQUESTS,
   // Wrong current password on change-password (ADR-012).
