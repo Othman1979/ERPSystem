@@ -411,14 +411,14 @@ export function GoodsNotesSection({
   // Keep the edit form in step with the saved note (also after a save refetches it).
   useEffect(() => {
     if (!detail) return;
-    setEditDate(dayjs(detail.noteDate));
+    setEditDate(dayjs(detail.noteDate.slice(0, 10)));
     setEditDescription(detail.description ?? '');
     setEditExpenseAccountId(detail.expenseAccountId ?? undefined);
     setEditCostCenterId(detail.costCenterId ?? undefined);
     setEditQty(Object.fromEntries(detail.lines.map((l) => [l.id, l.qty])));
     if (editingUnlinked) {
       setNewType(detail.noteType as NoteType);
-      setNewDate(dayjs(detail.noteDate));
+      setNewDate(dayjs(detail.noteDate.slice(0, 10)));
       setNewWarehouseId(detail.warehouseId ?? undefined);
       setNewDescription(detail.description ?? '');
       setNewExpenseAccountId(detail.expenseAccountId ?? undefined);

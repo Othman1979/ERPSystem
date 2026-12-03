@@ -1720,7 +1720,7 @@ function ReturnForm({
   const { t } = useTranslation();
   const [apiMessage, contextHolder] = message.useMessage();
   const [invoiceId, setInvoiceId] = useState<string | undefined>(initialReturn?.originalInvoiceId);
-  const [returnDate, setReturnDate] = useState<Dayjs>(() => initialReturn ? dayjs(initialReturn.returnDate) : dayjs());
+  const [returnDate, setReturnDate] = useState<Dayjs>(() => initialReturn ? dayjs(initialReturn.returnDate.slice(0, 10)) : dayjs());
   const [refundType, setRefundType] = useState<'CASH' | 'CREDIT'>(initialReturn?.refundType ?? 'CREDIT');
   const [cashAccountId, setCashAccountId] = useState<string | undefined>(initialReturn?.cashAccountId ?? undefined);
   const [reason, setReason] = useState(initialReturn?.reason ?? '');

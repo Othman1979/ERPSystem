@@ -334,7 +334,7 @@ function AdjustmentsTab() {
               requiredMark={false}
               initialValues={editTarget ? {
                 adjustmentType: editTarget.adjustmentType,
-                adjustmentDate: dayjs(editTarget.adjustmentDate),
+                adjustmentDate: dayjs(editTarget.adjustmentDate.slice(0, 10)),
                 warehouseId: editTarget.warehouseId,
                 description: editTarget.description ?? undefined,
               } : { adjustmentType: 'IN', adjustmentDate: dayjs() }}
@@ -665,7 +665,7 @@ function TransfersTab() {
               onFinish={(v) => editTarget ? update.mutate({ id: editTarget.id, values: v }) : create.mutate(v)}
               requiredMark={false}
               initialValues={editTarget ? {
-                transferDate: dayjs(editTarget.transferDate),
+                transferDate: dayjs(editTarget.transferDate.slice(0, 10)),
                 fromWarehouseId: editTarget.fromWarehouseId,
                 toWarehouseId: editTarget.toWarehouseId,
                 description: editTarget.description ?? undefined,
