@@ -238,18 +238,137 @@ describe('tenant modules (shared tenancy)', () => {
   }, 60_000);
 
   it('allows treasury invoice lookups when TRADE is disabled but keeps other sales routes gated', async () => {
+    const enabled = await api()
+      .put(`/api/v1/admin/tenants/${tenantA}/modules`)
+      .set(auth(adminToken))
+      .send({ modules: ['INVENTORY', 'TRADE'] });
+    expect([enabled.status, enabled.body.modules]).toEqual([200, ['INVENTORY', 'TRADE']]);
+
+    const customerResponse = await api()
+      .post('/api/v1/parties')
+      .set(auth(ownerAToken))
+      .send({ code: `TMC-${RUN}`, nameAr: `Treasury customer ${RUN}`, partyType: 'CUSTOMER' });
+    expect(customerResponse.status).toBe(201);
+    const otherCustomerResponse = await api()
+      .post('/api/v1/parties')
+      .set(auth(ownerAToken))
+      .send({ code: `TMO-${RUN}`, nameAr: `Other customer ${RUN}`, partyType: 'CUSTOMER' });
+    expect(otherCustomerResponse.status).toBe(201);
+    const supplierResponse = await api()
+      .post('/api/v1/parties')
+      .set(auth(ownerAToken))
+      .send({ code: `TMS-${RUN}`, nameAr: `Treasury supplier ${RUN}`, partyType: 'SUPPLIER' });
+    expect(supplierResponse.status).toBe(201);
+    const otherSupplierResponse = await api()
+      .post('/api/v1/parties')
+      .set(auth(ownerAToken))
+      .send({ code: `TMO-S-${RUN}`, nameAr: `Other supplier ${RUN}`, partyType: 'SUPPLIER' });
+    expect(otherSupplierResponse.status).toBe(201);
+
+    const warehouseResponse = await api()
+      .post('/api/v1/warehouses')
+      .set(auth(ownerAToken))
+      .send({ code: `TM-W-${RUN}`, nameAr: `Treasury warehouse ${RUN}` });
+    expect(warehouseResponse.status).toBe(201);
+    const companies = (await db.query('SELECT id FROM companies WHERE tenant_id = ? ORDER BY id LIMIT 1', [tenantA])) as {
+      id: bigint;
+    }[];
+    expect(companies).toHaveLength(1);
+
+    const createSalesInvoice = async (customerId: string, status: 'DRAFT' | 'POSTED', paidAmount: string) => {
+      const result = await db.query(
+        `INSERT INTO sales_invoices
+         (tenant_id, company_id, invoice_date, customer_id, warehouse_id, payment_type, status,
+            net_total, tax_total, grand_total, paid_amount, posted_at, created_at, updated_at)
+         VALUES (?, ?, '2026-01-01', ?, ?, 'CREDIT', ?, 10.000, 0.000, 10.000, ?, ?, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))`,
+        [
+          tenantA,
+          companies[0]!.id,
+          customerId,
+          warehouseResponse.body.id,
+          status,
+          paidAmount,
+          status === 'POSTED' ? new Date() : null,
+        ],
+      );
+      return String((result as { insertId: bigint }).insertId);
+    };
+    const createPurchaseInvoice = async (supplierId: string, status: 'DRAFT' | 'POSTED', paidAmount: string) => {
+      const result = await db.query(
+        `INSERT INTO purchase_invoices
+         (tenant_id, company_id, invoice_date, supplier_id, payment_type, status,
+            net_total, tax_total, grand_total, paid_amount, posted_at, created_at, updated_at)
+         VALUES (?, ?, '2026-01-01', ?, 'CREDIT', ?, 10.000, 0.000, 10.000, ?, ?, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))`,
+        [
+          tenantA,
+          companies[0]!.id,
+          supplierId,
+          status,
+          paidAmount,
+          status === 'POSTED' ? new Date() : null,
+        ],
+      );
+      return String((result as { insertId: bigint }).insertId);
+    };
+
+    const openSalesId = await createSalesInvoice(customerResponse.body.id, 'POSTED', '2.000');
+    await createSalesInvoice(customerResponse.body.id, 'POSTED', '10.000');
+    await createSalesInvoice(customerResponse.body.id, 'DRAFT', '0.000');
+    await createSalesInvoice(otherCustomerResponse.body.id, 'POSTED', '0.000');
+    const openPurchaseId = await createPurchaseInvoice(supplierResponse.body.id, 'POSTED', '2.000');
+    await createPurchaseInvoice(supplierResponse.body.id, 'POSTED', '10.000');
+    await createPurchaseInvoice(supplierResponse.body.id, 'DRAFT', '0.000');
+    await createPurchaseInvoice(otherSupplierResponse.body.id, 'POSTED', '0.000');
+
     const response = await api()
       .put(`/api/v1/admin/tenants/${tenantA}/modules`)
       .set(auth(adminToken))
       .send({ modules: ['INVENTORY'] });
     expect([response.status, response.body.modules]).toEqual([200, ['INVENTORY']]);
 
+    const queryPage = 'open=true&sort=invoiceDate&page=1&pageSize=100';
     const [salesLookup, purchasesLookup, salesEndpoint] = await Promise.all([
-      api().get('/api/v1/sales-invoices?open=true').set(auth(ownerAToken)),
-      api().get('/api/v1/purchase-invoices?open=true').set(auth(ownerAToken)),
+      api().get(`/api/v1/sales-invoices?customerId=${customerResponse.body.id}&${queryPage}`).set(auth(ownerAToken)),
+      api().get(`/api/v1/purchase-invoices?supplierId=${supplierResponse.body.id}&${queryPage}`).set(auth(ownerAToken)),
       api().get('/api/v1/sales-returns').set(auth(ownerAToken)),
     ]);
     expect([salesLookup.status, purchasesLookup.status]).toEqual([200, 200]);
+    expect(salesLookup.body.items).toHaveLength(1);
+    expect(salesLookup.body.items[0]).toMatchObject({
+      id: openSalesId,
+      status: 'POSTED',
+      paymentType: 'CREDIT',
+      customerId: customerResponse.body.id,
+      outstanding: '8.000',
+    });
+    expect(purchasesLookup.body.items).toHaveLength(1);
+    expect(purchasesLookup.body.items[0]).toMatchObject({
+      id: openPurchaseId,
+      status: 'POSTED',
+      paymentType: 'CREDIT',
+      supplierId: supplierResponse.body.id,
+      outstanding: '8.000',
+    });
     expect([salesEndpoint.status, salesEndpoint.body.error.code]).toEqual([403, 'MODULE_NOT_ENABLED']);
+
+    const denied = await Promise.all([
+      api().get('/api/v1/sales-invoices').set(auth(ownerAToken)),
+      api().get('/api/v1/purchase-invoices').set(auth(ownerAToken)),
+      api()
+        .get(`/api/v1/sales-invoices?customerId=${customerResponse.body.id}&status=DRAFT&${queryPage}`)
+        .set(auth(ownerAToken)),
+      api()
+        .get(`/api/v1/purchase-invoices?supplierId=${supplierResponse.body.id}&status=DRAFT&${queryPage}`)
+        .set(auth(ownerAToken)),
+      api()
+        .get(`/api/v1/sales-invoices?customerId=${customerResponse.body.id}&open=false&sort=invoiceDate&page=1&pageSize=100`)
+        .set(auth(ownerAToken)),
+      api()
+        .get(`/api/v1/purchase-invoices?supplierId=${supplierResponse.body.id}&open=false&sort=invoiceDate&page=1&pageSize=100`)
+        .set(auth(ownerAToken)),
+    ]);
+    expect(denied.map((result) => [result.status, result.body.error.code])).toEqual(
+      Array.from({ length: 6 }, () => [403, 'MODULE_NOT_ENABLED']),
+    );
   });
 });

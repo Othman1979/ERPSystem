@@ -78,6 +78,7 @@ import { isRecipe, ItemKindValue } from '../../common/inventory/item-kind.js';
 import { BomService, type StockExplosion } from '../manufacturing/bom.service.js';
 import { YearClosingDraftRegistry, yearClosingDraft, yearClosingDraftText } from '../accounting/year-closing-draft.registry.js';
 import { DocumentLocksService } from '../document-locks/document-locks.service.js';
+import { treasuryOpenInvoiceListOnly } from '../shared/treasury-open-invoice-list.js';
 
 const SOURCE = 'SALES_INVOICE';
 
@@ -550,6 +551,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
    * (ADR-003 §10), newest first unless `sort` says otherwise.
    */
   async list(query: ListSalesInvoicesQueryDto) {
+    const treasuryOnly = treasuryOpenInvoiceListOnly(query, 'customerId');
     const { db } = this.support.tenant();
     const companyId = await this.support.companyId(db);
     if (query.from && query.to && query.from > query.to) {
@@ -558,9 +560,13 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
     const q = query.q;
     const where: Prisma.SalesInvoiceWhereInput = {
       companyId,
-      ...(query.status ? { status: query.status } : {}),
-      ...(query.paymentType ? { paymentType: query.paymentType } : {}),
-      ...(query.customerId ? { customerId: BigInt(query.customerId) } : {}),
+      ...(treasuryOnly
+        ? { status: 'POSTED' as const, paymentType: 'CREDIT' as const, customerId: BigInt(query.customerId!) }
+        : {
+            ...(query.status ? { status: query.status } : {}),
+            ...(query.paymentType ? { paymentType: query.paymentType } : {}),
+            ...(query.customerId ? { customerId: BigInt(query.customerId) } : {}),
+          }),
       ...(query.from || query.to
         ? {
             invoiceDate: {
@@ -613,7 +619,8 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
           tx.salesInvoiceLine.groupBy({ by: ['invoiceId'], where: { invoiceId: { in: ids } }, _count: { _all: true } }),
         );
         const credited = await this.creditedFor(tx, rows.map((r) => r.id));
-        return rows.map((r) => withBalance(r, credited));
+        const balanced = rows.map((r) => withBalance(r, credited));
+        return treasuryOnly ? balanced.filter((r) => new Decimal(r.outstanding).gt(0)) : balanced;
       },
       count: (tx) => tx.salesInvoice.count({ where }),
     });
