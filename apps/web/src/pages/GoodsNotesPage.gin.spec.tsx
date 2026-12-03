@@ -238,6 +238,8 @@ describe('GoodsNotesPage: the GIN account and cost centre', () => {
     expect(cellInput('stock.qty', 0)?.value).toBe('3');
     const save = buttonStartingWith(i18n.t('common.save'));
     expect(save).toBeTruthy();
+    type(fieldInput('description')!, 'Unsaved description');
+    expect(buttonStartingWith(i18n.t('common.post'))?.disabled).toBe(true);
     act(() => save!.click());
     await settle();
 

@@ -174,6 +174,7 @@ export function GoodsNotesSection({
   const [screen, setScreen] = useState<'list' | 'entry'>('list');
   const [entryId, setEntryId] = useState<string | null>(null); // null → new voucher
   const [editingUnlinked, setEditingUnlinked] = useState(false);
+  const [unlinkedDirty, setUnlinkedDirty] = useState(false);
   const [editingLoadedId, setEditingLoadedId] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState<NoteType | undefined>(undefined);
 
@@ -363,7 +364,10 @@ export function GoodsNotesSection({
       apiMessage.success(t('common.saved'));
       invalidate();
       void queryClient.invalidateQueries({ queryKey: ['goods-note', id] });
-      if (editingUnlinked) setEditingUnlinked(false);
+      if (editingUnlinked) {
+        setEditingUnlinked(false);
+        setUnlinkedDirty(false);
+      }
     },
     onError,
   });
@@ -480,7 +484,7 @@ export function GoodsNotesSection({
   useDocShortcuts({
     onSave: isNewEntry ? () => saveNew(false) : editingUnlinked ? saveUnlinked : linkedDraft ? saveLinked : undefined,
     onPost:
-      isNewEntry || openDraft
+      isNewEntry || (openDraft && !(editingUnlinked && unlinkedDirty))
         ? () => {
             if (create.isPending || post.isPending) return;
             modal.confirm({
@@ -674,7 +678,7 @@ export function GoodsNotesSection({
                       title={t('journal.confirmPost')}
                       onConfirm={() => post.mutate(entry.id)}
                     >
-                      <Button type="primary" loading={post.isPending}>
+                      <Button type="primary" loading={post.isPending} disabled={editingUnlinked && unlinkedDirty}>
                         {t('common.post')}
                         <span className="doc-kbd">Ctrl+Enter</span>
                       </Button>
@@ -793,26 +797,26 @@ export function GoodsNotesSection({
               <GridSelect
                 value={newType}
                 options={availableNoteTypes.map((type) => ({ value: type, label: t(TYPE_LABEL[type]) }))}
-                onChange={(value: NoteType) => setNewType(value)}
+                onChange={(value: NoteType) => { setNewType(value); setUnlinkedDirty(true); }}
               />
             </DocField>
             <DocField field="date" label={t('goods.date')}>
-              <DatePicker value={newDate} onChange={(date) => date && setNewDate(date)} />
+              <DatePicker value={newDate} onChange={(date) => { if (date) { setNewDate(date); setUnlinkedDirty(true); } }} />
             </DocField>
             <DocField field="warehouse" label={t('stock.warehouse')} required>
-              <GridSelect options={warehouseOptions} value={newWarehouseId} onChange={setNewWarehouseId} />
+              <GridSelect options={warehouseOptions} value={newWarehouseId} onChange={(value) => { setNewWarehouseId(value); setUnlinkedDirty(true); }} />
             </DocField>
             <DocField field="description" label={t('common.description')}>
-              <Input value={newDescription} onChange={(event) => setNewDescription(event.target.value)} maxLength={500} />
+              <Input value={newDescription} onChange={(event) => { setNewDescription(event.target.value); setUnlinkedDirty(true); }} maxLength={500} />
             </DocField>
             {newType === 'GIN' && (
               <>
                 <DocField field="expenseAccount" label={t('goods.expenseAccount')}>
-                  <GridSelect allowClear options={expenseOptions} value={newExpenseAccountId} onChange={(value: string | undefined) => setNewExpenseAccountId(value)} />
+                  <GridSelect allowClear options={expenseOptions} value={newExpenseAccountId} onChange={(value: string | undefined) => { setNewExpenseAccountId(value); setUnlinkedDirty(true); }} />
                 </DocField>
                 {costCenters.enabled && (
                   <DocField field="costCenter" label={<CostCenterLabel />}>
-                    <CostCenterSelect rows={costCenters.rows} value={newCostCenterId} onChange={setNewCostCenterId} />
+                    <CostCenterSelect rows={costCenters.rows} value={newCostCenterId} onChange={(value) => { setNewCostCenterId(value); setUnlinkedDirty(true); }} />
                   </DocField>
                 )}
               </>
@@ -905,7 +909,7 @@ export function GoodsNotesSection({
         ) : editingUnlinked ? (
           <ItemLinesGrid
             lines={lines}
-            onChange={setLines}
+            onChange={(value) => { setLines(value); setUnlinkedDirty(true); }}
             itemOptions={itemOptions}
             onItemSearch={items.onSearch}
             showCost={newType === 'GRN'}
