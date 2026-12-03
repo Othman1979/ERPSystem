@@ -362,6 +362,7 @@ export function JournalPage() {
     setAmendTarget(null);
     setDraftEditRequestedId(null);
     draftEditStartedId.current = null;
+    draftRefreshStartedId.current = null;
     setNewDate(date);
     setNewVoucherType(voucherType);
     setNewDescription('');
@@ -378,6 +379,7 @@ export function JournalPage() {
   const openEntry = (id: string) => {
     setDraftEditRequestedId(null);
     draftEditStartedId.current = null;
+    draftRefreshStartedId.current = null;
     setEntryId(id);
     setScreen('entry');
   };
@@ -395,6 +397,7 @@ export function JournalPage() {
     setAmendTarget(null);
     setDraftEditRequestedId(null);
     draftEditStartedId.current = null;
+    draftRefreshStartedId.current = null;
   };
 
   const startAmend = useCallback((e: JournalEntry, mode: 'amend' | 'draft' = 'amend') => {
