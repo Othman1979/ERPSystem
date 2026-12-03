@@ -1592,7 +1592,7 @@ function PurchaseReturnForm({
     cashAccountId: string | null;
     reason: string | null;
     costCenterId: string | null;
-    lines: { originalLineId: string; qty: string }[];
+    lines: { originalLineId: string; qty: string; qtyBase: string }[];
   };
 }) {
   const { t } = useTranslation();
@@ -1603,7 +1603,7 @@ function PurchaseReturnForm({
   const [cashAccountId, setCashAccountId] = useState<string | undefined>(initialReturn?.cashAccountId ?? undefined);
   const [reason, setReason] = useState(initialReturn?.reason ?? '');
   const [qtyByLine, setQtyByLine] = useState<Record<string, string>>(() =>
-    Object.fromEntries((initialReturn?.lines ?? []).map((line) => [line.originalLineId, line.qty])),
+    Object.fromEntries((initialReturn?.lines ?? []).map((line) => [line.originalLineId, line.qtyBase])),
   );
   const costCenters = useCostCenters();
   const [costCenterId, setCostCenterId] = useState<string | undefined>(initialReturn?.costCenterId ?? undefined);
