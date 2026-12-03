@@ -29,6 +29,7 @@ window.cancelAnimationFrame ??= (handle) => window.clearTimeout(handle);
 const createDraft = vi.fn();
 const updateDraft = vi.fn();
 const canManage = vi.hoisted(() => ({ value: true }));
+const canPost = vi.hoisted(() => ({ value: true }));
 const listMappings = vi.fn();
 const createAccount = vi.fn();
 const breakpoint = vi.hoisted(() => ({ md: false }));
@@ -103,7 +104,7 @@ vi.mock('@erp/api-client', async (original) => ({
 }));
 vi.mock('../auth/AuthContext', () => ({
   useAuth: () => ({
-    can: () => canManage.value,
+    can: (permission: string) => permission === 'journal.post' ? canPost.value : canManage.value,
     me: { user: { id: 'user-a' }, currentTenant: { tenantId: 'tenant-a' } },
     companyId: 'company-a',
   }),
@@ -131,6 +132,7 @@ beforeEach(() => {
   createDraft.mockReturnValue(new Promise(() => {})); // the save itself is not under test
   updateDraft.mockReset().mockResolvedValue(ok({ id: 'entry-draft' }));
   canManage.value = true;
+  canPost.value = true;
   listMappings.mockReset();
   listMappings.mockImplementation(() => ok([]));
 });
@@ -595,6 +597,14 @@ describe('JournalPage draft edit', () => {
     canManage.value = true;
     await openPage('/journal');
     expect(host.querySelectorAll('button[aria-label="Edit"]')).toHaveLength(1);
+  });
+
+  it('hides draft edit when journal posting permission is missing', async () => {
+    listEntries.value = [draftEntry];
+    canManage.value = true;
+    canPost.value = false;
+    await openPage('/journal');
+    expect(host.querySelectorAll('button[aria-label="Edit"]')).toHaveLength(0);
   });
 
   it('opens the prefilled editor and saves the draft with its document-lock header', async () => {

@@ -665,7 +665,7 @@ export function JournalPage() {
             actions: (entry) =>
               entry.status === 'DRAFT' ? (
                 <Space>
-                  {can(PERMISSIONS.JOURNAL_MANAGE) && (
+                  {can(PERMISSIONS.JOURNAL_MANAGE) && can(PERMISSIONS.JOURNAL_POST) && (
                     <EditRowButton onClick={() => requestDraftEdit(entry.id)} />
                   )}
                   <Popconfirm title={t('journal.confirmPost')} onConfirm={() => postEntry.mutate(entry.id)}>
@@ -741,7 +741,7 @@ export function JournalPage() {
                 <Space onClick={(ev) => ev.stopPropagation()}>
                   {e.status === 'DRAFT' && (
                     <>
-                      {can(PERMISSIONS.JOURNAL_MANAGE) && (
+                      {can(PERMISSIONS.JOURNAL_MANAGE) && can(PERMISSIONS.JOURNAL_POST) && (
                         <EditRowButton onClick={() => requestDraftEdit(e.id)} />
                       )}
                       <Popconfirm
@@ -824,7 +824,7 @@ export function JournalPage() {
               <>
                 {entry.status === 'DRAFT' && (
                   <>
-                    {can(PERMISSIONS.JOURNAL_MANAGE) && (
+                    {can(PERMISSIONS.JOURNAL_MANAGE) && can(PERMISSIONS.JOURNAL_POST) && (
                       <Tooltip title={lockActionTooltip}>
                         <span>
                           <Button
