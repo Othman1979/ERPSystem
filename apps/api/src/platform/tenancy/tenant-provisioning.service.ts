@@ -14,6 +14,7 @@ import { migrateDatabase, migrationErrorMessage } from './migrate-runner.js';
 import { TenantDatabaseProvisioner, type ProvisionedDatabase } from './database-provisioner.service.js';
 import { TenantMirrorService } from './tenant-mirror.service.js';
 import { postAlertWebhook } from '../../common/alert-webhook.js';
+import { DEFAULT_TENANT_MODULES } from '../../common/tenant-modules.js';
 
 interface RegistrationStep {
   userId: bigint;
@@ -176,6 +177,11 @@ export class TenantProvisioningService {
           trialEndsAt: trialEnds,
         },
       });
+      if (!approvalRequired) {
+        await tx.tenantModule.createMany({
+          data: DEFAULT_TENANT_MODULES.map((module) => ({ tenantId: tenant.id, module })),
+        });
+      }
       if (trialEnds) {
         await tx.subscription.create({
           data: {

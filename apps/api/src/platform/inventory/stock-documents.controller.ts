@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { RequirePermission } from '../../common/decorators/auth.decorators.js';
+import { RequirePermission, RequiresModule } from '../../common/decorators/auth.decorators.js';
 import { ApiFileResponse, ApiPagedResponse, DeletedDto } from '../../common/openapi/responses.js';
 import { PERMISSIONS } from '../../common/permissions/permissions.js';
 import { RequiresIdempotencyKey } from '../../common/idempotency/requires-idempotency-key.decorator.js';
@@ -40,6 +40,7 @@ import {
 
 @ApiTags('stock')
 @Controller()
+@RequiresModule('INVENTORY')
 export class StockDocumentsController {
   constructor(
     private readonly adjustments: AdjustmentsService,

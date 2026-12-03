@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({ tenantRead: true, allBranches: true, summary: 
 vi.mock('../auth/AuthContext', () => ({
   useAuth: () => ({
     can: (permission: string) => permission === 'reports.view' || (permission === 'tenant.read' && mocks.tenantRead),
+    hasModule: () => true,
     allBranches: mocks.allBranches,
   }),
 }));

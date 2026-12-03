@@ -1,6 +1,6 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { RequireAllBranches, RequirePermission } from '../../common/decorators/auth.decorators.js';
+import { RequireAllBranches, RequirePermission, RequiresModule } from '../../common/decorators/auth.decorators.js';
 import { ApiFileResponse } from '../../common/openapi/responses.js';
 import { PERMISSIONS } from '../../common/permissions/permissions.js';
 import { DomainError } from '../../common/errors/domain.error.js';
@@ -101,6 +101,7 @@ export class ReportsController {
   }
 
   @Get('reports/sales-summary')
+  @RequiresModule('TRADE')
   @RequirePermission(PERMISSIONS.REPORTS_VIEW)
   @ApiFileResponse(REPORT_FILE_TYPES, SalesSummaryDto)
   async salesSummary(@Query() q: SalesSummaryQueryDto) {
@@ -108,6 +109,7 @@ export class ReportsController {
   }
 
   @Get('reports/purchases-summary')
+  @RequiresModule('TRADE')
   @RequirePermission(PERMISSIONS.REPORTS_VIEW)
   @ApiFileResponse(REPORT_FILE_TYPES, PurchasesSummaryDto)
   async purchasesSummary(@Query() q: PurchasesSummaryQueryDto) {

@@ -32,7 +32,7 @@ import {
   WalletOutlined,
 } from '@ant-design/icons';
 import { lazyPage } from './lazyPage';
-import { PERMISSIONS, type Permission } from './auth/permissions';
+import { PERMISSIONS, type Permission, type TenantModule } from './auth/permissions';
 import { meetsProcurementLevel, type ProcurementLevel } from './auth/procurementLevel';
 import type { ModuleTone } from './theme';
 import { isReportTabAvailable } from './pages/reports/reportAccess';
@@ -115,6 +115,7 @@ export interface AppRoute {
   label: string;
   icon: ReactNode;
   element: ReactNode;
+  module?: TenantModule;
   /** Count shown as a badge on the menu entry, when above zero. */
   badge?: 'pendingInvitations';
   /**
@@ -161,6 +162,7 @@ export interface RibbonLink {
   /** i18n key of the ribbon section caption. */
   section: string;
   permission?: Permission;
+  module?: TenantModule;
   /** Hide company-wide report tabs for branch-restricted users. */
   companyWide?: boolean;
   requires?: 'costCenters' | 'consignment';
@@ -184,13 +186,14 @@ export interface QuickAction {
   icon: ReactNode;
   tone: ModuleTone;
   permission: Permission;
+  module?: TenantModule;
 }
 
 /** Everyday documents, opened straight into a new form (pages read `?new=1`); shown to roles that may create them. */
 export const QUICK_ACTIONS: QuickAction[] = [
-  { key: 'payrollRun', label: 'payroll.newRun', path: '/payroll?tab=runs&new=1', icon: <ScheduleOutlined />, tone: 'treasury', permission: PERMISSIONS.PAYROLL_MANAGE },
-  { key: 'sale', label: 'sales.newInvoice', path: '/sales?new=1', icon: <ShoppingCartOutlined />, tone: 'sales', permission: PERMISSIONS.SALES_MANAGE },
-  { key: 'purchase', label: 'purchases.newInvoice', path: '/purchases?new=1', icon: <ShoppingOutlined />, tone: 'purchases', permission: PERMISSIONS.PURCHASE_MANAGE },
+  { key: 'payrollRun', label: 'payroll.newRun', path: '/payroll?tab=runs&new=1', icon: <ScheduleOutlined />, tone: 'treasury', permission: PERMISSIONS.PAYROLL_MANAGE, module: 'PAYROLL' },
+  { key: 'sale', label: 'sales.newInvoice', path: '/sales?new=1', icon: <ShoppingCartOutlined />, tone: 'sales', permission: PERMISSIONS.SALES_MANAGE, module: 'TRADE' },
+  { key: 'purchase', label: 'purchases.newInvoice', path: '/purchases?new=1', icon: <ShoppingOutlined />, tone: 'purchases', permission: PERMISSIONS.PURCHASE_MANAGE, module: 'TRADE' },
   { key: 'receipt', label: 'treasury.newReceipt', path: '/treasury?tab=receipts&new=1', icon: <ImportOutlined />, tone: 'treasury', permission: PERMISSIONS.TREASURY_MANAGE },
   { key: 'payment', label: 'treasury.newPayment', path: '/treasury?tab=payments&new=1', icon: <ExportOutlined />, tone: 'treasury', permission: PERMISSIONS.TREASURY_MANAGE },
   { key: 'journal', label: 'journal.newEntry', path: '/journal?new=1', icon: <ProfileOutlined />, tone: 'accounting', permission: PERMISSIONS.JOURNAL_MANAGE },
@@ -226,6 +229,7 @@ const reportLink = (tab: string, label: string, icon: ReactNode): RibbonLink => 
   section: 'nav.sectionReports',
   permission: PERMISSIONS.REPORTS_VIEW,
   companyWide: !isReportTabAvailable(tab, false),
+  ...(tab === 'items' ? { module: 'INVENTORY' as const } : tab === 'sales' || tab === 'purchases' ? { module: 'TRADE' as const } : {}),
 });
 
 /**
@@ -237,7 +241,7 @@ export const APP_GROUPS: AppGroup[] = [
     label: 'nav.groupPayroll',
     tone: 'treasury',
     routes: [{
-      key: 'payroll', path: '/payroll', label: 'payroll.title', icon: <ScheduleOutlined />, element: <PayrollPage />,
+      key: 'payroll', module: 'PAYROLL', path: '/payroll', label: 'payroll.title', icon: <ScheduleOutlined />, element: <PayrollPage />,
       permission: PERMISSIONS.PAYROLL_VIEW, allBranchesOnly: true, newPath: '/payroll?tab=runs&new=1',
       newPermission: PERMISSIONS.PAYROLL_MANAGE,
     }],
@@ -249,6 +253,7 @@ export const APP_GROUPS: AppGroup[] = [
         icon: <BarChartOutlined />,
         section: 'nav.sectionReports',
         permission: PERMISSIONS.PAYROLL_VIEW,
+        module: 'PAYROLL',
       },
     ],
   },
@@ -313,7 +318,7 @@ export const APP_GROUPS: AppGroup[] = [
     tone: 'sales',
     routes: [
       {
-        key: 'sales',
+        key: 'sales', module: 'TRADE',
         path: '/sales',
         label: 'nav.sales',
         icon: <ShoppingCartOutlined />,
@@ -323,10 +328,10 @@ export const APP_GROUPS: AppGroup[] = [
         newPath: '/sales?new=1',
         newPermission: PERMISSIONS.SALES_MANAGE,
       },
-      { key: 'einvoice', path: '/einvoice', label: 'nav.einvoice', icon: <FileProtectOutlined />, element: <EInvoicePage />, permission: PERMISSIONS.REPORTS_VIEW, section: 'nav.sectionDocuments' },
+      { key: 'einvoice', module: 'TRADE', path: '/einvoice', label: 'nav.einvoice', icon: <FileProtectOutlined />, element: <EInvoicePage />, permission: PERMISSIONS.REPORTS_VIEW, section: 'nav.sectionDocuments' },
       // Phase 14 (ADR-027): quotations and sales orders, before the parties.
       {
-        key: 'salesQuotes',
+        key: 'salesQuotes', module: 'TRADE',
         path: '/sales-quotes',
         label: 'nav.salesQuotes',
         icon: <FileSearchOutlined />,
@@ -337,7 +342,7 @@ export const APP_GROUPS: AppGroup[] = [
         newPermission: PERMISSIONS.SALES_MANAGE,
       },
       {
-        key: 'salesOrders',
+        key: 'salesOrders', module: 'TRADE',
         path: '/sales-orders',
         label: 'nav.salesOrders',
         icon: <ScheduleOutlined />,
@@ -360,7 +365,7 @@ export const APP_GROUPS: AppGroup[] = [
     tone: 'purchases',
     routes: [
       {
-        key: 'purchases',
+        key: 'purchases', module: 'TRADE',
         path: '/purchases',
         label: 'nav.purchases',
         icon: <ShoppingOutlined />,
@@ -373,7 +378,7 @@ export const APP_GROUPS: AppGroup[] = [
       { key: 'goodsNotes', path: '/goods-notes', label: 'nav.goodsNotes', icon: <FileDoneOutlined />, element: <GoodsNotesPage />, permission: PERMISSIONS.TENANT_READ, section: 'nav.sectionDocuments' },
       // Phase 12 (ADR-025): requests and quotes at FULL, orders from MEDIUM.
       {
-        key: 'purchaseRequests',
+        key: 'purchaseRequests', module: 'TRADE',
         path: '/purchase-requests',
         label: 'nav.purchaseRequests',
         icon: <FileAddOutlined />,
@@ -385,7 +390,7 @@ export const APP_GROUPS: AppGroup[] = [
         newPermission: PERMISSIONS.PURCHASE_REQUEST_MANAGE,
       },
       {
-        key: 'purchaseQuotes',
+        key: 'purchaseQuotes', module: 'TRADE',
         path: '/purchase-quotes',
         label: 'nav.purchaseQuotes',
         icon: <DiffOutlined />,
@@ -397,7 +402,7 @@ export const APP_GROUPS: AppGroup[] = [
         newPermission: PERMISSIONS.PURCHASE_MANAGE,
       },
       {
-        key: 'purchaseOrders',
+        key: 'purchaseOrders', module: 'TRADE',
         path: '/purchase-orders',
         label: 'nav.purchaseOrders',
         icon: <FileTextOutlined />,
@@ -420,11 +425,11 @@ export const APP_GROUPS: AppGroup[] = [
     label: 'nav.groupInventory',
     tone: 'inventory',
     routes: [
-      { key: 'items', path: '/items', label: 'nav.items', icon: <InboxOutlined />, element: <ItemsPage />, permission: PERMISSIONS.TENANT_READ, section: 'nav.sectionCatalog' },
-      { key: 'warehouses', path: '/warehouses', label: 'nav.warehouses', icon: <ContainerOutlined />, element: <WarehousesPage />, permission: PERMISSIONS.TENANT_READ, section: 'nav.sectionCatalog' },
+      { key: 'items', module: 'INVENTORY', path: '/items', label: 'nav.items', icon: <InboxOutlined />, element: <ItemsPage />, permission: PERMISSIONS.TENANT_READ, section: 'nav.sectionCatalog' },
+      { key: 'warehouses', module: 'INVENTORY', path: '/warehouses', label: 'nav.warehouses', icon: <ContainerOutlined />, element: <WarehousesPage />, permission: PERMISSIONS.TENANT_READ, section: 'nav.sectionCatalog' },
       // Phase 16 (ADR-031 §5, §7): formulas beside the items, and production vouchers beside the stock movements.
       {
-        key: 'boms',
+        key: 'boms', module: 'INVENTORY',
         path: '/boms',
         label: 'nav.boms',
         icon: <ApartmentOutlined />,
@@ -434,9 +439,9 @@ export const APP_GROUPS: AppGroup[] = [
         newPath: '/boms?new=1',
         newPermission: PERMISSIONS.ITEM_MANAGE,
       },
-      { key: 'stock', path: '/stock', label: 'nav.stock', icon: <AuditOutlined />, element: <StockPage />, permission: PERMISSIONS.TENANT_READ, section: 'nav.sectionMovements' },
+      { key: 'stock', module: 'INVENTORY', path: '/stock', label: 'nav.stock', icon: <AuditOutlined />, element: <StockPage />, permission: PERMISSIONS.TENANT_READ, section: 'nav.sectionMovements' },
       {
-        key: 'consignment',
+        key: 'consignment', module: 'INVENTORY',
         path: '/consignment',
         label: 'nav.consignment',
         icon: <ReconciliationOutlined />,
@@ -446,7 +451,7 @@ export const APP_GROUPS: AppGroup[] = [
         section: 'nav.sectionMovements',
       },
       {
-        key: 'production',
+        key: 'production', module: 'INVENTORY',
         path: '/production',
         label: 'nav.production',
         icon: <BuildOutlined />,
@@ -458,7 +463,7 @@ export const APP_GROUPS: AppGroup[] = [
       },
       // Phase 13 (ADR-026 §9): issue requests, FULL procurement level only.
       {
-        key: 'issueRequests',
+        key: 'issueRequests', module: 'INVENTORY',
         path: '/issue-requests',
         label: 'nav.issueRequests',
         icon: <ExportOutlined />,
@@ -470,7 +475,7 @@ export const APP_GROUPS: AppGroup[] = [
         newPermission: PERMISSIONS.PURCHASE_REQUEST_MANAGE,
       },
       {
-        key: 'consumption',
+        key: 'consumption', module: 'INVENTORY',
         path: '/consumption',
         label: 'nav.consumption',
         icon: <ReconciliationOutlined />,
@@ -479,7 +484,7 @@ export const APP_GROUPS: AppGroup[] = [
         section: 'nav.sectionReports',
       },
       {
-        key: 'recipeSales',
+        key: 'recipeSales', module: 'INVENTORY',
         path: '/recipe-sales',
         label: 'nav.recipeSales',
         icon: <ExperimentOutlined />,
@@ -489,8 +494,8 @@ export const APP_GROUPS: AppGroup[] = [
       },
     ],
     links: [
-      { key: 'stock-movements', to: '/stock?tab=movements', label: 'stock.movements', icon: <BarChartOutlined />, section: 'nav.sectionReports', permission: PERMISSIONS.REPORTS_VIEW },
-      { key: 'stock-valuation', to: '/stock?tab=valuation', label: 'stock.valuation', icon: <BarChartOutlined />, section: 'nav.sectionReports', permission: PERMISSIONS.REPORTS_VIEW },
+      { key: 'stock-movements', to: '/stock?tab=movements', label: 'stock.movements', icon: <BarChartOutlined />, section: 'nav.sectionReports', permission: PERMISSIONS.REPORTS_VIEW, module: 'INVENTORY' },
+      { key: 'stock-valuation', to: '/stock?tab=valuation', label: 'stock.valuation', icon: <BarChartOutlined />, section: 'nav.sectionReports', permission: PERMISSIONS.REPORTS_VIEW, module: 'INVENTORY' },
       reportLink('items', 'reports.itemBalances', <InboxOutlined />),
     ],
   },
@@ -535,8 +540,9 @@ export function allowedRoute(
   level?: ProcurementLevel,
   allBranches = true,
   consignmentEnabled = false,
+  hasModule: (module: TenantModule) => boolean = () => true,
 ): boolean {
-  return routeIsAvailable(route, can, consignmentEnabled) && meetsProcurementLevel(level, route.minProcurementLevel) &&
+  return routeIsAvailable(route, can, consignmentEnabled, hasModule) && meetsProcurementLevel(level, route.minProcurementLevel) &&
     (!route.allBranchesOnly || allBranches);
 }
 
@@ -545,11 +551,13 @@ export function routeIsAvailable(
   route: AppRoute,
   can: (permission: Permission) => boolean,
   consignmentEnabled = false,
+  hasModule: (module: TenantModule) => boolean = () => true,
 ): boolean {
   const permissionAllowed = route.anyPermissions
     ? route.anyPermissions.some(can)
     : !route.permission || can(route.permission);
-  return permissionAllowed && (route.feature !== 'consignment' || consignmentEnabled);
+  return permissionAllowed && (route.feature !== 'consignment' || consignmentEnabled) &&
+    (!route.module || hasModule(route.module));
 }
 
 /**
@@ -561,11 +569,12 @@ export function canOpenPath(
   can: (permission: Permission) => boolean,
   level?: ProcurementLevel,
   consignmentEnabled = false,
+  hasModule: (module: TenantModule) => boolean = () => true,
 ): boolean {
   const bare = path.split('?')[0];
   if (bare === SETUP_PATH || bare.startsWith(`${SETUP_PATH}/`)) return can(SETUP_PERMISSION);
   const route = routeForPath(bare);
-  return !route || allowedRoute(route, can, level, true, consignmentEnabled);
+  return !route || allowedRoute(route, can, level, true, consignmentEnabled, hasModule);
 }
 
 /** `groups` with only the routes the role may open at `level`; groups left empty are dropped. */
@@ -575,9 +584,10 @@ export function allowedGroups(
   level?: ProcurementLevel,
   allBranches = true,
   consignmentEnabled = false,
+  hasModule: (module: TenantModule) => boolean = () => true,
 ): AppGroup[] {
   return groups
-    .map((g) => ({ ...g, routes: g.routes.filter((r) => allowedRoute(r, can, level, allBranches, consignmentEnabled)) }))
+    .map((g) => ({ ...g, routes: g.routes.filter((r) => allowedRoute(r, can, level, allBranches, consignmentEnabled, hasModule)) }))
     .filter((g) => g.routes.length > 0);
 }
 

@@ -171,6 +171,10 @@ describe('platform-admin signup approval (shared tenancy)', () => {
 
     const me = await api().get('/api/v1/me').set(auth(ownerAToken));
     expect([me.status, me.body.currentTenant.status]).toEqual([200, 'PENDING_APPROVAL']);
+    expect(me.body.currentTenant.modules).toEqual([]);
+    expect(
+      await db.query('SELECT module FROM tenant_modules WHERE tenant_id = ?', [tenantA]),
+    ).toHaveLength(0);
     const read = await api().get('/api/v1/parties?partyType=&isActive=').set(auth(ownerAToken));
     expect([read.status, read.body.error.code]).toEqual([403, 'TENANT_PENDING_APPROVAL']);
     const write = await api()
@@ -211,6 +215,14 @@ describe('platform-admin signup approval (shared tenancy)', () => {
     const before = Date.now();
     const response = await api().post(`/api/v1/admin/tenants/${tenantA}/approve`).set(auth(adminToken));
     expect([response.status, response.body.status]).toEqual([201, 'TRIAL']);
+    const approvedMe = await api().get('/api/v1/me').set(auth(ownerAToken));
+    expect(approvedMe.body.currentTenant.modules).toEqual(['INVENTORY', 'TRADE', 'PAYROLL']);
+    expect(
+      await db.query(
+        'SELECT module FROM tenant_modules WHERE tenant_id = ? ORDER BY module',
+        [tenantA],
+      ),
+    ).toEqual([{ module: 'INVENTORY' }, { module: 'TRADE' }, { module: 'PAYROLL' }]);
 
     const tenants = (await db.query(
       'SELECT status, trial_ends_at, status_changed_at FROM tenants WHERE id = ?',
@@ -247,6 +259,28 @@ describe('platform-admin signup approval (shared tenancy)', () => {
     expect(write.status).toBe(201);
     const repeated = await api().post(`/api/v1/admin/tenants/${tenantA}/approve`).set(auth(adminToken));
     expect([repeated.status, repeated.body.error.code]).toEqual([409, 'CONFLICT']);
+  });
+
+  it('approves a pending tenant with only the explicitly selected PAYROLL module', async () => {
+    const selected = await register('selected-modules');
+    await db.query(
+      "INSERT INTO tenant_modules (tenant_id, module) VALUES (?, 'INVENTORY'), (?, 'TRADE'), (?, 'PAYROLL')",
+      [selected.tenantId, selected.tenantId, selected.tenantId],
+    );
+    const approval = await api()
+      .post(`/api/v1/admin/tenants/${selected.tenantId}/approve`)
+      .set(auth(adminToken))
+      .send({ modules: ['PAYROLL'] });
+    expect([approval.status, approval.body.status]).toEqual([201, 'TRIAL']);
+
+    const me = await api().get('/api/v1/me').set(auth(selected.token));
+    expect(me.body.currentTenant.modules).toEqual(['PAYROLL']);
+    expect(
+      await db.query(
+        'SELECT module FROM tenant_modules WHERE tenant_id = ? ORDER BY module',
+        [selected.tenantId],
+      ),
+    ).toEqual([{ module: 'PAYROLL' }]);
   });
 
   it('restricts other status changes and rejects pending tenants with a reason', async () => {

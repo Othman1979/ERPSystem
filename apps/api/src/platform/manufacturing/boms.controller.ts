@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { RequirePermission } from '../../common/decorators/auth.decorators.js';
+import { RequirePermission, RequiresModule } from '../../common/decorators/auth.decorators.js';
 import { RequiresIdempotencyKey } from '../../common/idempotency/requires-idempotency-key.decorator.js';
 import { ParseIdPipe } from '../../common/pipes/parse-id.pipe.js';
 import { ApiFileResponse, ApiPagedResponse, DeletedDto } from '../../common/openapi/responses.js';
@@ -15,6 +15,7 @@ import { BomCostCardDto, BomDetailDto, BomListItemDto, BomRequirementsDto } from
 /** Bill of materials versions (ADR-031 §5). Writes need the item permission; reads need tenant access. */
 @ApiTags('manufacturing')
 @Controller('boms')
+@RequiresModule('INVENTORY')
 export class BomsController {
   constructor(
     private readonly boms: BomService,

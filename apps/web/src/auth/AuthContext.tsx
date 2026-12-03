@@ -15,7 +15,7 @@ import {
   type MeResponseDto,
   type RegisterDto,
 } from '@erp/api-client';
-import type { Permission } from './permissions';
+import type { Permission, TenantModule } from './permissions';
 
 /** GET /me response (the generated type; the API is the source of truth). */
 type MeData = MeResponseDto;
@@ -43,6 +43,7 @@ interface AuthState {
    * hides what this is false for; the API still enforces every permission.
    */
   can: (permission: Permission) => boolean;
+  hasModule: (module: TenantModule) => boolean;
   /**
    * True when the member has every branch (no branch assigned, ADR-003 §13).
    * The company-wide reports (trial balance, account statement, income
@@ -338,6 +339,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const permissions = useMemo(() => new Set(me?.currentMembership?.permissions ?? []), [me]);
   const can = useCallback((permission: Permission) => permissions.has(permission), [permissions]);
+  const hasModule = useCallback(
+    (module: TenantModule) => me?.currentTenant?.modules.includes(module) === true,
+    [me],
+  );
   // Fails closed: until /me has loaded, and for an API that does not send the
   // flag, the member is treated as branch-scoped. Company-wide reports (trial
   // balance, statements, income statement, balance sheet) are shown only when
@@ -347,8 +352,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // A new object only when something in it changes, so useAuth() consumers do
   // not re-render on every provider render (WEB-18).
   const value = useMemo<AuthState>(
-    () => ({ status, me, login, register, logout, switchTenant, refreshMe, branchId, setBranch, companyId, setCompany, can, allBranches }),
-    [status, me, login, register, logout, switchTenant, refreshMe, branchId, setBranch, companyId, setCompany, can, allBranches],
+    () => ({ status, me, login, register, logout, switchTenant, refreshMe, branchId, setBranch, companyId, setCompany, can, hasModule, allBranches }),
+    [status, me, login, register, logout, switchTenant, refreshMe, branchId, setBranch, companyId, setCompany, can, hasModule, allBranches],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

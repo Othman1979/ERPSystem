@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { RequirePermission } from '../../common/decorators/auth.decorators.js';
+import { RequirePermission, RequiresModule } from '../../common/decorators/auth.decorators.js';
 import { ApiPagedResponse, DeletedDto } from '../../common/openapi/responses.js';
 import { PERMISSIONS } from '../../common/permissions/permissions.js';
 import { CatalogService } from './catalog.service.js';
@@ -24,6 +24,7 @@ import {
 
 @ApiTags('inventory-catalog')
 @Controller()
+@RequiresModule('INVENTORY')
 export class CatalogController {
   constructor(private readonly catalog: CatalogService) {}
 
