@@ -1,19 +1,22 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { ApiPagedResponse } from '../../common/openapi/responses.js';
 import { PlatformAdmin, TenantOptional } from '../../common/decorators/auth.decorators.js';
 import { AdminService } from './admin.service.js';
 import {
   CreateSubscriptionDto,
+  ApproveTenantDto,
   ExtendTrialDto,
   ListTenantsQueryDto,
   RejectPendingTenantDto,
   UpdateTenantStatusDto,
+  UpdateTenantModulesDto,
 } from './dto/admin.dto.js';
 import {
   AdminSubscriptionCreatedDto,
   AdminTenantDetailDto,
   AdminTenantListItemDto,
+  AdminTenantModulesDto,
   AdminTenantStatusDto,
   AdminTrialExtendedDto,
 } from './dto/admin-response.dto.js';
@@ -46,8 +49,14 @@ export class AdminController {
 
   @Post(':id/approve')
   @ApiCreatedResponse({ type: AdminTenantStatusDto })
-  approve(@Param('id') id: string) {
-    return this.admin.approveTenant(BigInt(id));
+  approve(@Param('id') id: string, @Body() dto: ApproveTenantDto) {
+    return this.admin.approveTenant(BigInt(id), dto?.modules);
+  }
+
+  @Put(':id/modules')
+  @ApiOkResponse({ type: AdminTenantModulesDto })
+  updateModules(@Param('id') id: string, @Body() dto: UpdateTenantModulesDto) {
+    return this.admin.updateTenantModules(BigInt(id), dto);
   }
 
   @Post(':id/reject')

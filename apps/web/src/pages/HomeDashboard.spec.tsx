@@ -8,11 +8,13 @@ import type { DashboardSummaryDto } from '@erp/api-client';
 import i18n from '../i18n';
 import { HomeDashboard, MonthlyBars } from './HomeDashboard';
 
-const mocks = vi.hoisted(() => ({ tenantRead: true, summary: null as unknown }));
+const mocks = vi.hoisted(() => ({ tenantRead: true, allBranches: true, summary: null as unknown }));
 
 vi.mock('../auth/AuthContext', () => ({
   useAuth: () => ({
     can: (permission: string) => permission === 'reports.view' || (permission === 'tenant.read' && mocks.tenantRead),
+    hasModule: () => true,
+    allBranches: mocks.allBranches,
   }),
 }));
 

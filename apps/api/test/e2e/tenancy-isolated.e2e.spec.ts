@@ -128,6 +128,12 @@ async function provisionTenant(index: number, name: string, email: string): Prom
   const tenant = await control!.client.tenant.create({
     data: { name, planId: plan.id, status: 'TRIAL', trialEndsAt: new Date(Date.now() + 86_400_000) },
   });
+  await control!.client.tenantModule.createMany({
+    data: (['INVENTORY', 'TRADE', 'PAYROLL'] as const).map((module) => ({
+      tenantId: tenant.id,
+      module,
+    })),
+  });
   const dbName = DB_NAMES[index + 1]!;
   const parsed = new URL(databaseUrl(dbName));
   await control!.client.tenantDatabase.create({

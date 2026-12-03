@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   get: vi.fn(),
   plans: vi.fn(),
   approve: vi.fn(),
+  updateModules: vi.fn(),
   reject: vi.fn(),
 }));
 
@@ -26,6 +27,7 @@ vi.mock('@erp/api-client', () => ({
   adminControllerList: api.list,
   adminControllerReject: api.reject,
   adminControllerUpdateStatus: vi.fn(),
+  adminControllerUpdateModules: api.updateModules,
   adminErrorsControllerGet: vi.fn(),
   adminErrorsControllerList: vi.fn(),
   adminErrorsControllerReopen: vi.fn(),
@@ -41,7 +43,7 @@ let root: Root;
 
 async function renderTenant(status: string) {
   api.get.mockResolvedValue({
-    data: { id: '1', name: 'Pending Company', status, plan: null, trialEndsAt: null, statusChangedAt: null, members: 1, branches: 1, databaseState: null, subscriptions: [] },
+    data: { id: '1', name: 'Pending Company', status, plan: null, trialEndsAt: null, statusChangedAt: null, members: 1, branches: 1, databaseState: null, modules: ['INVENTORY', 'TRADE', 'PAYROLL'], subscriptions: [] },
   });
   api.plans.mockResolvedValue({ data: [] });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -100,5 +102,20 @@ describe('platform signup approval actions', () => {
     await renderTenant('ACTIVE');
     expect(document.body.textContent).not.toContain('Approve');
     expect(document.body.textContent).not.toContain('Reject');
+  });
+
+  it('lets the platform admin choose modules in the approval dialog with accounting locked on', async () => {
+    await renderTenant('PENDING_APPROVAL');
+    const approve = [...document.querySelectorAll('button')].find((button) => button.textContent?.includes('Approve'));
+    expect(approve).toBeTruthy();
+    await act(async () => approve!.click());
+
+    expect(document.body.textContent).toContain('Accounting is always enabled');
+    const inventory = [...document.querySelectorAll('label')].find((label) => label.textContent?.includes('Inventory'));
+    const accounting = [...document.querySelectorAll('label')].find((label) => label.textContent?.includes('Accounting is always enabled'));
+    expect(inventory?.querySelector('input')?.checked).toBe(true);
+    expect(inventory?.querySelector('input')?.disabled).toBe(true);
+    expect(accounting?.querySelector('input')?.checked).toBe(true);
+    expect(accounting?.querySelector('input')?.disabled).toBe(true);
   });
 });

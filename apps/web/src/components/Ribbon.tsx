@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 import { Badge } from 'antd';
 import { CloudServerOutlined, DownOutlined, HomeOutlined, UpOutlined } from '@ant-design/icons';
-import type { Permission } from '../auth/permissions';
+import type { Permission, TenantModule } from '../auth/permissions';
 import type { ProcurementLevel } from '../auth/procurementLevel';
 import {
   allowedGroups,
@@ -88,6 +88,7 @@ export interface RibbonProps {
   procurementLevel?: ProcurementLevel;
   allBranches?: boolean;
   consignmentEnabled?: boolean;
+  hasModule?: (module: TenantModule) => boolean;
   costCentersEnabled?: boolean;
   /** Signed in without a company: only the invitations screen is offered. */
   noCompany: boolean;
@@ -134,8 +135,9 @@ function linkItem(link: RibbonLink, tone: ModuleTone, t: (key: string) => string
 export function filterRibbonLinksByAllowedRoutes(
   links: readonly RibbonLink[],
   allowedRoutePaths: ReadonlySet<string>,
+  hasModule: (module: TenantModule) => boolean = () => true,
 ): RibbonLink[] {
-  return links.filter((link) => allowedRoutePaths.has(link.to.split('?')[0]));
+  return links.filter((link) => allowedRoutePaths.has(link.to.split('?')[0]) && (!link.module || hasModule(link.module)));
 }
 
 function RibbonButton({
@@ -186,6 +188,7 @@ export function Ribbon({
   procurementLevel,
   allBranches = true,
   consignmentEnabled = false,
+  hasModule = () => true,
   costCentersEnabled = false,
   noCompany,
   isPlatformAdmin,
@@ -206,7 +209,7 @@ export function Ribbon({
       visibleGroups = APP_GROUPS.map((g) => ({ ...g, routes: g.routes.filter((r) => r.path === INVITATIONS_PATH), links: [] }))
         .filter((g) => g.routes.length > 0);
     } else {
-      const allowed = allowedGroups(APP_GROUPS, can, procurementLevel, allBranches, consignmentEnabled);
+      const allowed = allowedGroups(APP_GROUPS, can, procurementLevel, allBranches, consignmentEnabled, hasModule);
       const allowedByLabel = new Map(allowed.map((group) => [group.label, group]));
       visibleGroups = [];
       for (const group of APP_GROUPS) {
@@ -235,7 +238,7 @@ export function Ribbon({
         section.items.push(item);
         sections.set(captionKey, section);
       };
-      for (const link of filterRibbonLinksByAllowedRoutes(group.links ?? [], allowedRoutePaths)) {
+      for (const link of filterRibbonLinksByAllowedRoutes(group.links ?? [], allowedRoutePaths, hasModule)) {
         if (link.permission && !can(link.permission)) continue;
         if (link.companyWide && !allBranches) continue;
         if (link.requires === 'costCenters' && !costCentersEnabled) continue;
@@ -274,7 +277,7 @@ export function Ribbon({
         },
       ];
       // Quick actions: only the new documents this role may create (the API answers the rest with 403).
-      const quick = QUICK_ACTIONS.filter((a) => can(a.permission) && (a.key !== 'payrollRun' || allBranches)).map<RibbonItem>((a) => ({
+      const quick = QUICK_ACTIONS.filter((a) => can(a.permission) && (!a.module || hasModule(a.module)) && (a.key !== 'payrollRun' || allBranches)).map<RibbonItem>((a) => ({
         key: `quick:${a.key}`,
         path: a.path,
         to: a.path,

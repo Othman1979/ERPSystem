@@ -24,7 +24,7 @@ window.matchMedia ??= (query: string) =>
 
 const ok = <T,>(data: T) => Promise.resolve({ data, status: 200, headers: new Headers() });
 /** Per-test switches: the company's cost-centre flag and whether the member sees every branch. */
-const state = vi.hoisted(() => ({ enabled: true, allBranches: true }));
+const state = vi.hoisted(() => ({ enabled: true, allBranches: true, modules: ['INVENTORY', 'TRADE', 'PAYROLL'] }));
 const api = vi.hoisted(() => ({
   accounts: vi.fn(),
   trialBalance: vi.fn(),
@@ -36,7 +36,7 @@ vi.mock('../hooks/useCostCenters', () => ({
 }));
 vi.mock('../auth/AuthContext', async (original) => ({
   ...(await original<typeof import('../auth/AuthContext')>()),
-  useAuth: () => ({ allBranches: state.allBranches }),
+  useAuth: () => ({ allBranches: state.allBranches, hasModule: (module: string) => state.modules.includes(module) }),
 }));
 vi.mock('@erp/api-client', async (original) => ({
   ...(await original<typeof import('@erp/api-client')>()),
@@ -80,6 +80,7 @@ async function renderPage(path = '/reports', withRibbon = false) {
                 isPlatformAdmin={false}
                 pendingInvitations={0}
                 compact={false}
+                hasModule={(module) => state.modules.includes(module)}
               />
             )}
             {withRibbon && <ReportsHistoryControls />}
@@ -147,6 +148,7 @@ afterEach(() => {
   host = undefined;
   state.enabled = true;
   state.allBranches = true;
+  state.modules = ['INVENTORY', 'TRADE', 'PAYROLL'];
 });
 
 describe('ReportsPage ribbon navigation', () => {
@@ -188,6 +190,14 @@ describe('ReportsPage ribbon navigation', () => {
     state.allBranches = false;
     await renderPage('/reports?tab=cc');
     expect(pageHeading()).toBe(i18n.t('reports.partyStatement'));
+  });
+});
+
+describe('ReportsPage module tabs', () => {
+  it('shows the disabled-plan result for a direct sales report link without TRADE', async () => {
+    state.modules = [];
+    await renderPage('/reports?tab=sales', true);
+    expect(host?.textContent).toContain('This module is not enabled for this company');
   });
 });
 

@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { RequirePermission } from '../../common/decorators/auth.decorators.js';
+import { RequirePermission, RequiresModule } from '../../common/decorators/auth.decorators.js';
 import { ApiFileResponse, ApiPagedResponse, DeletedDto } from '../../common/openapi/responses.js';
 import { PERMISSIONS } from '../../common/permissions/permissions.js';
 import { RequiresIdempotencyKey } from '../../common/idempotency/requires-idempotency-key.decorator.js';
@@ -27,6 +27,7 @@ import {
 
 @ApiTags('purchases')
 @Controller()
+@RequiresModule('TRADE')
 export class PurchasesController {
   constructor(
     private readonly invoices: PurchaseInvoicesService,
@@ -38,6 +39,7 @@ export class PurchasesController {
 
   /** Numbered page `{ items, page, pageSize, total }` (ADR-022), the caller's branches only. */
   @Get('purchase-invoices')
+  @RequiresModule(null)
   @RequirePermission(PERMISSIONS.TENANT_READ)
   @ApiPagedResponse(PurchaseInvoiceListItemDto)
   listInvoices(@Query() q: ListPurchaseInvoicesQueryDto) {

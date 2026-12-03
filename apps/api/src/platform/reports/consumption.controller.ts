@@ -1,6 +1,6 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { RequirePermission } from '../../common/decorators/auth.decorators.js';
+import { RequirePermission, RequiresModule } from '../../common/decorators/auth.decorators.js';
 import { ApiFileResponse } from '../../common/openapi/responses.js';
 import { PERMISSIONS } from '../../common/permissions/permissions.js';
 import { PrintingService } from '../printing/printing.service.js';
@@ -11,6 +11,7 @@ import { ConsumptionReportService } from './consumption-report.service.js';
 /** Stock reports that need the recipes (ADR-032 §6): consumption between two counts, recipe sales without a version. */
 @ApiTags('stock-reports')
 @Controller('stock-reports')
+@RequiresModule('INVENTORY')
 export class ConsumptionController {
   constructor(
     private readonly consumption: ConsumptionReportService,

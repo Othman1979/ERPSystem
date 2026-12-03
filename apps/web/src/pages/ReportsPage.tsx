@@ -15,6 +15,7 @@ import {
   type TrialBalanceRowDto,
 } from '@erp/api-client';
 import { PageHeader } from '../components/PageHeader';
+import { ModuleNotEnabled } from '../components/ModuleNotEnabled';
 import { tableLocale } from '../components/QueryState';
 import { ReportCriteria, WinField } from '../components/WinForm';
 import { LoadMore } from '../components/LoadMore';
@@ -60,7 +61,7 @@ const REPORT_TAB_KEYS = ['tb', 'is', 'bs', 'cf', 'gl', 'statement', 'cc', 'items
  */
 export function ReportsPage() {
   const { t } = useTranslation();
-  const { allBranches } = useAuth();
+  const { allBranches, hasModule } = useAuth();
   // ?tab=sales&from&to&groupBy (dashboard links) opens a report with those filters.
   const [searchParams, setSearchParams] = useSearchParams();
   const linkFilters = {
@@ -420,7 +421,7 @@ export function ReportsPage() {
     {
       key: 'items',
       label: t('reports.itemBalances'),
-      children: <ItemBalancesTab range={range} dateFilters={dateFilters} printButton={printButton} />,
+      children: hasModule('INVENTORY') ? <ItemBalancesTab range={range} dateFilters={dateFilters} printButton={printButton} /> : <ModuleNotEnabled />,
     },
     {
       key: 'aging',
@@ -431,21 +432,25 @@ export function ReportsPage() {
     {
       key: 'sales',
       label: t('reports.salesSummary'),
-      children: (
+      children: hasModule('TRADE') ? (
         <TradeSummaryTab
           kind="sales"
           initial={searchParams.get('tab') === 'sales' ? linkFilters : undefined}
         />
+      ) : (
+        <ModuleNotEnabled />
       ),
     },
     {
       key: 'purchases',
       label: t('reports.purchasesSummary'),
-      children: (
+      children: hasModule('TRADE') ? (
         <TradeSummaryTab
           kind="purchases"
           initial={searchParams.get('tab') === 'purchases' ? linkFilters : undefined}
         />
+      ) : (
+        <ModuleNotEnabled />
       ),
     },
   ];

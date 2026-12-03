@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { RequireAllBranches, RequirePermission } from '../../common/decorators/auth.decorators.js';
+import { RequireAllBranches, RequirePermission, RequiresModule } from '../../common/decorators/auth.decorators.js';
 import { ApiFileResponse } from '../../common/openapi/responses.js';
 import { DomainError } from '../../common/errors/domain.error.js';
 import { RequiresIdempotencyKey } from '../../common/idempotency/requires-idempotency-key.decorator.js';
@@ -47,6 +47,7 @@ import { journalEntryDescription } from '../journal/entry-description.js';
 @ApiTags('payroll')
 @Controller('payroll')
 @RequireAllBranches()
+@RequiresModule('PAYROLL')
 export class PayrollController {
   constructor(private readonly payroll: PayrollService, private readonly printing: PrintingService) {}
 

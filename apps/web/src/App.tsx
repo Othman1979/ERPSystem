@@ -42,6 +42,7 @@ import { filterRibbonLinksByAllowedRoutes, Ribbon } from './components/Ribbon';
 import { useCostCenters } from './hooks/useCostCenters';
 import { ServerUnreachable } from './components/ServerUnreachable';
 import { NoAccess } from './components/NoAccess';
+import { ModuleNotEnabled } from './components/ModuleNotEnabled';
 import { ProcurementLevelGate } from './components/ProcurementLevelGate';
 import { useProcurementLevel } from './auth/procurementLevel';
 import { lazyPage } from './lazyPage';
@@ -175,7 +176,7 @@ function HomeScreen() {
 
 function AppShell() {
   const { t } = useTranslation();
-  const { me, logout, switchTenant, branchId, setBranch, companyId, setCompany, can, allBranches } = useAuth();
+  const { me, logout, switchTenant, branchId, setBranch, companyId, setCompany, can, allBranches, hasModule } = useAuth();
   const companies = me?.currentMembership?.companies ?? [];
   const branches = me?.currentMembership?.branches ?? [];
   const location = useLocation();
@@ -219,13 +220,13 @@ function AppShell() {
             links: [],
           })).filter((g) => g.routes.length > 0)
         : (() => {
-            const allowed = allowedGroups(APP_GROUPS, can, procurementLevel, allBranches, consignmentEnabled);
+            const allowed = allowedGroups(APP_GROUPS, can, procurementLevel, allBranches, consignmentEnabled, hasModule);
             const allowedByLabel = new Map(allowed.map((group) => [group.label, group]));
             const allowedRoutePaths = new Set(allowed.flatMap((group) => group.routes.map((route) => route.path)));
             return APP_GROUPS.flatMap((group) => {
               const allowedGroup = allowedByLabel.get(group.label);
               const routes = allowedGroup?.routes ?? [];
-              const links = filterRibbonLinksByAllowedRoutes(group.links ?? [], allowedRoutePaths).filter(
+              const links = filterRibbonLinksByAllowedRoutes(group.links ?? [], allowedRoutePaths, hasModule).filter(
                 (link) =>
                   (!link.permission || can(link.permission)) &&
                   (!link.companyWide || allBranches) &&
@@ -270,7 +271,7 @@ function AppShell() {
       ];
     },
     // Labels depend on the language; t identity changes with it.
-    [t, isPlatformAdmin, noCompany, pendingInvitations, can, procurementLevel, consignmentEnabled, allBranches, costCentersEnabled],
+    [t, isPlatformAdmin, noCompany, pendingInvitations, can, procurementLevel, consignmentEnabled, allBranches, costCentersEnabled, hasModule],
   );
 
   const menu = (
@@ -462,6 +463,7 @@ function AppShell() {
           procurementLevel={procurementLevel}
           allBranches={allBranches}
           consignmentEnabled={consignmentEnabled}
+          hasModule={hasModule}
           costCentersEnabled={costCentersEnabled}
           noCompany={noCompany}
           isPlatformAdmin={isPlatformAdmin}
@@ -481,7 +483,9 @@ function AppShell() {
                   path={`${r.path}/*`}
                   element={
                     <ViewErrorBoundary key={r.key}>
-                      {routeIsAvailable(r, can, consignmentEnabled) ? (
+                      {r.module && !hasModule(r.module) ? (
+                        <ModuleNotEnabled />
+                      ) : routeIsAvailable(r, can, consignmentEnabled, hasModule) ? (
                         <ProcurementLevelGate min={r.minProcurementLevel}>{r.element}</ProcurementLevelGate>
                       ) : (
                         <NoAccess />

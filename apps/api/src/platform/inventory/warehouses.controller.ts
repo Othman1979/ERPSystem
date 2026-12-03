@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { RequirePermission } from '../../common/decorators/auth.decorators.js';
+import { RequirePermission, RequiresModule } from '../../common/decorators/auth.decorators.js';
 import { PERMISSIONS } from '../../common/permissions/permissions.js';
 import {
   WarehouseDetailDto,
@@ -12,6 +12,7 @@ import { WarehousesService } from './warehouses.service.js';
 
 @ApiTags('warehouses')
 @Controller('warehouses')
+@RequiresModule('INVENTORY')
 export class WarehousesController {
   constructor(private readonly warehouses: WarehousesService) {}
 

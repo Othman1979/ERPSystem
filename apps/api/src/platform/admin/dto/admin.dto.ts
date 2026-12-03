@@ -1,8 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
+  ArrayUnique,
+  IsArray,
   IsBoolean,
   IsDateString,
+  IsEnum,
   IsIn,
   IsInt,
   IsOptional,
@@ -16,6 +19,7 @@ import {
 } from 'class-validator';
 
 import { PageQueryDto, SortParam, sortValues } from '../../../common/paging/page-query.dto.js';
+import { TenantModuleCode } from '../../../generated/prisma/enums.js';
 
 const TENANT_STATUSES = ['PENDING_APPROVAL', 'TRIAL', 'ACTIVE', 'PAST_DUE', 'SUSPENDED', 'CANCELLED'] as const;
 const STATUS_UPDATE_STATUSES = ['TRIAL', 'ACTIVE', 'PAST_DUE', 'SUSPENDED', 'CANCELLED'] as const;
@@ -58,6 +62,23 @@ export class RejectPendingTenantDto {
   @MinLength(1)
   @MaxLength(500)
   reason!: string;
+}
+
+export class ApproveTenantDto {
+  @ApiPropertyOptional({ enum: TenantModuleCode, enumName: 'TenantModuleCode', isArray: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsEnum(TenantModuleCode, { each: true })
+  modules?: TenantModuleCode[];
+}
+
+export class UpdateTenantModulesDto {
+  @ApiProperty({ enum: TenantModuleCode, enumName: 'TenantModuleCode', isArray: true })
+  @IsArray()
+  @ArrayUnique()
+  @IsEnum(TenantModuleCode, { each: true })
+  modules!: TenantModuleCode[];
 }
 
 export class ExtendTrialDto {

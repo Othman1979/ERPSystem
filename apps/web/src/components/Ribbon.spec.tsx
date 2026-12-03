@@ -342,6 +342,16 @@ describe('links are real anchors', () => {
     render('/', { can: (p: Permission) => p === PERMISSIONS.SALES_MANAGE });
     expect(linkLabels()).toEqual([t('nav.home'), t('sales.newInvoice')]);
   });
+
+  it('hides module-specific routes, report links, and quick actions when the module is disabled', async () => {
+    render('/', { hasModule: (module) => module === 'INVENTORY' });
+    expect(container.querySelector('a[href="/sales?new=1"]')).toBeNull();
+    expect(container.querySelector('a[href="/payroll?tab=runs&new=1"]')).toBeNull();
+
+    await click(tabNamed('nav.groupSales'));
+    expect(container.querySelector('a[href="/sales"]')).toBeNull();
+    expect(container.querySelector('a[href="/reports?tab=sales"]')).toBeNull();
+  });
 });
 
 describe('folding', () => {

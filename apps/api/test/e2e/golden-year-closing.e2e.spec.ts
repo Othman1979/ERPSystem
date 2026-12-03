@@ -620,4 +620,47 @@ describe('Phase 18 golden year closing', () => {
     await closingEntry(6);
     await verify(6);
   });
+
+  it('ignores a sales draft when TRADE is disabled but rejects it while TRADE is enabled', async () => {
+    const year = h.ok(
+      await h.api().post('/api/v1/fiscal-years').set(h.auth(token)).send({
+        code: '2038',
+        startDate: '2038-01-01',
+        endDate: '2038-12-31',
+      }),
+      201,
+      'create module-gated closing year',
+    ) as { id: string };
+    const invoice = h.ok(
+      await h.api().post('/api/v1/sales-invoices').set(h.auth(token)).set('X-Branch-Id', branchA).send({
+        invoiceDate: '2038-03-01',
+        customerId,
+        warehouseId,
+        paymentType: 'CREDIT',
+        lines: [{ itemId: serviceItemId, qty: '1', unitPrice: '100.000' }],
+      }),
+      201,
+      'create sales draft for module-gated closing',
+    ) as { id: string };
+
+    const enabledPreview = h.ok(
+      await h.get(token, `fiscal-years/${year.id}/closing-preview`),
+      200,
+      'preview with TRADE enabled',
+    ) as { canClose: boolean; drafts: { type: string; id: string }[] };
+    expect(enabledPreview.canClose).toBe(false);
+    expect(enabledPreview.drafts).toEqual(
+      expect.arrayContaining([expect.objectContaining({ type: 'SALES_INVOICE', id: invoice.id })]),
+    );
+    expect(h.err(await h.act(token, `fiscal-years/${year.id}/close`))).toEqual([409, 'YEAR_HAS_DRAFTS']);
+
+    await boot.db.query('DELETE FROM tenant_modules WHERE tenant_id = ? AND module = ?', [tenantId, 'TRADE']);
+    const preview = h.ok(
+      await h.get(token, `fiscal-years/${year.id}/closing-preview`),
+      200,
+      'preview with TRADE disabled',
+    );
+    expect(preview).toMatchObject({ canClose: true, drafts: [] });
+    expect(h.ok(await h.act(token, `fiscal-years/${year.id}/close`), 201, 'close with TRADE disabled')).toBeDefined();
+  });
 });

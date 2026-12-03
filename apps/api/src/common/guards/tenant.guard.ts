@@ -14,6 +14,7 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import { DomainError } from '../errors/domain.error.js';
 import { ErrorCode } from '../errors/error-codes.js';
 import { effectiveMemberPermissions } from '../permissions/member-permissions.js';
+import { effectiveTenantModules } from '../tenant-modules.js';
 
 const READ_ONLY_STATUSES = new Set(['SUSPENDED', 'CANCELLED']);
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -73,8 +74,9 @@ export class TenantGuard implements CanActivate {
       throw new DomainError(ErrorCode.FORBIDDEN, 'No active membership for this tenant');
     }
 
-    const [role, customRole, tenant] = await Promise.all([
-      this.prisma.control().role.findUnique({
+    const control = this.prisma.control();
+    const [role, customRole, tenant, moduleRows] = await Promise.all([
+      control.role.findUnique({
         where: { id: membership.roleId },
         include: { permissions: true },
       }),
@@ -84,9 +86,13 @@ export class TenantGuard implements CanActivate {
             select: { permissions: { select: { permissionCode: true } } },
           })
         : Promise.resolve(null),
-      this.prisma.control().tenant.findUnique({
+      control.tenant.findUnique({
         where: { id: tenantId },
         select: { status: true, trialEndsAt: true },
+      }),
+      control.tenantModule.findMany({
+        where: { tenantId },
+        select: { module: true },
       }),
     ]);
     if (!tenant) {
@@ -123,6 +129,7 @@ export class TenantGuard implements CanActivate {
       new Set([...((role.code !== 'OWNER' && customRole) || role).permissions.map((p) => p.permissionCode), ...extra.codes]),
     );
     cls.set('roleCode', role.code);
+    cls.set('modules', new Set(effectiveTenantModules(moduleRows.map((row) => row.module))));
     return true;
   }
 }

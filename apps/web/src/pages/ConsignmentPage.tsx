@@ -131,6 +131,8 @@ export function ConsignmentSupplierPicker({
 function OpenSalesTab() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { hasModule } = useAuth();
+  const tradeEnabled = hasModule('TRADE');
   const [apiMessage, contextHolder] = message.useMessage();
   const lookups = useConsignmentLookups();
   const [supplierId, setSupplierId] = useState<string>();
@@ -264,9 +266,13 @@ function OpenSalesTab() {
       {contextHolderError}
       <ReportCriteria
         actions={
-          <Button type="primary" disabled={!selectedRows.length} onClick={startCreate}>
-            {t('consignment.createSupplierInvoice')}
-          </Button>
+          tradeEnabled ? (
+            <Button type="primary" disabled={!selectedRows.length} onClick={startCreate}>
+              {t('consignment.createSupplierInvoice')}
+            </Button>
+          ) : (
+            <Typography.Text type="secondary">{t('consignment.tradeRequired')}</Typography.Text>
+          )
         }
       >
         <WinField label={t('purchases.supplier')}>

@@ -24,7 +24,7 @@ interface FakeMembership {
 const OWNER_MEMBERSHIP: FakeMembership = { roleCode: 'OWNER', rolePermissions: ['tenant.read'], extraPermissions: [] };
 
 /** A guard wired to a fake system client that holds one active membership and one tenant. */
-function setup(tenant: FakeTenant, member: FakeMembership = OWNER_MEMBERSHIP) {
+function setup(tenant: FakeTenant, member: FakeMembership = OWNER_MEMBERSHIP, enabledModules: string[] = []) {
   const tenantQueries: unknown[] = [];
   const tenantDb = {
     tenantMembership: {
@@ -53,6 +53,7 @@ function setup(tenant: FakeTenant, member: FakeMembership = OWNER_MEMBERSHIP) {
           return tenant;
         },
       },
+      tenantModule: { findMany: async () => enabledModules.map((module) => ({ module })) },
     }),
   };
   const reflector = { getAllAndOverride: () => false };
@@ -177,5 +178,16 @@ describe('TenantGuard: purchase permissions per member (ADR-024 §3.4)', () => {
       'stock.issue_without_request',
       'tenant.read',
     ]);
+  });
+});
+
+describe('TenantGuard: tenant modules', () => {
+  it('loads modules from the control client and expands TRADE to INVENTORY in CLS', async () => {
+    const { guard } = setup({ status: 'ACTIVE', trialEndsAt: null }, OWNER_MEMBERSHIP, ['TRADE']);
+    const cls = ClsServiceManager.getClsService<RequestContext>();
+    await cls.runWith({ tenantId: 7n, userId: 1n } as RequestContext, async () => {
+      await guard.canActivate(context('GET'));
+      expect([...(cls.get('modules') ?? [])].sort()).toEqual(['INVENTORY', 'TRADE']);
+    });
   });
 });
