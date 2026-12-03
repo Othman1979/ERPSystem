@@ -66,6 +66,9 @@ import { qtyCell, unitCostCell } from '../format/cells';
 import { invalidateStockDocument } from '../stockQueries';
 import { useCompany } from '../components/CompanyProfileForm';
 import { goodsNoteWarehouses, isConsignmentNoteType } from './goods/goodsNoteWarehouses';
+import { EditRowButton } from '../components/EditRowButton';
+import { useAuth } from '../auth/AuthContext';
+import { PERMISSIONS } from '../auth/permissions';
 
 type GoodsNote = GoodsNoteListItemDto;
 type Item = ItemListItemDto;
@@ -160,6 +163,7 @@ export function GoodsNotesSection({
   onVoucherHandled?: () => void;
 } = {}) {
   const { t } = useTranslation();
+  const { can } = useAuth();
   const queryClient = useQueryClient();
   const company = useCompany();
   const consignmentEnabled = company.data?.consignmentEnabled === true;
@@ -169,6 +173,8 @@ export function GoodsNotesSection({
   const [apiMessage, contextHolder] = message.useMessage();
   const [screen, setScreen] = useState<'list' | 'entry'>('list');
   const [entryId, setEntryId] = useState<string | null>(null); // null → new voucher
+  const [editingUnlinked, setEditingUnlinked] = useState(false);
+  const [editingLoadedId, setEditingLoadedId] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState<NoteType | undefined>(undefined);
 
   // ---- new-voucher form state ----
@@ -214,12 +220,13 @@ export function GoodsNotesSection({
     queryKey: ['goods-note', entryId],
     queryFn: ({ signal }) => goodsNotesControllerGet(entryId!, { signal }).then((r) => r.data),
     enabled: screen === 'entry' && !!entryId,
+    refetchOnMount: 'always',
   });
 
   // Stock items for the new voucher's grid: searched on the server (ADR-022 §8).
   const items = useRemoteOptions<Item>({
     key: ['items', 'pick', { stocked: 'true' }],
-    enabled: screen === 'entry' && !entryId,
+    enabled: screen === 'entry' && (!entryId || editingUnlinked),
     fetch: (q, signal) =>
       catalogControllerListItems(
         { pageSize: PICKER_PAGE_SIZE, stocked: 'true', ...(q ? { q } : {}) },
@@ -229,7 +236,7 @@ export function GoodsNotesSection({
   const { data: warehouses } = useQuery({
     queryKey: ['warehouses'],
     queryFn: ({ signal }) => warehousesControllerList({ signal }).then((r) => r.data),
-    enabled: screen === 'entry' && !entryId,
+    enabled: screen === 'entry' && (!entryId || editingUnlinked),
   });
   useEffect(() => {
     if (!consignmentEnabled && typeFilter && isConsignmentNoteType(typeFilter)) {
@@ -261,6 +268,7 @@ export function GoodsNotesSection({
   const openNew = (type: NoteType) => {
     if (isConsignmentNoteType(type) && !consignmentEnabled) return;
     setEntryId(null);
+    setEditingUnlinked(false);
     setNewType(type);
     setNewDate(dayjs());
     setNewWarehouseId(undefined);
@@ -273,13 +281,24 @@ export function GoodsNotesSection({
   };
 
   const openEntry = (id: string) => {
+    setEditingUnlinked(false);
     setEntryId(id);
+    setScreen('entry');
+  };
+
+  const openForEdit = async (id: string) => {
+    setEditingLoadedId(null);
+    const { data } = await goodsNotesControllerGet(id);
+    queryClient.setQueryData(['goods-note', id], data);
+    setEntryId(id);
+    setEditingUnlinked(!data.purchaseOrderId && !data.issueRequestId);
     setScreen('entry');
   };
 
   const backToList = () => {
     setScreen('list');
     setEntryId(null);
+    setEditingUnlinked(false);
   };
 
   useEffect(() => {
@@ -344,6 +363,7 @@ export function GoodsNotesSection({
       apiMessage.success(t('common.saved'));
       invalidate();
       void queryClient.invalidateQueries({ queryKey: ['goods-note', id] });
+      if (editingUnlinked) setEditingUnlinked(false);
     },
     onError,
   });
@@ -390,7 +410,22 @@ export function GoodsNotesSection({
     setEditExpenseAccountId(detail.expenseAccountId ?? undefined);
     setEditCostCenterId(detail.costCenterId ?? undefined);
     setEditQty(Object.fromEntries(detail.lines.map((l) => [l.id, l.qty])));
-  }, [detail]);
+    if (editingUnlinked) {
+      setNewType(detail.noteType as NoteType);
+      setNewDate(dayjs(detail.noteDate));
+      setNewWarehouseId(detail.warehouseId ?? undefined);
+      setNewDescription(detail.description ?? '');
+      setNewExpenseAccountId(detail.expenseAccountId ?? undefined);
+      setNewCostCenterId(detail.costCenterId ?? undefined);
+      setLines(detail.lines.map((line, index) => ({
+        key: index + 1,
+        itemId: line.itemId,
+        qty: line.qty,
+        unitCost: line.unitCost ?? undefined,
+      })));
+      setEditingLoadedId(detail.id);
+    }
+  }, [detail, editingUnlinked]);
 
   const saveLinked = () => {
     if (!linkedDraft || update.isPending) return;
@@ -421,8 +456,29 @@ export function GoodsNotesSection({
     });
   };
 
+  const saveUnlinked = () => {
+    if (!openDraft || update.isPending || !newWarehouseId) return;
+    update.mutate({
+      id: openDraft.id,
+      body: goodsNoteBody({
+        noteType: newType,
+        noteDate: newDate.format('YYYY-MM-DD'),
+        warehouseId: newWarehouseId,
+        description: newDescription,
+        expenseAccountId: newExpenseAccountId,
+        costCenterId: newCostCenterId,
+        lines: lines.map((line) => ({
+          itemId: line.itemId ?? '',
+          qty: line.qty ?? '',
+          unitCost: line.unitCost,
+          description: line.description,
+        })),
+      }, openDraft, true),
+    });
+  };
+
   useDocShortcuts({
-    onSave: isNewEntry ? () => saveNew(false) : linkedDraft ? saveLinked : undefined,
+    onSave: isNewEntry ? () => saveNew(false) : editingUnlinked ? saveUnlinked : linkedDraft ? saveLinked : undefined,
     onPost:
       isNewEntry || openDraft
         ? () => {
@@ -534,6 +590,9 @@ export function GoodsNotesSection({
                 <Space onClick={(ev) => ev.stopPropagation()}>
                   {r.status === 'DRAFT' && (
                     <>
+                      {can(PERMISSIONS.STOCK_MOVEMENT) && (
+                        <EditRowButton onClick={() => { void openForEdit(r.id).catch(onError); }} />
+                      )}
                       <Popconfirm
                         title={t('journal.confirmPost')}
                         onConfirm={() => post.mutate(r.id)}
@@ -560,6 +619,9 @@ export function GoodsNotesSection({
   }
 
   // ============================ ENTRY VIEW ============================
+  if (editingUnlinked && editingLoadedId !== entryId) {
+    return <div role="status">{t('common.loading')}</div>;
+  }
   const isNew = !entryId;
   const entry = detail ?? null;
   const entryTypeLabel = entry ? typeLabelKey(entry.noteType) : null;
@@ -598,6 +660,12 @@ export function GoodsNotesSection({
                   <>
                     {linkedDraft && (
                       <Button loading={update.isPending} onClick={saveLinked}>
+                        {t('common.save')}
+                        <span className="doc-kbd">Ctrl+S</span>
+                      </Button>
+                    )}
+                    {editingUnlinked && (
+                      <Button loading={update.isPending} onClick={saveUnlinked}>
                         {t('common.save')}
                         <span className="doc-kbd">Ctrl+S</span>
                       </Button>
@@ -719,6 +787,37 @@ export function GoodsNotesSection({
               </>
             )}
           </DocFields>
+        ) : editingUnlinked && openDraft ? (
+          <DocFields>
+            <DocField field="noteType" label={t('goods.noteType')}>
+              <GridSelect
+                value={newType}
+                options={availableNoteTypes.map((type) => ({ value: type, label: t(TYPE_LABEL[type]) }))}
+                onChange={(value: NoteType) => setNewType(value)}
+              />
+            </DocField>
+            <DocField field="date" label={t('goods.date')}>
+              <DatePicker value={newDate} onChange={(date) => date && setNewDate(date)} />
+            </DocField>
+            <DocField field="warehouse" label={t('stock.warehouse')} required>
+              <GridSelect options={warehouseOptions} value={newWarehouseId} onChange={setNewWarehouseId} />
+            </DocField>
+            <DocField field="description" label={t('common.description')}>
+              <Input value={newDescription} onChange={(event) => setNewDescription(event.target.value)} maxLength={500} />
+            </DocField>
+            {newType === 'GIN' && (
+              <>
+                <DocField field="expenseAccount" label={t('goods.expenseAccount')}>
+                  <GridSelect allowClear options={expenseOptions} value={newExpenseAccountId} onChange={(value: string | undefined) => setNewExpenseAccountId(value)} />
+                </DocField>
+                {costCenters.enabled && (
+                  <DocField field="costCenter" label={<CostCenterLabel />}>
+                    <CostCenterSelect rows={costCenters.rows} value={newCostCenterId} onChange={setNewCostCenterId} />
+                  </DocField>
+                )}
+              </>
+            )}
+          </DocFields>
         ) : linkedDraft ? (
           <DocFields>
             <DocField label={t('goods.noteType')}>
@@ -795,6 +894,15 @@ export function GoodsNotesSection({
         )}
 
         {isNew ? (
+          <ItemLinesGrid
+            lines={lines}
+            onChange={setLines}
+            itemOptions={itemOptions}
+            onItemSearch={items.onSearch}
+            showCost={newType === 'GRN'}
+            showDescription
+          />
+        ) : editingUnlinked ? (
           <ItemLinesGrid
             lines={lines}
             onChange={setLines}

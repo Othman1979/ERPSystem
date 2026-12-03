@@ -15458,6 +15458,59 @@ return apiFetch<journalControllerCreateDraftResponseSuccess>(getJournalControlle
 
 
 
+export type journalControllerUpdateDraftResponse200 = {
+  data: JournalEntryDetailDto
+  status: 200
+}
+
+export type journalControllerUpdateDraftResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type journalControllerUpdateDraftResponseSuccess = (journalControllerUpdateDraftResponse200) & {
+  headers: Headers;
+};
+export type journalControllerUpdateDraftResponseError = (journalControllerUpdateDraftResponseDefault) & {
+  headers: Headers;
+};
+
+export const getJournalControllerUpdateDraftUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/journal-entries/${id}`
+}
+
+export const journalControllerUpdateDraft = async (id: string,
+    createJournalEntryDto: CreateJournalEntryDto, options?: Parameters<typeof apiFetch>[1]): Promise<journalControllerUpdateDraftResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<journalControllerUpdateDraftResponseSuccess>(getJournalControllerUpdateDraftUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createJournalEntryDto)
+  }
+);}
+
+
+
 export type journalControllerGetResponse200 = {
   data: JournalEntryDetailDto
   status: 200
@@ -18274,6 +18327,59 @@ return apiFetch<stockDocumentsControllerCreateAdjustmentResponseSuccess>(getStoc
 
 
 
+export type stockDocumentsControllerUpdateAdjustmentResponse200 = {
+  data: StockAdjustmentDetailDto
+  status: 200
+}
+
+export type stockDocumentsControllerUpdateAdjustmentResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type stockDocumentsControllerUpdateAdjustmentResponseSuccess = (stockDocumentsControllerUpdateAdjustmentResponse200) & {
+  headers: Headers;
+};
+export type stockDocumentsControllerUpdateAdjustmentResponseError = (stockDocumentsControllerUpdateAdjustmentResponseDefault) & {
+  headers: Headers;
+};
+
+export const getStockDocumentsControllerUpdateAdjustmentUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/stock-adjustments/${id}`
+}
+
+export const stockDocumentsControllerUpdateAdjustment = async (id: string,
+    createStockAdjustmentDto: CreateStockAdjustmentDto, options?: Parameters<typeof apiFetch>[1]): Promise<stockDocumentsControllerUpdateAdjustmentResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<stockDocumentsControllerUpdateAdjustmentResponseSuccess>(getStockDocumentsControllerUpdateAdjustmentUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createStockAdjustmentDto)
+  }
+);}
+
+
+
 export type stockDocumentsControllerGetAdjustmentResponse200 = {
   data: StockAdjustmentDetailDto
   status: 200
@@ -18531,6 +18637,59 @@ return apiFetch<stockDocumentsControllerCreateTransferResponseSuccess>(getStockD
   {
     ...options,
     method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createStockTransferDto)
+  }
+);}
+
+
+
+export type stockDocumentsControllerUpdateTransferResponse200 = {
+  data: StockTransferDetailDto
+  status: 200
+}
+
+export type stockDocumentsControllerUpdateTransferResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type stockDocumentsControllerUpdateTransferResponseSuccess = (stockDocumentsControllerUpdateTransferResponse200) & {
+  headers: Headers;
+};
+export type stockDocumentsControllerUpdateTransferResponseError = (stockDocumentsControllerUpdateTransferResponseDefault) & {
+  headers: Headers;
+};
+
+export const getStockDocumentsControllerUpdateTransferUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/stock-transfers/${id}`
+}
+
+export const stockDocumentsControllerUpdateTransfer = async (id: string,
+    createStockTransferDto: CreateStockTransferDto, options?: Parameters<typeof apiFetch>[1]): Promise<stockDocumentsControllerUpdateTransferResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<stockDocumentsControllerUpdateTransferResponseSuccess>(getStockDocumentsControllerUpdateTransferUrl(id),
+  {
+    ...options,
+    method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(createStockTransferDto)
   }
@@ -20300,6 +20459,59 @@ export const salesControllerGetReturn = async (id: string, options?: Parameters<
     method: 'GET'
 
 
+  }
+);}
+
+
+
+export type salesControllerUpdateReturnResponse200 = {
+  data: SalesReturnDetailDto
+  status: 200
+}
+
+export type salesControllerUpdateReturnResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type salesControllerUpdateReturnResponseSuccess = (salesControllerUpdateReturnResponse200) & {
+  headers: Headers;
+};
+export type salesControllerUpdateReturnResponseError = (salesControllerUpdateReturnResponseDefault) & {
+  headers: Headers;
+};
+
+export const getSalesControllerUpdateReturnUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/sales-returns/${id}`
+}
+
+export const salesControllerUpdateReturn = async (id: string,
+    createSalesReturnDto: CreateSalesReturnDto, options?: Parameters<typeof apiFetch>[1]): Promise<salesControllerUpdateReturnResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<salesControllerUpdateReturnResponseSuccess>(getSalesControllerUpdateReturnUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createSalesReturnDto)
   }
 );}
 
@@ -23081,6 +23293,59 @@ export const purchasesControllerGetReturn = async (id: string, options?: Paramet
     method: 'GET'
 
 
+  }
+);}
+
+
+
+export type purchasesControllerUpdateReturnResponse200 = {
+  data: PurchaseReturnDetailDto
+  status: 200
+}
+
+export type purchasesControllerUpdateReturnResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type purchasesControllerUpdateReturnResponseSuccess = (purchasesControllerUpdateReturnResponse200) & {
+  headers: Headers;
+};
+export type purchasesControllerUpdateReturnResponseError = (purchasesControllerUpdateReturnResponseDefault) & {
+  headers: Headers;
+};
+
+export const getPurchasesControllerUpdateReturnUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/purchase-returns/${id}`
+}
+
+export const purchasesControllerUpdateReturn = async (id: string,
+    createPurchaseReturnDto: CreatePurchaseReturnDto, options?: Parameters<typeof apiFetch>[1]): Promise<purchasesControllerUpdateReturnResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<purchasesControllerUpdateReturnResponseSuccess>(getPurchasesControllerUpdateReturnUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createPurchaseReturnDto)
   }
 );}
 

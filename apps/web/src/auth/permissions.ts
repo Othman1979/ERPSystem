@@ -14,8 +14,11 @@ export const PERMISSIONS = {
   COMPANY_MANAGE: 'company.manage',
   SETTINGS_MANAGE: 'settings.manage',
   JOURNAL_MANAGE: 'journal.manage',
+  JOURNAL_POST: 'journal.post',
   SALES_MANAGE: 'sales.manage',
+  SALES_RETURN: 'sales.return',
   PURCHASE_MANAGE: 'purchase.manage',
+  PURCHASE_RETURN: 'purchase.return',
   /** Create, edit and submit purchase requests (ADR-025 §13). */
   PURCHASE_REQUEST_MANAGE: 'purchase_request.manage',
   TREASURY_MANAGE: 'treasury.manage',

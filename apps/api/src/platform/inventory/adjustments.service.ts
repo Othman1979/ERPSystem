@@ -3,7 +3,7 @@ import { ClsServiceManager } from 'nestjs-cls';
 import { AuditService } from '../../common/audit/audit.service.js';
 import type { RequestContext } from '../../common/cls/cls.types.js';
 import { Decimal } from '../../common/decimal/decimal.utils.js';
-import { assertWarehouseBranchAllowed, branchWhere } from '../../common/branch/branch-context.js';
+import { assertBranchAllowed, assertWarehouseBranchAllowed, branchWhere } from '../../common/branch/branch-context.js';
 import { DomainError } from '../../common/errors/domain.error.js';
 import { ErrorCode } from '../../common/errors/error-codes.js';
 import { findPage } from '../../common/paging/find-page.js';
@@ -56,6 +56,37 @@ export class AdjustmentsService {
 
   private userId(): bigint | undefined {
     return ClsServiceManager.getClsService<RequestContext>().get('userId');
+  }
+
+  private async prepareLines(
+    db: ReturnType<PrismaService['forTenant']>,
+    tenantId: bigint,
+    companyId: bigint,
+    dto: CreateStockAdjustmentDto,
+  ) {
+    const itemIds = dto.lines.map((line) => BigInt(line.itemId));
+    const items = await db.item.findMany({
+      where: { tenantId, companyId, id: { in: itemIds } },
+      select: { id: true, code: true, itemKind: true },
+    });
+    const byId = new Map(items.map((item) => [item.id, item]));
+    const wantsIn = dto.adjustmentType === 'OPENING' || dto.adjustmentType === 'IN';
+    if (dto.adjustmentType === 'COUNT_ADJUSTMENT') {
+      throw new DomainError(ErrorCode.VALIDATION, 'COUNT_ADJUSTMENT documents are created by stock counts');
+    }
+    for (const line of dto.lines) {
+      const item = byId.get(BigInt(line.itemId));
+      if (!item) throw DomainError.notFound('Item', line.itemId);
+      assertNotRecipe(item.itemKind, item.code);
+      if (!isStocked(item.itemKind)) {
+        throw new DomainError(ErrorCode.VALIDATION, `Item ${item.code} is a service — no stock adjustment allowed`);
+      }
+      if (new Decimal(line.qty).lte(0)) throw new DomainError(ErrorCode.VALIDATION, 'Line qty must be > 0');
+      if (wantsIn && !line.unitCost) {
+        throw new DomainError(ErrorCode.VALIDATION, 'unitCost is required for IN/OPENING adjustment lines');
+      }
+    }
+    return wantsIn;
   }
 
   /**
@@ -158,49 +189,7 @@ export class AdjustmentsService {
       );
     }
 
-    // Validate items belong to the company and are stocked.
-    const itemIds = dto.lines.map((l) => BigInt(l.itemId));
-    const items = await db.item.findMany({
-      where: { tenantId, companyId, id: { in: itemIds } },
-      select: { id: true, code: true, itemKind: true },
-    });
-    const byId = new Map(items.map((i) => [i.id, i]));
-    for (const l of dto.lines) {
-      const item = byId.get(BigInt(l.itemId));
-      if (!item) throw DomainError.notFound('Item', l.itemId);
-      assertNotRecipe(item.itemKind, item.code);
-      if (!isStocked(item.itemKind)) {
-        throw new DomainError(
-          ErrorCode.VALIDATION,
-          `Item ${item.code} is a service — no stock adjustment allowed`,
-        );
-      }
-    }
-
-    if (dto.adjustmentType === 'COUNT_ADJUSTMENT') {
-      throw new DomainError(
-        ErrorCode.VALIDATION,
-        'COUNT_ADJUSTMENT documents are created by stock counts',
-      );
-    }
-
-    // Direction sanity per adjustment type.
-    const wantsIn = dto.adjustmentType === 'OPENING' || dto.adjustmentType === 'IN';
-    for (const l of dto.lines) {
-      const qty = new Decimal(l.qty);
-      if (qty.lte(0)) {
-        throw new DomainError(ErrorCode.VALIDATION, 'Line qty must be > 0');
-      }
-      if (wantsIn && !l.unitCost) {
-        throw new DomainError(
-          ErrorCode.VALIDATION,
-          'unitCost is required for IN/OPENING adjustment lines',
-        );
-      }
-      if (dto.adjustmentType === 'OUT' && l.unitCost) {
-        // harmless — cost comes from average at posting; ignore stored value
-      }
-    }
+    const wantsIn = await this.prepareLines(db, tenantId, companyId, dto);
 
     const adj = await db.$transaction(async (tx) => {
       const created = await tx.stockAdjustment.create({
@@ -234,6 +223,72 @@ export class AdjustmentsService {
       after: { adjustmentType: dto.adjustmentType, lines: dto.lines.length },
     });
     return this.get(adj.id);
+  }
+
+  async update(id: bigint, dto: CreateStockAdjustmentDto) {
+    const { tenantId, db } = this.tenant();
+    const companyId = await this.companyId(db);
+    const head = await db.stockAdjustment.findFirst({ where: { id }, include: { warehouse: { select: { branchId: true } } } });
+    if (!head) throw DomainError.notFound('StockAdjustment', id.toString());
+    if (head.status !== 'DRAFT') throw new DomainError(ErrorCode.CONFLICT, 'Only draft adjustments can be modified');
+    assertBranchAllowed(head.warehouse.branchId);
+    const warehouse = await db.warehouse.findFirst({
+      where: { id: BigInt(dto.warehouseId), companyId, isActive: true },
+      select: { id: true, branchId: true, consignmentSupplierId: true },
+    });
+    if (!warehouse) throw DomainError.notFound('Warehouse', dto.warehouseId);
+    if (warehouse.branchId !== head.warehouse.branchId) {
+      throw new DomainError(ErrorCode.VALIDATION, 'A draft adjustment cannot change its warehouse branch');
+    }
+    if (warehouse.consignmentSupplierId !== null) {
+      throw new DomainError(ErrorCode.CONSIGNMENT_WAREHOUSE_NOT_ALLOWED, 'Manual stock adjustments cannot use a temporary warehouse');
+    }
+    const wantsIn = await this.prepareLines(db, tenantId, companyId, dto);
+    await db.$transaction(async (tx) => {
+      // The row lock and DRAFT re-check are the edit guard; stock documents have no document-lock type.
+      const [locked] = await tx.$queryRaw<{ id: bigint; status: string }[]>`
+        SELECT id, status FROM stock_adjustments
+        WHERE tenant_id = ${tenantId} ${currentCompanySqlFilter()} AND id = ${id} FOR UPDATE`;
+      if (!locked) throw DomainError.notFound('StockAdjustment', id.toString());
+      if (locked.status !== 'DRAFT') throw new DomainError(ErrorCode.CONFLICT, 'Only draft adjustments can be modified');
+      const before = await tx.stockAdjustment.findFirst({ where: { id }, include: { lines: true } });
+      if (!before) throw DomainError.notFound('StockAdjustment', id.toString());
+      await tx.stockAdjustment.update({
+        where: { id },
+        data: {
+          warehouseId: warehouse.id,
+          adjustmentDate: new Date(dto.adjustmentDate),
+          adjustmentType: dto.adjustmentType,
+          description: dto.description ?? null,
+        },
+      });
+      await tx.stockAdjustmentLine.deleteMany({ where: { tenantId, adjustmentId: id } });
+      await tx.stockAdjustmentLine.createMany({ data: dto.lines.map((line, index) => ({
+        tenantId, adjustmentId: id, lineNo: index + 1, itemId: BigInt(line.itemId),
+        qtyIn: wantsIn ? line.qty : '0', qtyOut: wantsIn ? '0' : line.qty,
+        unitCost: wantsIn ? (line.unitCost ?? null) : null, description: line.description ?? null,
+      })) });
+      await this.audit.log({
+        action: 'stock_adjustment.update_draft',
+        entityType: 'stock_adjustment',
+        entityId: id,
+        before: {
+          adjustmentDate: before.adjustmentDate.toISOString().slice(0, 10),
+          warehouseId: before.warehouseId.toString(),
+          adjustmentType: before.adjustmentType,
+          description: before.description,
+          lines: before.lines.map((line) => ({
+            itemId: line.itemId.toString(),
+            qtyIn: line.qtyIn.toString(),
+            qtyOut: line.qtyOut.toString(),
+            unitCost: line.unitCost?.toString() ?? null,
+            description: line.description,
+          })),
+        },
+        after: { adjustmentDate: dto.adjustmentDate, lines: dto.lines },
+      }, tx);
+    }, POSTING_TX_OPTIONS);
+    return this.get(id);
   }
 
   async deleteDraft(id: bigint) {

@@ -49,6 +49,7 @@ import { focusFirstGridCell, focusNamedField } from '../components/GridSelect';
 import { ItemLinesGrid, emptyItemLine, type ItemLineDraft } from '../components/ItemLinesGrid';
 import { ListToolbar } from '../components/ListToolbar';
 import { PageHeader } from '../components/PageHeader';
+import { EditRowButton } from '../components/EditRowButton';
 import { tableLocale } from '../components/QueryState';
 import { StatusTag, type StatusTone } from '../components/StatusTag';
 import { useNewFromUrl } from '../useNewFromUrl';
@@ -275,6 +276,16 @@ export function IssueRequestsPage() {
       dataIndex: 'status',
       width: 140,
       render: (v: IssueRequestStatus) => <StatusLabel status={v} />,
+    },
+    {
+      title: t('common.actions'),
+      key: 'actions',
+      width: 72,
+      render: (_: unknown, row: IssueRequestListItemDto) => (
+        <span onClick={(e) => e.stopPropagation()}>
+          {row.status === 'DRAFT' && canManage && <EditRowButton onClick={() => openRequest(row.id)} />}
+        </span>
+      ),
     },
   ];
 

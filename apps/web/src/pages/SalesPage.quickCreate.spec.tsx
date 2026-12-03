@@ -58,15 +58,52 @@ const DRAFT_INVOICE = {
   invoiceDiscountType: null,
   invoiceDiscountValue: null,
   costCenterId: null,
-  lines: [],
+  lines: [
+    {
+      id: 'sales-line-1',
+      lineNo: 1,
+      itemId: 'item-1',
+      item: { id: 'item-1', code: 'ITEM-1', nameAr: 'Item 1', nameEn: 'Item 1', baseUnitId: 'unit-1', itemKind: 'STOCKED' },
+      qtyBase: '3',
+      unitPrice: '12.000000',
+      discountPct: '0',
+    },
+  ],
   einvoice: null,
+};
+const DRAFT_RETURN = {
+  id: 'return-1',
+  returnNo: null,
+  status: 'DRAFT',
+  returnDate: '2026-01-01',
+  originalInvoiceId: 'invoice-1',
+  originalInvoice: { id: 'invoice-1', invoiceNo: null },
+  customer: EXISTING_CUSTOMER,
+  refundType: 'CREDIT',
+  cashAccountId: null,
+  costCenterId: null,
+  reason: 'Damaged',
+  grandTotal: '12.000',
+  lines: [{
+    id: 'return-line-1',
+    originalLineId: 'sales-line-1',
+    qty: '1',
+    qtyBase: '1',
+    lineTotal: '12.000',
+    originalLine: { lineNo: 1 },
+    item: DRAFT_INVOICE.lines[0].item,
+  }],
 };
 const liveRefreshMocks = vi.hoisted(() => ({
   holder: null as null | { userName: string; acquiredAt: string; expiresAt: string; mine: boolean },
   getInvoice: vi.fn(),
+  getReturn: vi.fn(),
+  updateReturn: vi.fn(),
   acquire: vi.fn(),
   heartbeat: vi.fn(),
   release: vi.fn(),
+  rows: [] as Record<string, unknown>[],
+  canSalesReturn: true,
 }));
 vi.mock('@erp/api-client', async (original) => ({
   ...(await original<typeof import('@erp/api-client')>()),
@@ -84,6 +121,8 @@ vi.mock('@erp/api-client', async (original) => ({
   warehousesControllerList: () =>
     ok([{ id: 'warehouse-1', code: 'W-1', nameAr: 'مستودع', nameEn: 'Warehouse', isActive: true }]),
   salesControllerListInvoices: () => ok({ items: [], total: 0, page: 1, pageSize: 25 }),
+  salesControllerGetReturn: liveRefreshMocks.getReturn,
+  salesControllerUpdateReturn: liveRefreshMocks.updateReturn,
   salesControllerGetInvoice: liveRefreshMocks.getInvoice,
   documentLocksControllerAcquire: liveRefreshMocks.acquire,
   documentLocksControllerHeartbeat: liveRefreshMocks.heartbeat,
@@ -97,7 +136,7 @@ vi.mock('../hooks/useDocumentLockStatus', () => ({
 }));
 vi.mock('../auth/AuthContext', () => ({
   useAuth: () => ({
-    can: () => true,
+    can: (permission: string) => permission !== 'sales.return' || liveRefreshMocks.canSalesReturn,
     me: { user: { id: 'user-a' }, currentTenant: { tenantId: 'tenant-a' } },
     companyId: 'company-a',
   }),
@@ -116,7 +155,7 @@ vi.mock('../hooks/usePagedQuery', async (original) => ({
   ...(await original<typeof import('../hooks/usePagedQuery')>()),
   usePagedQuery: () => ({
     query: { isLoading: false, isError: false, isSuccess: true, data: { items: [], total: 0 } },
-    rows: [],
+    rows: liveRefreshMocks.rows,
     total: 0,
     search: '',
     setSearch: () => undefined,
@@ -158,7 +197,11 @@ afterEach(() => {
 
 beforeEach(() => {
   liveRefreshMocks.holder = null;
+  liveRefreshMocks.rows = [];
+  liveRefreshMocks.canSalesReturn = true;
   liveRefreshMocks.getInvoice.mockReset().mockImplementation(() => ok(DRAFT_INVOICE));
+  liveRefreshMocks.getReturn.mockReset().mockImplementation(() => ok(DRAFT_RETURN));
+  liveRefreshMocks.updateReturn.mockReset().mockImplementation(() => ok(DRAFT_RETURN));
   liveRefreshMocks.acquire.mockReset().mockResolvedValue({});
   liveRefreshMocks.heartbeat.mockReset().mockResolvedValue({});
   liveRefreshMocks.release.mockReset().mockResolvedValue({});
@@ -300,5 +343,70 @@ describe('SalesPage live document locks', () => {
       await vi.advanceTimersByTimeAsync(30_000);
     });
     expect(liveRefreshMocks.getInvoice).not.toHaveBeenCalled();
+  });
+});
+
+describe('SalesPage draft invoice edit', () => {
+  it('shows a pencil only for drafts and opens the invoice form', async () => {
+    liveRefreshMocks.rows = [
+      DRAFT_INVOICE,
+      { ...DRAFT_INVOICE, id: 'invoice-posted', invoiceNo: 'SI-POSTED', status: 'POSTED' },
+    ];
+    await renderPage('/sales');
+    expect(host.querySelectorAll('button[aria-label="Edit"]')).toHaveLength(1);
+
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!.click());
+    await settle();
+    expect(liveRefreshMocks.acquire).toHaveBeenCalledWith(
+      'SALES_INVOICE',
+      'invoice-1',
+      expect.objectContaining({ headers: expect.any(Object) }),
+    );
+    expect([...host.querySelectorAll<HTMLInputElement>('input')].some((input) => input.value === '3')).toBe(true);
+  });
+});
+
+describe('SalesPage draft return edit', () => {
+  it('shows the pencil only for drafts with return permission and saves through PUT', async () => {
+    liveRefreshMocks.rows = [
+      DRAFT_RETURN,
+      { ...DRAFT_RETURN, id: 'return-posted', status: 'POSTED' },
+    ];
+    await renderPage('/sales');
+    const tab = [...host.querySelectorAll<HTMLElement>('.ant-tabs-tab')].find(
+      (element) => element.textContent?.trim() === i18n.t('sales.returns'),
+    );
+    act(() => tab!.querySelector<HTMLElement>('.ant-tabs-tab-btn')!.click());
+    await settle();
+    const activePane = host.querySelector<HTMLElement>('.ant-tabs-tabpane-active')!;
+    expect(activePane.querySelectorAll('button[aria-label="Edit"]')).toHaveLength(1);
+
+    act(() => activePane.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!.click());
+    await settle();
+    const save = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      button.textContent?.includes(i18n.t('common.saveDraft')),
+    )!;
+    act(() => save.click());
+    await settle();
+    expect(liveRefreshMocks.updateReturn).toHaveBeenCalledWith(
+      'return-1',
+      expect.objectContaining({
+        returnDate: '2026-01-01',
+        originalInvoiceId: 'invoice-1',
+        lines: [{ originalLineId: 'sales-line-1', qty: '1' }],
+      }),
+    );
+  });
+
+  it('hides the pencil when return permission is absent', async () => {
+    liveRefreshMocks.canSalesReturn = false;
+    liveRefreshMocks.rows = [DRAFT_RETURN];
+    await renderPage('/sales');
+    const tab = [...host.querySelectorAll<HTMLElement>('.ant-tabs-tab')].find(
+      (element) => element.textContent?.trim() === i18n.t('sales.returns'),
+    );
+    act(() => tab!.querySelector<HTMLElement>('.ant-tabs-tab-btn')!.click());
+    await settle();
+    expect(host.querySelector('.ant-tabs-tabpane-active button[aria-label="Edit"]')).toBeNull();
   });
 });
