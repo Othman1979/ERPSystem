@@ -1325,7 +1325,6 @@ function PurchaseReturnsTab() {
     queryKey: ['purchase-return', editId],
     queryFn: ({ signal }) => purchasesControllerGetReturn(editId!, { signal }).then((r) => r.data),
     enabled: !!editId,
-    refetchOnMount: 'always',
     refetchOnWindowFocus: false,
     staleTime: Infinity,
   });
@@ -1337,6 +1336,18 @@ function PurchaseReturnsTab() {
         ? t(`errors.${err.code}`, { defaultValue: err.message })
         : t('errors.INTERNAL'),
     );
+  const openForEdit = async (id: string) => {
+    try {
+      await queryClient.fetchQuery({
+        queryKey: ['purchase-return', id],
+        queryFn: ({ signal }) => purchasesControllerGetReturn(id, { signal }).then((r) => r.data),
+        staleTime: 0,
+      });
+      setEditId(id);
+    } catch (err) {
+      onError(err);
+    }
+  };
 
   const post = useMutation({
     mutationFn: (id: string) => purchasesControllerPostReturn(id, { headers: idemHeaders() }),
@@ -1416,7 +1427,7 @@ function PurchaseReturnsTab() {
         <Space>
           <Button size="small" onClick={() => setViewId(r.id)}>{t('common.view')}</Button>
           {r.status === 'DRAFT' && can(PERMISSIONS.PURCHASE_RETURN) && (
-            <EditRowButton onClick={() => setEditId(r.id)} />
+            <EditRowButton onClick={() => void openForEdit(r.id)} />
           )}
           {r.status === 'DRAFT' && (
             <>

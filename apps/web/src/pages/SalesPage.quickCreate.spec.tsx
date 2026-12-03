@@ -208,14 +208,14 @@ beforeEach(() => {
 });
 
 const settle = (ms = 400) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
-async function renderPage(entry: string) {
+async function renderPage(entry: string, client?: QueryClient) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = client ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
   act(() =>
     root!.render(
-      <QueryClientProvider client={client}>
+      <QueryClientProvider client={queryClient}>
         <AntApp>
           <MemoryRouter initialEntries={[entry]}>
             <SalesPage />
@@ -224,7 +224,7 @@ async function renderPage(entry: string) {
       </QueryClientProvider>,
     ),
   );
-  return client;
+  return queryClient;
 }
 function type(input: HTMLInputElement, value: string) {
   act(() => {
@@ -367,6 +367,27 @@ describe('SalesPage draft invoice edit', () => {
 });
 
 describe('SalesPage draft return edit', () => {
+  it('refreshes a cached return before opening the edit form', async () => {
+    const staleReturn = { ...DRAFT_RETURN, reason: 'Stale cached reason' };
+    const freshReturn = { ...DRAFT_RETURN, reason: 'Fresh server reason' };
+    liveRefreshMocks.rows = [staleReturn];
+    liveRefreshMocks.getReturn.mockResolvedValueOnce(ok(freshReturn));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['sales-return', staleReturn.id], staleReturn);
+    await renderPage('/sales', client);
+    const tab = [...host.querySelectorAll<HTMLElement>('.ant-tabs-tab')].find(
+      (element) => element.textContent?.trim() === i18n.t('sales.returns'),
+    );
+    act(() => tab!.querySelector<HTMLElement>('.ant-tabs-tab-btn')!.click());
+    await settle();
+    act(() => host.querySelector<HTMLButtonElement>('.ant-tabs-tabpane-active button[aria-label="Edit"]')!.click());
+    await vi.waitFor(
+      () => expect([...host.querySelectorAll<HTMLInputElement>('input')].some((input) => input.value === 'Fresh server reason')).toBe(true),
+      { timeout: 5000, interval: 50 },
+    );
+    expect(liveRefreshMocks.getReturn).toHaveBeenCalledTimes(1);
+  });
+
   it('resaves a pack return using its base quantity', async () => {
     const packReturn = {
       ...DRAFT_RETURN,
@@ -381,7 +402,11 @@ describe('SalesPage draft return edit', () => {
     act(() => tab!.querySelector<HTMLElement>('.ant-tabs-tab-btn')!.click());
     await settle();
     act(() => host.querySelector<HTMLButtonElement>('.ant-tabs-tabpane-active button[aria-label="Edit"]')!.click());
-    await settle();
+    await vi.waitFor(() =>
+      expect([...host.querySelectorAll<HTMLButtonElement>('button')].some((button) =>
+        button.textContent?.includes(i18n.t('common.saveDraft')),
+      )).toBe(true),
+    );
     const save = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
       button.textContent?.includes(i18n.t('common.saveDraft')),
     )!;
@@ -408,7 +433,11 @@ describe('SalesPage draft return edit', () => {
     expect(activePane.querySelectorAll('button[aria-label="Edit"]')).toHaveLength(1);
 
     act(() => activePane.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!.click());
-    await settle();
+    await vi.waitFor(() =>
+      expect([...host.querySelectorAll<HTMLButtonElement>('button')].some((button) =>
+        button.textContent?.includes(i18n.t('common.saveDraft')),
+      )).toBe(true),
+    );
     const save = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
       button.textContent?.includes(i18n.t('common.saveDraft')),
     )!;

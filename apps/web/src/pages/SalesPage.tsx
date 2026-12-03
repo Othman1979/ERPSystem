@@ -1442,7 +1442,6 @@ function ReturnsTab() {
     queryKey: ['sales-return', editId],
     queryFn: ({ signal }) => salesControllerGetReturn(editId!, { signal }).then((r) => r.data),
     enabled: !!editId,
-    refetchOnMount: 'always',
     refetchOnWindowFocus: false,
     staleTime: Infinity,
   });
@@ -1454,6 +1453,18 @@ function ReturnsTab() {
         ? t(`errors.${err.code}`, { defaultValue: err.message })
         : t('errors.INTERNAL'),
     );
+  const openForEdit = async (id: string) => {
+    try {
+      await queryClient.fetchQuery({
+        queryKey: ['sales-return', id],
+        queryFn: ({ signal }) => salesControllerGetReturn(id, { signal }).then((r) => r.data),
+        staleTime: 0,
+      });
+      setEditId(id);
+    } catch (err) {
+      onError(err);
+    }
+  };
 
   const post = useMutation({
     mutationFn: (id: string) => salesControllerPostReturn(id, { headers: idemHeaders() }),
@@ -1533,7 +1544,7 @@ function ReturnsTab() {
         <Space>
           <Button size="small" onClick={() => setViewId(r.id)}>{t('common.view')}</Button>
           {r.status === 'DRAFT' && can(PERMISSIONS.SALES_RETURN) && (
-            <EditRowButton onClick={() => setEditId(r.id)} />
+            <EditRowButton onClick={() => void openForEdit(r.id)} />
           )}
           {r.status === 'DRAFT' && (
             <>
