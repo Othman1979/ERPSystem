@@ -284,6 +284,12 @@ function AdjustmentsTab() {
   const openEdit = async (id: string) => {
     const { data } = await stockDocumentsControllerGetAdjustment(id);
     setEditTarget(data);
+    form.setFieldsValue({
+      adjustmentType: data.adjustmentType,
+      adjustmentDate: dayjs(data.adjustmentDate.slice(0, 10)),
+      warehouseId: data.warehouseId,
+      description: data.description ?? '',
+    });
     setLines(data.lines.map((line, index) => ({
       key: index + 1,
       itemId: line.itemId,
@@ -612,6 +618,12 @@ function TransfersTab() {
   const openEdit = async (id: string) => {
     const { data } = await stockDocumentsControllerGetTransfer(id);
     setEditTarget(data);
+    form.setFieldsValue({
+      transferDate: dayjs(data.transferDate.slice(0, 10)),
+      fromWarehouseId: data.fromWarehouseId,
+      toWarehouseId: data.toWarehouseId,
+      description: data.description ?? '',
+    });
     setLines(data.lines.map((line, index) => ({
       key: index + 1,
       itemId: line.itemId,

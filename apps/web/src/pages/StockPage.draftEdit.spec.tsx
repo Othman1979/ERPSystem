@@ -123,6 +123,35 @@ async function renderPage() {
 }
 
 describe('StockPage draft adjustment editing', () => {
+  it('loads each selected draft header when editing drafts in sequence', async () => {
+    const second = {
+      ...DRAFT_ADJUSTMENT,
+      id: 'adjustment-2',
+      adjustmentDate: '2026-04-02',
+      adjustmentType: 'OUT',
+      description: 'Second header',
+    };
+    adjustmentList.mockImplementation(() => page([DRAFT_ADJUSTMENT, second]));
+    adjustmentGet.mockImplementation((id: string) => ok(id === second.id ? second : DRAFT_ADJUSTMENT));
+    await renderPage();
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!.click());
+    await settle();
+    act(() => host.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.t('common.back')}"]`)!.click());
+    await settle();
+    act(() => host.querySelectorAll<HTMLButtonElement>('button[aria-label="Edit"]')[1]!.click());
+    await settle();
+    expect([...host.querySelectorAll<HTMLInputElement>('input')].some((input) => input.value === 'Second header')).toBe(true);
+    const save = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      button.textContent?.includes(i18n.t('common.save')),
+    )!;
+    act(() => save.click());
+    await settle();
+    expect(adjustmentUpdate).toHaveBeenCalledWith(
+      'adjustment-2',
+      expect.objectContaining({ adjustmentDate: '2026-04-02', description: 'Second header' }),
+    );
+  });
+
   it('shows a pencil only on draft rows and saves the fresh detail through PUT', async () => {
     await renderPage();
     expect(host.querySelectorAll('button[aria-label="Edit"]')).toHaveLength(1);
