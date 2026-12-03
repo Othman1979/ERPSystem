@@ -1443,6 +1443,8 @@ function ReturnsTab() {
     queryFn: ({ signal }) => salesControllerGetReturn(editId!, { signal }).then((r) => r.data),
     enabled: !!editId,
     refetchOnMount: 'always',
+    refetchOnWindowFocus: false,
+    staleTime: Infinity,
   });
 
   const invalidate = () => invalidateStockDocument(queryClient, 'salesReturn');

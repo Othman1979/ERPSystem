@@ -1326,6 +1326,8 @@ function PurchaseReturnsTab() {
     queryFn: ({ signal }) => purchasesControllerGetReturn(editId!, { signal }).then((r) => r.data),
     enabled: !!editId,
     refetchOnMount: 'always',
+    refetchOnWindowFocus: false,
+    staleTime: Infinity,
   });
 
   const invalidate = () => invalidateStockDocument(queryClient, 'purchaseReturn');
