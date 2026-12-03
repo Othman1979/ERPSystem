@@ -189,19 +189,12 @@ function useTreasuryLookups() {
   return { cashAccounts, bankAccounts, accountsQuery: accounts };
 }
 
-/**
- * Parties for a voucher's picker: the side's own parties plus BOTH ones. The API
- * matches partyType exactly, so this asks twice (a BOTH party can be either side).
- */
+/** Parties for a voucher's picker: the API includes BOTH for customer/supplier selections. */
 function pickParties(side: 'CUSTOMER' | 'SUPPLIER', q: string | undefined, signal: AbortSignal): Promise<Party[]> {
-  const types = [side, 'BOTH'] as const;
-  return Promise.all(
-    types.map((partyType) =>
-      partiesControllerList({ partyType, pageSize: PICKER_PAGE_SIZE, ...(q ? { q } : {}) }, { signal }).then(
-        (r) => r.data.items,
-      ),
-    ),
-  ).then((pages) => pages.flat());
+  return partiesControllerList(
+    { partyType: side, pageSize: PICKER_PAGE_SIZE, ...(q ? { q } : {}) },
+    { signal },
+  ).then((r) => r.data.items);
 }
 
 // ------------------------------------------------------------- page

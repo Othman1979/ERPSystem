@@ -11,12 +11,11 @@ import {
 } from '@erp/api-client';
 import { PERMISSIONS } from '../auth/permissions';
 import { useAuth } from '../auth/AuthContext';
-import { apiErrorText, queryString } from '../components/ExportButtons';
+import { apiErrorText } from '../components/ExportButtons';
 import { Num } from '../components/Num';
 import { dec, formatAmount, formatMoney, formatQty } from '../format/number';
 import { codeAndName } from '../i18n/displayName';
 import { palette } from '../theme';
-import { isReportTabAvailable } from './reports/reportAccess';
 
 /** Items listed on the card; the rest are counted. */
 const SHOWN_ITEMS = 3;
@@ -87,11 +86,9 @@ function DashboardPanel({ title, to, children }: { title: string; to?: string; c
 function CashBankPanel({
   accounts,
   total,
-  canOpenStatement,
 }: {
   accounts: CashBankAccount[];
   total: string;
-  canOpenStatement: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -104,15 +101,7 @@ function CashBankPanel({
               <Num>{formatAmount(account.balance)}</Num>
             </>
           );
-          return canOpenStatement ? (
-            <Link
-              key={account.accountId}
-              className="home-cash-row"
-              to={`/reports?tab=gl&accountId=${encodeURIComponent(account.accountId)}`}
-            >
-              {content}
-            </Link>
-          ) : (
+          return (
             <div key={account.accountId} className="home-cash-row">
               {content}
             </div>
@@ -135,15 +124,15 @@ function StatCard({
   loading,
   children,
 }: {
-  to: string;
+  to?: string;
   tone: string;
   title: string;
   value: ReactNode;
   loading: boolean;
   children?: ReactNode;
 }) {
-  return (
-    <Link to={to} className="home-stat">
+  const content = (
+    <>
       <div className="home-stat-head">
         <span className="home-group-dot" style={{ background: tone }} />
         {title}
@@ -152,16 +141,22 @@ function StatCard({
         <Statistic loading={loading} value={0} formatter={() => value} />
         {!loading && children}
       </div>
+    </>
+  );
+  return to ? (
+    <Link to={to} className="home-stat">
+      {content}
     </Link>
+  ) : (
+    <div className="home-stat">{content}</div>
   );
 }
 
 /** Short dashboard on the home screen (Phase 8): today's and the month's sales, receivables, low stock. */
 export function HomeDashboard() {
   const { t } = useTranslation();
-  const { can, allBranches } = useAuth();
+  const { can } = useAuth();
   const canReadModules = can(PERMISSIONS.TENANT_READ);
-  const canOpenCashBankStatement = isReportTabAvailable('gl', allBranches);
   const { data, isLoading, error } = useQuery({
     queryKey: ['dashboard-summary'],
     queryFn: ({ signal }) => reportsControllerDashboardSummary({}, { signal }).then((r) => r.data),
@@ -171,8 +166,6 @@ export function HomeDashboard() {
   if (error instanceof ApiError && error.status === 403) return null;
   if (error) return <div className="home-stats-error">{apiErrorText(t, error)}</div>;
 
-  const salesLink = (s: DashboardSalesBlockDto | undefined, groupBy: string) =>
-    `/reports${queryString({ tab: 'sales', from: s?.from, to: s?.to, groupBy })}`;
   const salesDetail = (s: DashboardSalesBlockDto) => (
     <div className="home-stat-sub">
       <div>{t('dashboard.docCounts', { invoices: s.count, returns: s.returnCount })}</div>
@@ -188,7 +181,6 @@ export function HomeDashboard() {
   return (
     <div className="home-stats">
       <StatCard
-        to={salesLink(data?.salesToday, 'customer')}
         tone={palette.tone.trade}
         title={t('dashboard.salesToday')}
         loading={isLoading}
@@ -197,7 +189,6 @@ export function HomeDashboard() {
         {data && salesDetail(data.salesToday)}
       </StatCard>
       <StatCard
-        to={salesLink(data?.salesMonth, 'day')}
         tone={palette.tone.trade}
         title={t('dashboard.salesMonth')}
         loading={isLoading}
@@ -252,7 +243,6 @@ export function HomeDashboard() {
             <CashBankPanel
               accounts={data.cashBank}
               total={data.cashBankTotal}
-              canOpenStatement={canOpenCashBankStatement}
             />
           )}
           {canReadModules && data.receivablesAging && (

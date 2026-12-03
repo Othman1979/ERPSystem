@@ -84,11 +84,7 @@ function useConsignmentLookups() {
     queryKey: ['consignment', 'suppliers'],
     queryFn: async ({ signal }) => {
       const params = { pageSize: 100 };
-      const [supplierRows, bothRows] = await Promise.all([
-        partiesControllerList({ ...params, partyType: 'SUPPLIER' }, { signal }),
-        partiesControllerList({ ...params, partyType: 'BOTH' }, { signal }),
-      ]);
-      return [...supplierRows.data.items, ...bothRows.data.items] as Supplier[];
+      return (await partiesControllerList({ ...params, partyType: 'SUPPLIER' }, { signal })).data.items as Supplier[];
     },
   });
   const warehouses = useQuery({
