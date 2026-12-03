@@ -102,11 +102,21 @@ describe('tabs follow the allowed groups', () => {
   it('hides tabs whose screens the role cannot open, and keeps the rest', async () => {
     render('/', { can: (p: Permission) => p === PERMISSIONS.SALES_MANAGE || p === PERMISSIONS.TENANT_READ });
     expect(tabLabels()).toContain(t('nav.groupSales'));
-    expect(tabLabels()).not.toContain(t('nav.groupReports'));
+    expect(tabLabels()).toContain(t('nav.groupReports'));
+    await click(tabNamed('nav.groupReports'));
+    expect(linkLabels()).toContain(t('stock.movements'));
+    expect(linkLabels()).not.toContain(t('stock.valuation'));
     // Health needs no permission and branches needs only TENANT_READ; users and settings are hidden.
     await click(tabNamed('nav.groupAdmin'));
     expect(linkLabels()).toEqual([t('nav.branches'), t('nav.health')]);
     expect(tabLabels()).toContain(t('nav.groupAccount')); // invitations need no permission
+  });
+
+  it('shows stock movements to tenant readers but keeps valuation restricted to reports viewers', async () => {
+    render('/stock', { can: (p: Permission) => p === PERMISSIONS.TENANT_READ });
+    await click(tabNamed('nav.groupReports'));
+    expect(linkLabels()).toContain(t('stock.movements'));
+    expect(linkLabels()).not.toContain(t('stock.valuation'));
   });
 
   it('keeps only the account tab for a user without a company', () => {
@@ -228,7 +238,7 @@ describe('the active tab follows the page', () => {
   });
 
   it('hides Reports when the role has neither reports nor payroll permission', () => {
-    render('/accounts', { can: (permission) => permission === PERMISSIONS.TENANT_READ });
+    render('/accounts', { can: (permission) => permission === PERMISSIONS.SETTINGS_MANAGE });
     expect(tabLabels()).not.toContain(t('nav.groupReports'));
   });
 
@@ -288,7 +298,7 @@ describe('the active tab follows the page', () => {
   });
 
   it('hides report links and the Reports tab from a role without report permission', () => {
-    render('/accounts', { can: (permission) => permission === PERMISSIONS.TENANT_READ });
+    render('/accounts', { can: (permission) => permission === PERMISSIONS.SETTINGS_MANAGE });
     expect(links().some((link) => link.getAttribute('href')?.startsWith('/reports?'))).toBe(false);
     expect(tabLabels()).not.toContain(t('nav.groupReports'));
   });
