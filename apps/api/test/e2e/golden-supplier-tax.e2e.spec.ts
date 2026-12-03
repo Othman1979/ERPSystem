@@ -251,6 +251,94 @@ describe('Phase 34 supplier tax treatment', () => {
     await verify(ownerA);
   });
 
+  it('re-resolves PO tax categories and net prices when supplier treatment changes', async () => {
+    const exemptOrder = h.ok(await h.api().post('/api/v1/purchase-orders').set(h.auth(ownerA)).send({
+      orderDate: '2025-03-01',
+      supplierId: exemptSupplier,
+      warehouseId: warehouseA,
+      lines: [{ itemId: itemA, qty: '1', unitPrice: '10.000' }],
+    }), 201, 'create exempt purchase order') as { id: string; supplierTaxTreatment: string; lines: { id: string }[] };
+    expect(exemptOrder.supplierTaxTreatment).toBe('EXEMPT');
+    h.ok(await h.act(ownerA, `purchase-orders/${exemptOrder.id}/submit`), 201, 'submit exempt purchase order');
+    h.ok(await h.act(ownerA, `purchase-orders/${exemptOrder.id}/approve`), 201, 'approve exempt purchase order');
+    const exemptGrn = h.ok(await h.act(ownerA, `purchase-orders/${exemptOrder.id}/receive`, {
+      noteDate: '2025-03-02',
+      lines: [{ poLineId: exemptOrder.lines[0]!.id, qty: '1' }],
+    }), 201, 'receive exempt purchase order') as { lines: { id: string }[] };
+    expect((await h.api().put(`/api/v1/parties/${exemptSupplier}`).set(h.auth(ownerA)).send({
+      supplierTaxTreatment: 'STANDARD',
+    })).status).toBe(200);
+
+    const standardBillable = h.ok(
+      await h.get(ownerA, `purchase-orders/${exemptOrder.id}/billable`),
+      200,
+      'standard billable view',
+    ) as { lines: { defaultUnitCost: string; taxCategoryId: string; taxRate: string }[] };
+    expect(new Decimal(standardBillable.lines[0]!.defaultUnitCost).toFixed(6)).toBe('10.000000');
+    expect(standardBillable.lines[0]!.taxCategoryId).toBe(tax16A);
+    expect(new Decimal(standardBillable.lines[0]!.taxRate).eq(16)).toBe(true);
+    const standardBill = h.ok(await h.act(ownerA, `purchase-orders/${exemptOrder.id}/bill`, {
+      invoiceDate: '2025-03-03',
+      paymentType: 'CREDIT',
+      lines: [{ grnLineId: exemptGrn.lines[0]!.id, qty: '1', unitCost: standardBillable.lines[0]!.defaultUnitCost }],
+    }), 201, 'bill with current standard supplier treatment') as Invoice & { priceAboveOrderLines: unknown[] };
+    expect(standardBill.priceAboveOrderLines).toEqual([]);
+    expect([m3(standardBill.netTotal), m3(standardBill.taxTotal), standardBill.lines[0]!.taxCategoryId]).toEqual([
+      '10.000',
+      '1.600',
+      tax16A,
+    ]);
+    const postedStandardBill = await postInvoice(ownerA, standardBill.id);
+    expect(await journalLines(ownerA, postedStandardBill.journalEntryId!)).toContain(`${inputTaxCode} Dr 1.600`);
+
+    expect((await h.api().patch('/api/v1/company').set(h.auth(ownerA)).send({ pricesIncludeTax: true })).status).toBe(200);
+    const standardInclusiveOrder = h.ok(await h.api().post('/api/v1/purchase-orders').set(h.auth(ownerA)).send({
+      orderDate: '2025-03-04',
+      supplierId: standardSupplier,
+      warehouseId: warehouseA,
+      lines: [{ itemId: itemA, qty: '1', unitPrice: '11.600' }],
+    }), 201, 'create tax-inclusive standard order') as { id: string; supplierTaxTreatment: string; lines: { id: string }[] };
+    expect(standardInclusiveOrder.supplierTaxTreatment).toBe('STANDARD');
+    h.ok(await h.act(ownerA, `purchase-orders/${standardInclusiveOrder.id}/submit`), 201, 'submit standard order');
+    h.ok(await h.act(ownerA, `purchase-orders/${standardInclusiveOrder.id}/approve`), 201, 'approve standard order');
+    const standardGrn = h.ok(await h.act(ownerA, `purchase-orders/${standardInclusiveOrder.id}/receive`, {
+      noteDate: '2025-03-05',
+      lines: [{ poLineId: standardInclusiveOrder.lines[0]!.id, qty: '1' }],
+    }), 201, 'receive standard order') as { lines: { id: string }[] };
+    expect((await h.api().put(`/api/v1/parties/${standardSupplier}`).set(h.auth(ownerA)).send({
+      supplierTaxTreatment: 'EXEMPT',
+    })).status).toBe(200);
+
+    const exemptBillable = h.ok(
+      await h.get(ownerA, `purchase-orders/${standardInclusiveOrder.id}/billable`),
+      200,
+      'exempt billable view',
+    ) as { lines: { defaultUnitCost: string; taxCategoryId: string | null; taxRate: string }[] };
+    expect(new Decimal(exemptBillable.lines[0]!.defaultUnitCost).toFixed(6)).toBe('10.000000');
+    expect(exemptBillable.lines[0]).toMatchObject({ taxCategoryId: exemptCategoryA, taxRate: '0' });
+    const exemptBill = h.ok(await h.act(ownerA, `purchase-orders/${standardInclusiveOrder.id}/bill`, {
+      invoiceDate: '2025-03-06',
+      paymentType: 'CREDIT',
+      lines: [{
+        grnLineId: standardGrn.lines[0]!.id,
+        qty: '1',
+        unitCost: exemptBillable.lines[0]!.defaultUnitCost,
+        discountPct: '0',
+      }],
+    }), 201, 'bill with current exempt supplier treatment') as Invoice & { priceAboveOrderLines: unknown[] };
+    expect(exemptBill.priceAboveOrderLines).toEqual([]);
+    expect([m3(exemptBill.netTotal), m3(exemptBill.taxTotal), m3(exemptBill.grandTotal), exemptBill.lines[0]!.taxCategoryId]).toEqual([
+      '10.000',
+      '0.000',
+      '10.000',
+      exemptCategoryA,
+    ]);
+    const postedExemptBill = await postInvoice(ownerA, exemptBill.id);
+    expect(await journalLines(ownerA, postedExemptBill.journalEntryId!)).not.toContain(`${inputTaxCode} Dr 1.600`);
+    expect((await h.api().patch('/api/v1/company').set(h.auth(ownerA)).send({ pricesIncludeTax: false })).status).toBe(200);
+    await verify(ownerA);
+  });
+
   it('inherits return treatment, summarizes purchase bases, and isolates tenant data and categories', async () => {
     expect(invoiceIds).toBeDefined();
     const original = h.ok(await h.get(ownerA, `purchase-invoices/${invoiceIds!.zero}`), 200, 'zero-rated invoice');

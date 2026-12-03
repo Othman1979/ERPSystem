@@ -74,7 +74,7 @@ import { clearedThrough } from '../shared/receipt-clearing.js';
 import { isStocked, ItemKindValue, assertNotRecipe } from '../../common/inventory/item-kind.js';
 import { YearClosingDraftRegistry, yearClosingDraft, yearClosingDraftText } from '../accounting/year-closing-draft.registry.js';
 import { DocumentLocksService } from '../document-locks/document-locks.service.js';
-import { ensureSupplierTaxCategory, isZeroTaxSupplier } from '../shared/supplier-tax.js';
+import { ensureSupplierTaxCategory, isZeroTaxSupplier, supplierTaxCategoryCode } from '../shared/supplier-tax.js';
 
 const SOURCE = 'PURCHASE_INVOICE';
 
@@ -1447,6 +1447,8 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
   async bill(orderId: bigint, dto: BillPurchaseOrderDto) {
     const { db } = this.support.tenant();
     const order = await this.orders.forBilling(orderId);
+    const supplierTaxTreatment = await this.parties.assertActiveSupplier(order.supplierId);
+    const supplierTreatmentChanged = order.supplierTaxTreatment !== supplierTaxTreatment;
     const received = await this.goodsNotes.receiptLinesOf(db, { lineIds: dto.lines.map((l) => BigInt(l.grnLineId)) });
     return this.create({
       invoiceDate: dto.invoiceDate,
@@ -1469,7 +1471,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
           qty: l.qty,
           unitCost: l.unitCost,
           discountPct: l.discountPct,
-          ...(poLine?.taxCategoryId ? { taxCategoryId: poLine.taxCategoryId.toString() } : {}),
+          ...(!supplierTreatmentChanged && poLine?.taxCategoryId ? { taxCategoryId: poLine.taxCategoryId.toString() } : {}),
           grnLineId: l.grnLineId,
         };
       }),
@@ -1482,23 +1484,55 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
    * per base unit (the order's, never above it), for the «Bill» screen.
    */
   async billable(orderId: bigint) {
-    const { db } = this.support.tenant();
+    const { db, tenantId } = this.support.tenant();
     const order = await this.orders.forBilling(orderId);
+    const supplierTaxTreatment = await this.parties.assertActiveSupplier(order.supplierId);
+    const supplierTreatmentChanged = order.supplierTaxTreatment !== supplierTaxTreatment;
     const pricesIncludeTax = await this.support.pricesIncludeTax(db);
     const received = await this.goodsNotes.receiptLinesOf(db, { orderId });
     const items = await db.item.findMany({
       where: { id: { in: [...new Set([...received.values()].map((r) => r.itemId))] } },
-      select: { id: true, code: true, nameAr: true, nameEn: true },
+      select: {
+        id: true,
+        code: true,
+        nameAr: true,
+        nameEn: true,
+        taxCategoryId: true,
+        taxCategory: { select: { rate: true } },
+      },
     });
     const itemById = new Map(items.map((i) => [i.id, i]));
+    const defaultTax =
+      supplierTreatmentChanged && supplierTaxTreatment === 'STANDARD'
+        ? await db.taxCategory.findFirst({
+            where: { tenantId, isDefault: true, isActive: true },
+            select: { id: true, rate: true },
+          })
+        : null;
+    const systemCategoryCode = supplierTreatmentChanged ? supplierTaxCategoryCode(supplierTaxTreatment) : null;
+    const systemCategory =
+      systemCategoryCode !== null
+        ? await db.taxCategory.findUnique({
+            where: { tenantId_code: { tenantId, code: systemCategoryCode } },
+            select: { id: true },
+          })
+        : null;
     const lines = [...received.values()].map((r) => {
       const poLine = r.poLineId !== null ? order.lines.get(r.poLineId) : undefined;
+      const item = itemById.get(r.itemId)!;
       const unbilled = r.qty.minus(r.billedQty);
+      const itemTaxCategory = item.taxCategoryId !== null ? item.taxCategory : defaultTax;
+      const zeroTax = supplierTreatmentChanged && isZeroTaxSupplier(supplierTaxTreatment);
+      const defaultUnitCost = poLine
+        ? zeroTax && order.pricesIncludeTax
+          ? round6(poLine.unitPrice.div(poLine.factorToBase).div(poLine.taxRate.div(100).plus(1)))
+          : this.defaultUnitCost(order, poLine, pricesIncludeTax)
+        : r.unitCost;
       return {
         grnLineId: r.id.toString(),
         grnId: r.noteId.toString(),
         grnDocNo: r.docNo,
-        item: itemById.get(r.itemId)!,
+        item,
         poLineId: poLine?.id.toString() ?? null,
         poLineNo: poLine?.lineNo ?? null,
         receivedQty: r.qty.toString(),
@@ -1508,10 +1542,18 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         orderUnitPrice: poLine?.unitPrice.toString() ?? null,
         orderDiscountPct: poLine?.discountPct.toString() ?? null,
         orderNetUnitPrice: poLine ? round6(this.orderNetUnitPrice(order, poLine)).toString() : null,
-        defaultUnitCost: poLine ? this.defaultUnitCost(order, poLine, pricesIncludeTax).toString() : r.unitCost.toString(),
+        defaultUnitCost: defaultUnitCost.toString(),
         defaultDiscountPct: poLine?.discountPct.toString() ?? '0',
-        taxCategoryId: poLine?.taxCategoryId?.toString() ?? null,
-        taxRate: poLine?.taxRate.toString() ?? '0',
+        taxCategoryId: supplierTreatmentChanged
+          ? zeroTax
+            ? systemCategory?.id.toString() ?? null
+            : (item.taxCategoryId ?? defaultTax?.id)?.toString() ?? null
+          : poLine?.taxCategoryId?.toString() ?? null,
+        taxRate: supplierTreatmentChanged
+          ? zeroTax
+            ? '0'
+            : (itemTaxCategory?.rate.toString() ?? '0')
+          : poLine?.taxRate.toString() ?? '0',
       };
     });
     return {
