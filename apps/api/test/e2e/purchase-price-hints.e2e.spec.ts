@@ -118,7 +118,7 @@ describe('Purchase price hints', () => {
     const supplierTwo = await api()
       .post('/api/v1/parties')
       .set(auth(tenantA.token))
-      .send({ code: `PH-S2-${RUN}`, nameAr: 'المورد الثاني', nameEn: 'Supplier Two', partyType: 'SUPPLIER' });
+      .send({ code: `PH-S2-${RUN}`, nameAr: 'المورد الثاني', nameEn: 'Supplier Two', partyType: 'BOTH' });
     expect([supplierOne.status, supplierTwo.status]).toEqual([201, 201]);
 
     const branches = (await db.query(
@@ -321,6 +321,17 @@ describe('Purchase price hints', () => {
       lastPurchase: { unitPrice: '10', date: '2026-02-01' },
       lastFromSupplier: { unitPrice: '4', date: '2026-01-15' },
       avgCost: '12',
+    });
+
+    const bothSupplierHints = await priceHints(tenantA.token, {
+      lines: [{ itemId, itemUnitId: packItemUnitId }],
+      supplierId: supplierTwo.body.id,
+    });
+    expect(bothSupplierHints.status).toBe(200);
+    expect(bothSupplierHints.body.lines[0].lastFromSupplier).toMatchObject({
+      unitPrice: '60',
+      date: '2026-02-01',
+      supplierName: 'المورد الثاني',
     });
 
     const member = await addMember(BASE, tenantA.token, {

@@ -566,10 +566,11 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
 
       if (supplierId !== null) {
         const supplier = await tx.party.findFirst({
-          where: { tenantId, companyId, id: supplierId, partyType: 'SUPPLIER' },
+          where: { tenantId, companyId, id: supplierId },
           select: { id: true },
         });
         if (!supplier) throw DomainError.notFound('Supplier', supplierId.toString());
+        await this.parties.assertActiveSupplier(supplierId, tx);
       }
 
       let poolWarehouseId = 0n;
