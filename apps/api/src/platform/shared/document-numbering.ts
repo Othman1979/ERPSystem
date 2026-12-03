@@ -28,7 +28,8 @@ export async function allocateDocumentNo(
     },
   });
   if (!fiscalYear) {
-    throw new DomainError(ErrorCode.PERIOD_CLOSED, 'No fiscal year covers this date');
+    const dateOnly = date.toISOString().slice(0, 10);
+    throw new DomainError(ErrorCode.FISCAL_PERIOD_MISSING, 'No fiscal year covers this date', { date: dateOnly });
   }
 
   const rows = (await tx.$queryRaw`

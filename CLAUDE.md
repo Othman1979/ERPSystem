@@ -127,7 +127,7 @@ docs/         الخطة، القرارات، تقارير المراحل
 - TypeScript strict. لا `any` إلا مع تعليق مبرر.
 - قاعدة البيانات `snake_case` عبر `@map` و`@@map`. الكود `camelCase` و`PascalCase`.
 - الأسماء المترجمة: `nameAr` و`nameEn`.
-- الأخطاء: ارمِ `DomainError` بكود من enum `ErrorCode` (مثل `STOCK_INSUFFICIENT`, `BACKDATED_STOCK_POSTING`, `PERIOD_CLOSED`, `UNBALANCED_ENTRY`). الفلتر العام يحولها إلى صيغة الخطأ الموحدة. أضف ترجمة كل كود جديد في الويب (`ar` و`en`).
+- الأخطاء: ارمِ `DomainError` بكود من enum `ErrorCode` (مثل `STOCK_INSUFFICIENT`, `BACKDATED_STOCK_POSTING`, `FISCAL_PERIOD_MISSING`, `PERIOD_CLOSED`, `UNBALANCED_ENTRY`). الفلتر العام يحولها إلى صيغة الخطأ الموحدة. أضف ترجمة كل كود جديد في الويب (`ar` و`en`).
 - Controllers رفيعة؛ المنطق في Services.
 - الواجهة: نصوص المستخدم كلها عبر i18n، لا نصوص عربية أو إنجليزية مكتوبة مباشرة في المكونات.
 - الواجهة تستخدم `packages/api-client` فقط للاتصال بالـ API.
