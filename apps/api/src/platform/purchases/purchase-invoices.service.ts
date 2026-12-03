@@ -1,6 +1,6 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { currentCompanySqlFilter } from '../../common/cls/current-company.js';
-import { Decimal, round3, round6, sum } from '../../common/decimal/decimal.utils.js';
+import { Decimal, round3, round6, round6Down, sum } from '../../common/decimal/decimal.utils.js';
 import {
   assertBranchAllowed,
   branchSql,
@@ -1517,16 +1517,21 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
       const unbilled = r.qty.minus(r.billedQty);
       const itemTaxCategory = item.taxCategoryId !== null ? item.taxCategory : defaultTax;
       const zeroTax = supplierTreatmentChanged && isZeroTaxSupplier(supplierTaxTreatment);
+      const currentTaxRate = zeroTax
+        ? new Decimal(0)
+        : supplierTreatmentChanged
+          ? (itemTaxCategory?.rate ?? new Decimal(0))
+          : (poLine?.taxRate ?? new Decimal(0));
       const defaultUnitCost = poLine
-        ? zeroTax && order.pricesIncludeTax
-          ? round6(poLine.unitPrice.div(poLine.factorToBase).div(poLine.taxRate.div(100).plus(1)))
+        ? supplierTreatmentChanged
+          ? this.reclassifiedDefaultUnitCost(order, poLine, pricesIncludeTax, currentTaxRate)
           : this.defaultUnitCost(order, poLine, pricesIncludeTax)
         : r.unitCost;
       return {
         grnLineId: r.id.toString(),
         grnId: r.noteId.toString(),
         grnDocNo: r.docNo,
-        item,
+        item: { id: item.id, code: item.code, nameAr: item.nameAr, nameEn: item.nameEn },
         poLineId: poLine?.id.toString() ?? null,
         poLineNo: poLine?.lineNo ?? null,
         receivedQty: r.qty.toString(),
@@ -1544,9 +1549,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
             : (item.taxCategoryId ?? defaultTax?.id)?.toString() ?? null
           : poLine?.taxCategoryId?.toString() ?? null,
         taxRate: supplierTreatmentChanged
-          ? zeroTax
-            ? '0'
-            : (itemTaxCategory?.rate.toString() ?? '0')
+          ? currentTaxRate.toString()
           : poLine?.taxRate.toString() ?? '0',
       };
     });
@@ -1813,17 +1816,25 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
     return out;
   }
 
-  /**
-   * The invoice price per base unit an order line suggests: its price per
-   * base unit, on the company's current tax basis, rounded DOWN to 6 dp so
-   * the default is never above the order (ADR-026 §2).
-   */
   private defaultUnitCost(order: { pricesIncludeTax: boolean }, poLine: LockedOrderLine, pricesIncludeTax: boolean): Decimal {
     let price = poLine.unitPrice.div(poLine.factorToBase);
     const factor = poLine.taxRate.div(100).plus(1);
     if (order.pricesIncludeTax && !pricesIncludeTax) price = price.div(factor);
     else if (!order.pricesIncludeTax && pricesIncludeTax) price = price.times(factor);
-    return price.toDecimalPlaces(6, Decimal.ROUND_DOWN);
+    return round6Down(price);
+  }
+
+  /** Rebase a PO line's net unit cost onto the current supplier tax basis. */
+  private reclassifiedDefaultUnitCost(
+    order: { pricesIncludeTax: boolean },
+    poLine: LockedOrderLine,
+    pricesIncludeTax: boolean,
+    invoiceTaxRate: Decimal,
+  ): Decimal {
+    let netUnitCost = poLine.unitPrice.div(poLine.factorToBase);
+    if (order.pricesIncludeTax) netUnitCost = netUnitCost.div(poLine.taxRate.div(100).plus(1));
+    const invoiceUnitCost = pricesIncludeTax ? netUnitCost.times(invoiceTaxRate.div(100).plus(1)) : netUnitCost;
+    return round6Down(invoiceUnitCost);
   }
 
   private totals(lines: ResolvedLine[]) {

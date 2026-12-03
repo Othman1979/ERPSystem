@@ -252,11 +252,12 @@ describe('Phase 34 supplier tax treatment', () => {
   });
 
   it('re-resolves PO tax categories and net prices when supplier treatment changes', async () => {
+    expect((await h.api().patch('/api/v1/company').set(h.auth(ownerA)).send({ pricesIncludeTax: true })).status).toBe(200);
     const exemptOrder = h.ok(await h.api().post('/api/v1/purchase-orders').set(h.auth(ownerA)).send({
       orderDate: '2025-02-12',
       supplierId: exemptSupplier,
       warehouseId: warehouseA,
-      lines: [{ itemId: itemA, qty: '1', unitPrice: '10.000' }],
+      lines: [{ itemId: itemA, qty: '1', unitPrice: '10.000004' }],
     }), 201, 'create exempt purchase order') as { id: string; supplierTaxTreatment: string; lines: { id: string }[] };
     expect(exemptOrder.supplierTaxTreatment).toBe('EXEMPT');
     h.ok(await h.act(ownerA, `purchase-orders/${exemptOrder.id}/submit`), 201, 'submit exempt purchase order');
@@ -274,7 +275,10 @@ describe('Phase 34 supplier tax treatment', () => {
       200,
       'standard billable view',
     ) as { lines: { defaultUnitCost: string; taxCategoryId: string; taxRate: string }[] };
-    expect(new Decimal(standardBillable.lines[0]!.defaultUnitCost).toFixed(6)).toBe('10.000000');
+    expect(new Decimal(standardBillable.lines[0]!.defaultUnitCost).eq('11.600004')).toBe(true);
+    const standardInvoiceNet = new Decimal(standardBillable.lines[0]!.defaultUnitCost).div(1.16);
+    expect(standardInvoiceNet.lte('10.000004')).toBe(true);
+    expect(new Decimal('10.000004').minus(standardInvoiceNet).lt('0.000001')).toBe(true);
     expect(standardBillable.lines[0]!.taxCategoryId).toBe(tax16A);
     expect(new Decimal(standardBillable.lines[0]!.taxRate).eq(16)).toBe(true);
     const standardBill = h.ok(await h.act(ownerA, `purchase-orders/${exemptOrder.id}/bill`, {
@@ -283,20 +287,23 @@ describe('Phase 34 supplier tax treatment', () => {
       lines: [{ grnLineId: exemptGrn.lines[0]!.id, qty: '1', unitCost: standardBillable.lines[0]!.defaultUnitCost }],
     }), 201, 'bill with current standard supplier treatment') as Invoice & { priceAboveOrderLines: unknown[] };
     expect(standardBill.priceAboveOrderLines).toEqual([]);
-    expect([m3(standardBill.netTotal), m3(standardBill.taxTotal), standardBill.lines[0]!.taxCategoryId]).toEqual([
+    expect([m3(standardBill.netTotal), m3(standardBill.taxTotal), m3(standardBill.grandTotal), standardBill.lines[0]!.taxCategoryId]).toEqual([
       '10.000',
       '1.600',
+      '11.600',
       tax16A,
     ]);
+    const postedStandardNet = new Decimal(standardBill.lines[0]!.unitCost).div(1.16);
+    expect(postedStandardNet.lte('10.000004')).toBe(true);
+    expect(new Decimal('10.000004').minus(postedStandardNet).lt('0.000001')).toBe(true);
     const postedStandardBill = await postInvoice(ownerA, standardBill.id);
     expect(await journalLines(ownerA, postedStandardBill.journalEntryId!)).toContain(`${inputTaxCode} Dr 1.600`);
 
-    expect((await h.api().patch('/api/v1/company').set(h.auth(ownerA)).send({ pricesIncludeTax: true })).status).toBe(200);
     const standardInclusiveOrder = h.ok(await h.api().post('/api/v1/purchase-orders').set(h.auth(ownerA)).send({
       orderDate: '2025-02-12',
       supplierId: standardSupplier,
       warehouseId: warehouseA,
-      lines: [{ itemId: itemA, qty: '1', unitPrice: '11.600' }],
+      lines: [{ itemId: itemA, qty: '1', unitPrice: '11.600005' }],
     }), 201, 'create tax-inclusive standard order') as { id: string; supplierTaxTreatment: string; lines: { id: string }[] };
     expect(standardInclusiveOrder.supplierTaxTreatment).toBe('STANDARD');
     h.ok(await h.act(ownerA, `purchase-orders/${standardInclusiveOrder.id}/submit`), 201, 'submit standard order');
@@ -314,7 +321,11 @@ describe('Phase 34 supplier tax treatment', () => {
       200,
       'exempt billable view',
     ) as { lines: { defaultUnitCost: string; taxCategoryId: string | null; taxRate: string }[] };
-    expect(new Decimal(exemptBillable.lines[0]!.defaultUnitCost).toFixed(6)).toBe('10.000000');
+    expect(new Decimal(exemptBillable.lines[0]!.defaultUnitCost).eq('10.000004')).toBe(true);
+    const exemptInvoiceNet = new Decimal(exemptBillable.lines[0]!.defaultUnitCost);
+    const exemptPoNet = new Decimal('11.600005').div(1.16);
+    expect(exemptInvoiceNet.lte(exemptPoNet)).toBe(true);
+    expect(exemptPoNet.minus(exemptInvoiceNet).lt('0.000001')).toBe(true);
     expect(exemptBillable.lines[0]).toMatchObject({ taxCategoryId: exemptCategoryA, taxRate: '0' });
     const exemptBill = h.ok(await h.act(ownerA, `purchase-orders/${standardInclusiveOrder.id}/bill`, {
       invoiceDate: '2025-03-06',
@@ -333,6 +344,9 @@ describe('Phase 34 supplier tax treatment', () => {
       '10.000',
       exemptCategoryA,
     ]);
+    const postedExemptNet = new Decimal(exemptBill.lines[0]!.unitCost);
+    expect(postedExemptNet.lte(exemptPoNet)).toBe(true);
+    expect(exemptPoNet.minus(postedExemptNet).lt('0.000001')).toBe(true);
     const postedExemptBill = await postInvoice(ownerA, exemptBill.id);
     expect(await journalLines(ownerA, postedExemptBill.journalEntryId!)).not.toContain(`${inputTaxCode} Dr 1.600`);
     expect((await h.api().patch('/api/v1/company').set(h.auth(ownerA)).send({ pricesIncludeTax: false })).status).toBe(200);
