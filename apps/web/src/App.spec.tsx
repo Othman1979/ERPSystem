@@ -387,6 +387,14 @@ describe('the ribbon replaces the side menu above phone width (ADR-029)', () => 
     await mount('/accounts');
     await until(() => expect(menuButton()).not.toBeNull());
     expect(container.querySelector('.ribbon')).toBeNull();
+    await act(async () => menuButton()!.click());
+    await until(() => expect(document.body.querySelector('.ant-menu-item')).not.toBeNull());
+    const menuLabels = [...document.body.querySelectorAll<HTMLElement>('.ant-menu-item')].map((item) =>
+      item.textContent?.trim(),
+    );
+    expect(menuLabels).toContain(i18n.t('reports.incomeStatement'));
+    expect(menuLabels).toContain(i18n.t('stock.valuation'));
+    expect(menuLabels).toContain(i18n.t('payroll.reports.title'));
   });
 });
 
