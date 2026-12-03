@@ -24,8 +24,16 @@ export async function ensureZeroRateSystemTaxCategory(
     }
   }
 
-  if (!category.isActive || !new Decimal(category.rate.toString()).isZero()) {
-    throw new DomainError(ErrorCode.VALIDATION, `System tax category ${code} must be active and have a zero rate`);
+  if (
+    !category.isActive ||
+    !new Decimal(category.rate.toString()).isZero() ||
+    category.isDefault ||
+    category.einvoiceCode !== data.einvoiceCode
+  ) {
+    throw new DomainError(
+      ErrorCode.VALIDATION,
+      `System tax category ${code} must be active, zero-rate, non-default, and use the expected e-invoice code`,
+    );
   }
   return category;
 }
