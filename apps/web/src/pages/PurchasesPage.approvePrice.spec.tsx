@@ -93,6 +93,19 @@ const PLAIN_DRAFT = {
   priceAboveOrderLines: [],
   createdBy: 'u1',
   updatedBy: 'u1',
+  description: 'Saved purchase draft',
+  lines: [
+    {
+      id: 'purchase-line-1',
+      lineNo: 1,
+      itemId: 'item-1',
+      item: { id: 'item-1', code: 'ITEM-1', nameAr: 'Item 1', nameEn: 'Item 1', baseUnitId: 'unit-1', itemKind: 'STOCKED' },
+      qtyBase: '3',
+      unitCost: '12.000000',
+      discountPct: '0',
+      consignmentSaleId: null,
+    },
+  ],
 };
 
 let invoiceDetail: unknown = ORDER_DRAFT;
@@ -239,6 +252,14 @@ describe('PurchasesPage: approve the price difference of a bill', () => {
       'inv-2',
       expect.objectContaining({ headers: expect.any(Object) }),
     );
+  });
+
+  it('prefills lines from an uncached purchase invoice before mounting the form', async () => {
+    await mount();
+    const row = [...host.querySelectorAll('tr')].find((tr) => tr.textContent?.includes('PI-2'))!;
+    act(() => row.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!.click());
+    await settle();
+    expect([...host.querySelectorAll<HTMLInputElement>('input')].some((input) => input.value === '3')).toBe(true);
   });
 
   it('shows the approve button to an approver on a draft with lines above the order', async () => {

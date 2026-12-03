@@ -58,7 +58,17 @@ const DRAFT_INVOICE = {
   invoiceDiscountType: null,
   invoiceDiscountValue: null,
   costCenterId: null,
-  lines: [],
+  lines: [
+    {
+      id: 'sales-line-1',
+      lineNo: 1,
+      itemId: 'item-1',
+      item: { id: 'item-1', code: 'ITEM-1', nameAr: 'Item 1', nameEn: 'Item 1', baseUnitId: 'unit-1', itemKind: 'STOCKED' },
+      qtyBase: '3',
+      unitPrice: '12.000000',
+      discountPct: '0',
+    },
+  ],
   einvoice: null,
 };
 const liveRefreshMocks = vi.hoisted(() => ({
@@ -321,5 +331,6 @@ describe('SalesPage draft invoice edit', () => {
       'invoice-1',
       expect.objectContaining({ headers: expect.any(Object) }),
     );
+    expect([...host.querySelectorAll<HTMLInputElement>('input')].some((input) => input.value === '3')).toBe(true);
   });
 });

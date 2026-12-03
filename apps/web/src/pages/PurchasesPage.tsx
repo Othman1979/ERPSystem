@@ -391,6 +391,9 @@ function PurchaseInvoicesTab() {
   ];
 
   if (screen === 'form') {
+    if (invoiceId && (detailLoading || !detail)) {
+      return <div className="doc-section" role="status">{t('common.loading')}</div>;
+    }
     return (
       <PurchaseInvoiceForm
         lookups={lookups}
