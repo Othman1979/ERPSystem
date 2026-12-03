@@ -20,7 +20,10 @@ type AmountField =
   | (typeof AMOUNT_FIELDS)[number]
   | 'salesBase'
   | 'salesReturnsBase'
-  | 'zeroRatedOutputBase';
+  | 'zeroRatedOutputBase'
+  | 'purchasesBase'
+  | 'purchaseReturnsBase'
+  | 'netBase';
 
 const PATH = '/reports/tax-summary';
 
@@ -181,6 +184,25 @@ export function TaxSummaryTab() {
           amountCol('salesBase', t('reports.salesBase')),
           amountCol('salesReturnsBase', t('reports.salesReturnsBase')),
           amountCol('outputBase', t('reports.zeroRatedOutputBase')),
+        ]}
+      />
+      <Typography.Title level={5}>{t('reports.purchasesBySupplierTreatment')}</Typography.Title>
+      <Table
+        rowKey="treatment"
+        size="small"
+        loading={isLoading}
+        dataSource={data?.purchasesByTreatment ?? []}
+        locale={tableLocale(listQuery)}
+        pagination={false}
+        columns={[
+          {
+            title: t('reports.supplierTaxTreatment'),
+            dataIndex: 'treatment',
+            render: (value: string) => t(`parties.supplierTaxTreatment_${value}`),
+          },
+          amountCol('purchasesBase', t('reports.purchasesBase')),
+          amountCol('purchaseReturnsBase', t('reports.purchaseReturnsBase')),
+          amountCol('netBase', t('reports.netBase')),
         ]}
       />
     </>

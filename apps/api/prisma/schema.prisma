@@ -1855,6 +1855,12 @@ enum CustomerTaxTreatment {
   EXPORT
 }
 
+enum SupplierTaxTreatment {
+  STANDARD
+  ZERO_RATED
+  EXEMPT
+}
+
 enum InvoicePaymentType {
   CASH
   CREDIT
@@ -1877,6 +1883,7 @@ model Party {
   partyType        PartyType      @map("party_type")
   taxNumber        String?        @map("tax_number") @db.VarChar(50)
   taxTreatment     CustomerTaxTreatment @default(STANDARD) @map("tax_treatment")
+  supplierTaxTreatment SupplierTaxTreatment @default(STANDARD) @map("supplier_tax_treatment")
   taxExemptionRef  String?        @map("tax_exemption_ref") @db.VarChar(100)
   taxExemptionExpiresAt DateTime? @map("tax_exemption_expires_at") @db.Date
   nationalId       String?        @map("national_id") @db.VarChar(50)
@@ -2194,6 +2201,7 @@ model PurchaseInvoice {
   invoiceDate         DateTime           @map("invoice_date") @db.Date
   dueDate             DateTime?          @map("due_date") @db.Date
   supplierId          BigInt             @map("supplier_id") @db.UnsignedBigInt
+  supplierTaxTreatment SupplierTaxTreatment @default(STANDARD) @map("supplier_tax_treatment")
   supplierInvoiceNo   String?            @map("supplier_invoice_no") @db.VarChar(100)
   supplierInvoiceDate DateTime?          @map("supplier_invoice_date") @db.Date
   warehouseId         BigInt?            @map("warehouse_id") @db.UnsignedBigInt
@@ -2376,6 +2384,7 @@ model PurchaseReturn {
   returnDate        DateTime           @map("return_date") @db.Date
   originalInvoiceId BigInt             @map("original_invoice_id") @db.UnsignedBigInt
   supplierId        BigInt             @map("supplier_id") @db.UnsignedBigInt
+  supplierTaxTreatment SupplierTaxTreatment @default(STANDARD) @map("supplier_tax_treatment")
   warehouseId       BigInt?            @map("warehouse_id") @db.UnsignedBigInt // NULL: service-only invoice (ADR-016 §5)
   refundType        InvoicePaymentType @map("refund_type")
   cashAccountId     BigInt?            @map("cash_account_id") @db.UnsignedBigInt
@@ -2907,6 +2916,7 @@ model PurchaseQuote {
   branchId         BigInt?             @map("branch_id") @db.UnsignedBigInt
   requestId        BigInt              @map("request_id") @db.UnsignedBigInt
   supplierId       BigInt              @map("supplier_id") @db.UnsignedBigInt
+  supplierTaxTreatment SupplierTaxTreatment @default(STANDARD) @map("supplier_tax_treatment")
   quoteNo          String?             @map("quote_no") @db.VarChar(50)
   quoteDate        DateTime            @map("quote_date") @db.Date
   validUntil       DateTime?           @map("valid_until") @db.Date
@@ -2995,6 +3005,7 @@ model PurchaseOrder {
   orderDate        DateTime            @map("order_date") @db.Date
   expectedDate     DateTime?           @map("expected_date") @db.Date
   supplierId       BigInt              @map("supplier_id") @db.UnsignedBigInt
+  supplierTaxTreatment SupplierTaxTreatment @default(STANDARD) @map("supplier_tax_treatment")
   warehouseId      BigInt              @map("warehouse_id") @db.UnsignedBigInt
   /// ADR-025 §12: copied to the invoice in phase 13.
   costCenterId     BigInt?             @map("cost_center_id") @db.UnsignedBigInt

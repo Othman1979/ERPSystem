@@ -13,7 +13,7 @@ import { withLineCounts } from '../../common/paging/line-counts.js';
 import { orderByOf, pageWindow } from '../../common/paging/page-query.dto.js';
 import { DomainError } from '../../common/errors/domain.error.js';
 import { ErrorCode } from '../../common/errors/error-codes.js';
-import { Prisma } from '../../generated/prisma/client.js';
+import { Prisma, type SupplierTaxTreatment } from '../../generated/prisma/client.js';
 import type { PrismaService } from '../../prisma/prisma.service.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { DocumentSupportService } from '../shared/document-support.service.js';
@@ -57,6 +57,7 @@ import type {
 } from './dto/purchases.dto.js';
 import { POSTING_TX_OPTIONS } from '../../prisma/transaction-options.js';
 import { PartyUsageRegistry } from '../parties/party-usage.registry.js';
+import { PartiesService } from '../parties/parties.service.js';
 import { CostCentersService } from '../cost-centers/cost-centers.service.js';
 import { CostCenterUsageRegistry } from '../cost-centers/cost-center-usage.registry.js';
 import { assertCanApprove, assertDirectPurchaseAllowed, isAuthor, readApprover } from '../../common/procurement/approval.js';
@@ -73,6 +74,7 @@ import { clearedThrough } from '../shared/receipt-clearing.js';
 import { isStocked, ItemKindValue, assertNotRecipe } from '../../common/inventory/item-kind.js';
 import { YearClosingDraftRegistry, yearClosingDraft, yearClosingDraftText } from '../accounting/year-closing-draft.registry.js';
 import { DocumentLocksService } from '../document-locks/document-locks.service.js';
+import { ensureSupplierTaxCategory, isZeroTaxSupplier } from '../shared/supplier-tax.js';
 
 const SOURCE = 'PURCHASE_INVOICE';
 
@@ -113,6 +115,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
     private readonly audit: AuditService,
     private readonly goodsNotes: GoodsNotesService,
     private readonly partyUsage: PartyUsageRegistry,
+    private readonly parties: PartiesService,
     private readonly costCenters: CostCentersService,
     private readonly costCenterUsage: CostCenterUsageRegistry,
     private readonly orders: PurchaseOrderReceiptsService,
@@ -348,6 +351,25 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
     );
   }
 
+  async taxTreatmentSummary(range: SummaryRange) {
+    const { db } = this.support.tenant();
+    const companyId = await this.support.companyId(db);
+    const groups = await db.purchaseInvoice.groupBy({
+      by: ['supplierTaxTreatment'],
+      where: {
+        companyId,
+        status: 'POSTED',
+        invoiceDate: { gte: range.from, lte: range.to },
+        AND: [branchWhere()],
+      },
+      _sum: { netTotal: true },
+    });
+    return groups.map((group) => ({
+      treatment: group.supplierTaxTreatment,
+      base: new Decimal(group._sum.netTotal?.toString() ?? '0'),
+    }));
+  }
+
   // --------------------------------------------- settlement (treasury, ADR-004)
 
   /** SELECT … FOR UPDATE on the invoices, ascending id (§10.1 fixed lock order). */
@@ -550,7 +572,17 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
     // ADR-026 §7: an invoice on a purchase order; another tenant's or branch's order answers 404.
     const order = dto.purchaseOrderId ? await this.orders.forBilling(BigInt(dto.purchaseOrderId)) : null;
     const pricesIncludeTax = await this.support.pricesIncludeTax(db);
-    const lines = await this.resolveInvoiceLines(db, tenantId, companyId, dto, pricesIncludeTax);
+    const supplierTaxTreatment = await this.parties.assertActiveSupplier(BigInt(dto.supplierId));
+    const supplierTaxCategory = await ensureSupplierTaxCategory(db, tenantId, supplierTaxTreatment);
+    const lines = await this.resolveInvoiceLines(
+      db,
+      tenantId,
+      companyId,
+      dto,
+      pricesIncludeTax,
+      supplierTaxTreatment,
+      supplierTaxCategory?.id ?? null,
+    );
     await this.assertHeader(db, companyId, dto, lines);
     this.assertReceiptLinksNeedOrder(order, lines);
     if (order) this.assertOrderHeader(order, dto);
@@ -584,6 +616,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
           invoiceDate: new Date(dto.invoiceDate),
           dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
           supplierId: BigInt(dto.supplierId),
+          supplierTaxTreatment,
           supplierInvoiceNo: dto.supplierInvoiceNo ?? null,
           supplierInvoiceDate: dto.supplierInvoiceDate ? new Date(dto.supplierInvoiceDate) : null,
           warehouseId: dto.warehouseId ? BigInt(dto.warehouseId) : null,
@@ -642,7 +675,17 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
     if (dto.consignmentSettlement !== undefined && dto.consignmentSettlement !== inv.consignmentSettlement) {
       throw new DomainError(ErrorCode.VALIDATION, 'The temporary-receipt settlement type cannot be changed');
     }
-    const lines = await this.resolveInvoiceLines(db, tenantId, companyId, headerDto, pricesIncludeTax);
+    const supplierTaxTreatment = await this.parties.assertActiveSupplier(BigInt(dto.supplierId));
+    const supplierTaxCategory = await ensureSupplierTaxCategory(db, tenantId, supplierTaxTreatment);
+    const lines = await this.resolveInvoiceLines(
+      db,
+      tenantId,
+      companyId,
+      headerDto,
+      pricesIncludeTax,
+      supplierTaxTreatment,
+      supplierTaxCategory?.id ?? null,
+    );
     await this.assertHeader(db, companyId, headerDto, lines);
     this.assertReceiptLinksNeedOrder(order, lines);
     if (order) this.assertOrderHeader(order, dto);
@@ -682,6 +725,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
           invoiceDate: new Date(dto.invoiceDate),
           dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
           supplierId: BigInt(dto.supplierId),
+          supplierTaxTreatment,
           supplierInvoiceNo: dto.supplierInvoiceNo ?? null,
           supplierInvoiceDate: dto.supplierInvoiceDate ? new Date(dto.supplierInvoiceDate) : null,
           warehouseId: dto.warehouseId ? BigInt(dto.warehouseId) : null,
@@ -764,6 +808,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         if (draft.status !== 'DRAFT') {
           throw new DomainError(ErrorCode.CONFLICT, 'Invoice is not a draft');
         }
+        await this.assertCurrentSupplierTaxTreatment(tx, draft);
         if (draft.lines.length === 0) {
           throw new DomainError(ErrorCode.VALIDATION, 'Invoice has no lines');
         }
@@ -973,6 +1018,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         if (draft.status !== 'DRAFT') {
           throw new DomainError(ErrorCode.CONFLICT, 'Invoice is not a draft');
         }
+        await this.assertCurrentSupplierTaxTreatment(tx, draft);
         if (draft.lines.length === 0 || draft.lines.some((line) => line.consignmentSaleId === null)) {
           throw new DomainError(ErrorCode.VALIDATION, 'Every settlement invoice line must reference a temporary-receipt sale');
         }
@@ -1154,6 +1200,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         if (draft.status !== 'DRAFT') {
           throw new DomainError(ErrorCode.CONFLICT, 'Invoice is not a draft');
         }
+        await this.assertCurrentSupplierTaxTreatment(tx, draft);
         if (draft.lines.length === 0) {
           throw new DomainError(ErrorCode.VALIDATION, 'Invoice has no lines');
         }
@@ -1840,12 +1887,27 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
     }
   }
 
+  private async assertCurrentSupplierTaxTreatment(
+    tx: Prisma.TransactionClient,
+    invoice: { supplierId: bigint; supplierTaxTreatment: SupplierTaxTreatment },
+  ): Promise<void> {
+    const currentTreatment = await this.parties.assertActiveSupplier(invoice.supplierId, tx);
+    if (currentTreatment !== invoice.supplierTaxTreatment) {
+      throw new DomainError(
+        ErrorCode.SUPPLIER_TAX_TREATMENT_CHANGED,
+        'Supplier tax treatment changed; re-save the draft before posting',
+      );
+    }
+  }
+
   private async resolveInvoiceLines(
     db: ReturnType<PrismaService['forTenant']>,
     tenantId: bigint,
     companyId: bigint,
     dto: CreatePurchaseInvoiceDto,
     pricesIncludeTax: boolean,
+    supplierTaxTreatment: SupplierTaxTreatment,
+    supplierTaxCategoryId: bigint | null,
   ): Promise<ResolvedLine[]> {
     if (!dto.consignmentSettlement) {
       if (dto.lines.some((line) => line.consignmentSaleId)) {
@@ -1857,6 +1919,8 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         companyId,
         dto.lines.map((line) => ({ ...line, unitCost: line.unitCost ?? line.unitPrice! })),
         pricesIncludeTax,
+        supplierTaxTreatment,
+        supplierTaxCategoryId,
       );
     }
     if (!dto.warehouseId || dto.paymentType !== 'CREDIT' || dto.purchaseOrderId || dto.receivedGrnId) {
@@ -1907,7 +1971,15 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         unitCost: line.unitPrice,
       };
     });
-    const resolved = await this.resolveLines(db, tenantId, companyId, lines, pricesIncludeTax);
+    const resolved = await this.resolveLines(
+      db,
+      tenantId,
+      companyId,
+      lines,
+      pricesIncludeTax,
+      supplierTaxTreatment,
+      supplierTaxCategoryId,
+    );
     return resolved.map((line, index) => ({
       ...line,
       dto: { ...line.dto, consignmentSaleId: dto.lines[index]!.consignmentSaleId },
@@ -1989,7 +2061,9 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
     tenantId: bigint,
     companyId: bigint,
     dtos: PurchaseInvoiceLineDto[],
-    pricesIncludeTax = false,
+    pricesIncludeTax: boolean,
+    supplierTaxTreatment: SupplierTaxTreatment,
+    supplierTaxCategoryId: bigint | null,
   ): Promise<ResolvedLine[]> {
     if (dtos.some((line) => !line.itemId || !(line.unitCost ?? line.unitPrice))) {
       throw new DomainError(ErrorCode.VALIDATION, 'itemId and unitCost are required for ordinary purchase invoice lines');
@@ -2009,7 +2083,11 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
       : [];
     const unitById = new Map(units.map((u) => [u.id, u]));
 
-    const taxIds = [
+    const zeroTax = isZeroTaxSupplier(supplierTaxTreatment);
+    if (zeroTax && supplierTaxCategoryId === null) {
+      throw new DomainError(ErrorCode.INTERNAL, 'The supplier tax category was not created');
+    }
+    const taxIds = zeroTax ? [] : [
       ...new Set(
         dtos
           .map((l) => l.taxCategoryId ?? itemById.get(BigInt(l.itemId!))?.taxCategoryId?.toString())
@@ -2024,10 +2102,12 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         })
       : [];
     const taxById = new Map(taxes.map((t) => [t.id, t]));
-    const defaultTax = await db.taxCategory.findFirst({
-      where: { tenantId, isDefault: true, isActive: true },
-      select: { id: true, rate: true },
-    });
+    const defaultTax = zeroTax
+      ? null
+      : await db.taxCategory.findFirst({
+          where: { tenantId, isDefault: true, isActive: true },
+          select: { id: true, rate: true },
+        });
 
     const out: ResolvedLine[] = [];
     for (const l of dtos) {
@@ -2046,10 +2126,14 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         factorToBase = iu.factorToBase;
       }
 
-      const taxCategoryId = l.taxCategoryId
-        ? BigInt(l.taxCategoryId)
-        : (item.taxCategoryId ?? defaultTax?.id ?? null);
-      const taxRate = taxCategoryId
+      const taxCategoryId = zeroTax
+        ? supplierTaxCategoryId
+        : l.taxCategoryId
+          ? BigInt(l.taxCategoryId)
+          : (item.taxCategoryId ?? defaultTax?.id ?? null);
+      const taxRate = zeroTax
+        ? new Decimal(0)
+        : taxCategoryId
         ? new Decimal(taxById.get(taxCategoryId)?.rate ?? item.taxCategory?.rate ?? defaultTax?.rate ?? 0)
         : new Decimal(0);
 

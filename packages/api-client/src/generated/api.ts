@@ -1531,6 +1531,15 @@ export const CustomerTaxTreatment = {
   EXPORT: 'EXPORT',
 } as const;
 
+export type SupplierTaxTreatment = typeof SupplierTaxTreatment[keyof typeof SupplierTaxTreatment];
+
+
+export const SupplierTaxTreatment = {
+  STANDARD: 'STANDARD',
+  ZERO_RATED: 'ZERO_RATED',
+  EXEMPT: 'EXEMPT',
+} as const;
+
 /**
  * JoFotara buyer scheme for national_id (0005 §5): NIN Jordanian, PN non-Jordanian.
  */
@@ -1554,6 +1563,7 @@ export interface PartyDto {
   /** @nullable */
   taxNumber: string | null;
   taxTreatment: CustomerTaxTreatment;
+  supplierTaxTreatment: SupplierTaxTreatment;
   /** @nullable */
   taxExemptionRef: string | null;
   /** @nullable */
@@ -1617,6 +1627,15 @@ export const CreatePartyDtoTaxTreatment = {
   EXPORT: 'EXPORT',
 } as const;
 
+export type CreatePartyDtoSupplierTaxTreatment = typeof CreatePartyDtoSupplierTaxTreatment[keyof typeof CreatePartyDtoSupplierTaxTreatment];
+
+
+export const CreatePartyDtoSupplierTaxTreatment = {
+  STANDARD: 'STANDARD',
+  ZERO_RATED: 'ZERO_RATED',
+  EXEMPT: 'EXEMPT',
+} as const;
+
 /**
  * JoFotara buyer scheme for nationalId (0005 §5): NIN Jordanian, PN non-Jordanian.
  */
@@ -1645,6 +1664,7 @@ export interface CreatePartyDto {
   /** @maxLength 50 */
   taxNumber?: string;
   taxTreatment?: CreatePartyDtoTaxTreatment;
+  supplierTaxTreatment?: CreatePartyDtoSupplierTaxTreatment;
   /** @maxLength 100 */
   taxExemptionRef?: string;
   taxExemptionExpiresAt?: string;
@@ -1688,6 +1708,15 @@ export const UpdatePartyDtoTaxTreatment = {
   EXPORT: 'EXPORT',
 } as const;
 
+export type UpdatePartyDtoSupplierTaxTreatment = typeof UpdatePartyDtoSupplierTaxTreatment[keyof typeof UpdatePartyDtoSupplierTaxTreatment];
+
+
+export const UpdatePartyDtoSupplierTaxTreatment = {
+  STANDARD: 'STANDARD',
+  ZERO_RATED: 'ZERO_RATED',
+  EXEMPT: 'EXEMPT',
+} as const;
+
 /**
  * JoFotara buyer scheme for nationalId (0005 §5): NIN Jordanian, PN non-Jordanian.
  */
@@ -1717,6 +1746,7 @@ export interface UpdatePartyDto {
      */
   taxNumber?: string | null;
   taxTreatment?: UpdatePartyDtoTaxTreatment;
+  supplierTaxTreatment?: UpdatePartyDtoSupplierTaxTreatment;
   /**
      * @maxLength 100
      * @nullable
@@ -5672,6 +5702,7 @@ export interface PurchaseInvoiceListItemDto {
   /** @nullable */
   dueDate: string | null;
   supplierId: string;
+  supplierTaxTreatment: SupplierTaxTreatment;
   /** @nullable */
   supplierInvoiceNo: string | null;
   /** @nullable */
@@ -5885,6 +5916,7 @@ export interface PurchaseInvoiceDetailDto {
   /** @nullable */
   dueDate: string | null;
   supplierId: string;
+  supplierTaxTreatment: SupplierTaxTreatment;
   /** @nullable */
   supplierInvoiceNo: string | null;
   /** @nullable */
@@ -6126,6 +6158,7 @@ export interface PurchaseReturnListItemDto {
   returnDate: string;
   originalInvoiceId: string;
   supplierId: string;
+  supplierTaxTreatment: SupplierTaxTreatment;
   /** @nullable */
   warehouseId: string | null;
   refundType: InvoicePaymentType;
@@ -6227,6 +6260,7 @@ export interface PurchaseReturnDetailDto {
   returnDate: string;
   originalInvoiceId: string;
   supplierId: string;
+  supplierTaxTreatment: SupplierTaxTreatment;
   /** @nullable */
   warehouseId: string | null;
   refundType: InvoicePaymentType;
@@ -7043,6 +7077,7 @@ export interface PurchaseOrderDetailDto {
   /** @nullable */
   expectedDate: string | null;
   supplierId: string;
+  supplierTaxTreatment: SupplierTaxTreatment;
   warehouseId: string;
   /**
      * ADR-025 §12: copied to the invoice in phase 13.
@@ -7130,6 +7165,7 @@ export interface PurchaseQuoteListItemDto {
   branchId: string | null;
   requestId: string;
   supplierId: string;
+  supplierTaxTreatment: SupplierTaxTreatment;
   /** @nullable */
   quoteNo: string | null;
   quoteDate: string;
@@ -7234,6 +7270,7 @@ export interface PurchaseQuoteDetailDto {
   branchId: string | null;
   requestId: string;
   supplierId: string;
+  supplierTaxTreatment: SupplierTaxTreatment;
   /** @nullable */
   quoteNo: string | null;
   quoteDate: string;
@@ -7354,6 +7391,7 @@ export interface PurchaseOrderListItemDto {
   /** @nullable */
   expectedDate: string | null;
   supplierId: string;
+  supplierTaxTreatment: SupplierTaxTreatment;
   warehouseId: string;
   /**
      * ADR-025 §12: copied to the invoice in phase 13.
@@ -7901,6 +7939,7 @@ export interface PartyRow {
   /** @nullable */
   taxNumber: string | null;
   taxTreatment: CustomerTaxTreatment;
+  supplierTaxTreatment: SupplierTaxTreatment;
   /** @nullable */
   taxExemptionRef: string | null;
   /** @nullable */
@@ -10202,6 +10241,21 @@ export interface TaxSummaryByTreatmentDto {
   outputBase: string;
 }
 
+export type PurchaseTaxSummaryByTreatmentDtoTreatment = typeof PurchaseTaxSummaryByTreatmentDtoTreatment[keyof typeof PurchaseTaxSummaryByTreatmentDtoTreatment];
+
+
+export const PurchaseTaxSummaryByTreatmentDtoTreatment = {
+  ZERO_RATED: 'ZERO_RATED',
+  EXEMPT: 'EXEMPT',
+} as const;
+
+export interface PurchaseTaxSummaryByTreatmentDto {
+  treatment: PurchaseTaxSummaryByTreatmentDtoTreatment;
+  purchasesBase: string;
+  purchaseReturnsBase: string;
+  netBase: string;
+}
+
 export interface TaxLedgerAmountsDto {
   output: string;
   input: string;
@@ -10213,6 +10267,7 @@ export interface TaxSummaryDto {
   rows: TaxSummaryRowDto[];
   totals: TaxSummaryAmountsDto;
   zeroRatedByTreatment: TaxSummaryByTreatmentDto[];
+  purchasesByTreatment: PurchaseTaxSummaryByTreatmentDto[];
   ledger: TaxLedgerAmountsDto;
   ledgerDifference: TaxLedgerAmountsDto;
 }
@@ -10882,6 +10937,7 @@ export const ErrorCode = {
   EINVOICE_NOT_READY: 'EINVOICE_NOT_READY',
   CUSTOMER_TAX_EXEMPTION_INVALID: 'CUSTOMER_TAX_EXEMPTION_INVALID',
   CUSTOMER_TAX_TREATMENT_CHANGED: 'CUSTOMER_TAX_TREATMENT_CHANGED',
+  SUPPLIER_TAX_TREATMENT_CHANGED: 'SUPPLIER_TAX_TREATMENT_CHANGED',
   ENTRY_NOT_DRAFT: 'ENTRY_NOT_DRAFT',
   ENTRY_NOT_POSTED: 'ENTRY_NOT_POSTED',
   ENTRY_ALREADY_REVERSED: 'ENTRY_ALREADY_REVERSED',

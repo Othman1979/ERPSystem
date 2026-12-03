@@ -92,13 +92,13 @@ export class SettingsService {
     if (kind === 'taxCategory') {
       const t = dto as UpdateTaxCategoryDto;
       if (
-        existing.code === 'ZERO_RATED_O' &&
+        (existing.code === 'ZERO_RATED_O' || existing.code === 'EXEMPT_PURCHASE') &&
         ((t.rate !== undefined && !new Decimal(t.rate).eq(existing.rate)) ||
           (t.einvoiceCode !== undefined && t.einvoiceCode !== existing.einvoiceCode) ||
           (t.isActive !== undefined && t.isActive !== existing.isActive) ||
           (t.isDefault !== undefined && t.isDefault !== existing.isDefault))
       ) {
-        throw new DomainError(ErrorCode.VALIDATION, 'The ZERO_RATED_O tax category settings are immutable');
+        throw new DomainError(ErrorCode.VALIDATION, 'System tax category settings are immutable');
       }
       if (t.rate !== undefined) data.rate = t.rate;
       if (t.einvoiceCode !== undefined) data.einvoiceCode = t.einvoiceCode;
