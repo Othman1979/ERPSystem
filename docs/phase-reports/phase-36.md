@@ -17,7 +17,7 @@
 
 ### Review follow-up
 
-- Base-unit items without `item_units` rows use factor one; invalid units return null hints only for their line.
+- Requests without `itemUnitId` use factor one even when an item has no base-unit row; an explicit unit ID uses its stored factor, including for a base-unit row. Invalid units return null hints only for their line.
 - History includes the stored-tax-derived `unitPriceInclTax`; the request action uses it only when company prices include tax.
 - `pnpm --filter api build`, `pnpm typecheck`, and `pnpm lint` — passed after the review fixes.
 - The price-hints E2E passed on fresh `erp_purchase_price_hints_followup_test_1796321943` (**1 suite, 1 test**); `erp_test` was not used.

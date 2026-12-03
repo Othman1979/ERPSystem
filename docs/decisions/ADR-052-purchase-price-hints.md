@@ -21,7 +21,7 @@ Expose a read-only batched `POST /api/v1/purchases/price-hints` endpoint:
 
 `supplierId` and `warehouseId` are optional. For each item, the endpoint returns the latest posted purchase line and, when a supplier is selected, the latest posted line from that supplier. It calculates unit price as stored `netAmount / qtyBase`, converted to the requested unit and rounded to six decimal places. Drafts are excluded; consignment-settlement invoices remain part of history. Ordering is invoice date descending, then invoice ID descending.
 
-Each history entry also returns `unitPriceInclTax`, derived from the stored net and tax amounts. Hints display the tax-exclusive price; the purchase-request action copies the inclusive or exclusive price according to the company's `pricesIncludeTax` setting. Base-unit requests use factor one even when no base-unit row exists, and an invalid item-unit reference yields null hints only for that line.
+Each history entry also returns `unitPriceInclTax`, derived from the stored net and tax amounts. Hints display the tax-exclusive price; the purchase-request action copies the inclusive or exclusive price according to the company's `pricesIncludeTax` setting. A request without `itemUnitId` uses factor one even when no base-unit row exists; a supplied item-unit ID uses that row's factor even if it references the base unit. An invalid item-unit reference yields null hints only for that line.
 
 Average cost comes from the matching `item_costs` pool: company pool `0` unless the supplied warehouse is a consignment warehouse, in which case that warehouse's pool is used. Branch visibility uses the existing branch-scope helper, and a supplied warehouse must be accessible to the caller.
 

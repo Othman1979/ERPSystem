@@ -158,7 +158,7 @@ describe('Purchase price hints', () => {
       .set(auth(tenantA.token))
       .send({
         units: [
-          { unitId: baseUnitId, factorToBase: '1' },
+          { unitId: baseUnitId, factorToBase: '2' },
           { unitId: packUnitResponse.body.id, factorToBase: '6', isDefaultPurchase: true },
         ],
       });
@@ -350,6 +350,17 @@ describe('Purchase price hints', () => {
       lastPurchase: { unitPrice: '10', unitPriceInclTax: '11.6', date: '2026-02-01' },
       lastFromSupplier: { unitPrice: '4', unitPriceInclTax: '4.64', date: '2026-01-15' },
       avgCost: '12',
+    });
+
+    const explicitBaseUnitHints = await priceHints(tenantA.token, {
+      lines: [{ itemId, itemUnitId: baseItemUnitId }],
+    });
+    expect(explicitBaseUnitHints.status).toBe(200);
+    expect(explicitBaseUnitHints.body.lines[0]).toMatchObject({
+      itemId,
+      itemUnitId: baseItemUnitId,
+      lastPurchase: { unitPrice: '20', unitPriceInclTax: '23.2' },
+      avgCost: '24',
     });
 
     const baseOnlyHints = await priceHints(tenantA.token, { lines: [{ itemId: baseOnlyItemId }] });

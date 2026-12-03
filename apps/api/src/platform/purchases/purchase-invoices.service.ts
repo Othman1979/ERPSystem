@@ -682,8 +682,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
               avgCost: null,
             };
           }
-          const factorToBase =
-            unit && unit.unitId !== item.baseUnitId ? unit.factorToBase : new Decimal(1);
+          const factorToBase = unit?.factorToBase ?? new Decimal(1);
           const latest = latestByItem.get(key);
           const fromSupplier = supplierHistoryByItem.get(key);
           const avgCost = costByItem.get(key);
