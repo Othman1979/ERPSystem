@@ -59,6 +59,7 @@ import { ResponsiveTable } from '../components/ResponsiveTable';
 import { EditRowButton } from '../components/EditRowButton';
 import { PrintPdfButton } from '../components/PrintPdfButton';
 import { PICKER_PAGE_SIZE, RemoteSelect } from '../components/RemoteSelect';
+import { useSupplierTaxTreatment } from './purchases/useSupplierTaxTreatment';
 import { CostCenterLabel, CostCenterSelect } from '../components/CostCenterField';
 import { StatusTag, type StatusTone } from '../components/StatusTag';
 import { tableLocale } from '../components/QueryState';
@@ -535,6 +536,7 @@ function QuoteForm({
   const [requestId, setRequestId] = useState<string | undefined>(quote?.requestId ?? initialRequestId);
   const request = useRequestDetail(requestId);
   const [supplierId, setSupplierId] = useState<string | undefined>(quote?.supplierId);
+  const supplierTaxTreatment = useSupplierTaxTreatment(supplierId);
   const [quoteDate, setQuoteDate] = useState<Dayjs>(quote ? dayjs(quote.quoteDate) : dayjs());
   const [validUntil, setValidUntil] = useState<Dayjs | null>(
     quote?.validUntil ? dayjs(quote.validUntil) : null,
@@ -658,6 +660,15 @@ function QuoteForm({
           </DocField>
         </DocFields>
 
+        {supplierTaxTreatment && supplierTaxTreatment !== 'STANDARD' && (
+          <Alert
+            type="info"
+            showIcon
+            message={t('sales.supplierTaxTreatmentZeroRated', {
+              treatment: t(`parties.supplierTaxTreatment_${supplierTaxTreatment}`),
+            })}
+          />
+        )}
         <Table
           rowKey="requestLineId"
           size="small"

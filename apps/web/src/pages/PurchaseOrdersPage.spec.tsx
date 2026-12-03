@@ -176,6 +176,7 @@ vi.mock('@erp/api-client', async (original) => ({
   purchasesControllerListInvoices: (...args: unknown[]) => invoicesList(...args),
   // The editor's pickers: a supplier, a warehouse and an item, one of each.
   partiesControllerList: () => ok({ items: [supplier], total: 1, page: 1, pageSize: 20 }),
+  partiesControllerGet: () => ok({ supplierTaxTreatment: 'EXEMPT' }),
   warehousesControllerList: () => ok([warehouse]),
   catalogControllerListItems: () => ok({ items: [item], total: 1, page: 1, pageSize: 20 }),
   catalogControllerGetItem: () =>
@@ -502,6 +503,18 @@ describe('PurchaseOrdersPage receiving and closing', () => {
 });
 
 describe('PurchaseOrdersPage order editor', () => {
+  it('shows the zero-tax notice for an exempt supplier', async () => {
+    await mount('/purchase-orders?new=1');
+    await pick(host.querySelector<HTMLInputElement>('[data-field="supplier"] input')!, 'Test supplier');
+    await settle();
+
+    expect(bodyText()).toContain(
+      i18n.t('sales.supplierTaxTreatmentZeroRated', {
+        treatment: i18n.t('parties.supplierTaxTreatment_EXEMPT'),
+      }),
+    );
+  });
+
   it('submits a draft: saves it, then sends submit with an Idempotency-Key header', async () => {
     orderDetail = DRAFT_DETAIL;
     await mount();

@@ -10,12 +10,18 @@ import { findPage } from '../../common/paging/find-page.js';
 import { orderByOf, pageWindow } from '../../common/paging/page-query.dto.js';
 import type { CreatePartyDto, ListPartiesQueryDto, UpdatePartyDto } from './dto/parties.dto.js';
 import { PartyUsageRegistry } from './party-usage.registry.js';
-import { Prisma, type CustomerTaxTreatment, type PartyType } from '../../generated/prisma/client.js';
+import {
+  Prisma,
+  type CustomerTaxTreatment,
+  type PartyType,
+  type SupplierTaxTreatment,
+} from '../../generated/prisma/client.js';
 import { POSTING_TX_OPTIONS } from '../../prisma/transaction-options.js';
 import {
   assertCustomerTaxPartyRequirements,
   assertCustomerTaxPartyType,
 } from '../shared/customer-tax.js';
+import { assertSupplierTaxPartyType } from '../shared/supplier-tax.js';
 
 /** Unified customers/suppliers (docs/BUILD_PLAN.md §7.5, partyType BOTH ok). */
 @Injectable()
@@ -87,17 +93,18 @@ export class PartiesService {
    * VALIDATION unless `id` is an active supplier (SUPPLIER or BOTH) of the
    * company: the supplier of another module's document (module boundary).
    */
-  async assertActiveSupplier(id: bigint, tx?: Prisma.TransactionClient): Promise<void> {
+  async assertActiveSupplier(id: bigint, tx?: Prisma.TransactionClient): Promise<SupplierTaxTreatment> {
     const { tenantId, db: tenantDb } = this.support.tenant();
     // The caller's transaction (tenant-scoped) when given: its connection, not a second one.
     const db = tx ?? tenantDb;
     const supplier = await db.party.findFirst({
       where: { tenantId, company: { isActive: true }, id, isActive: true },
-      select: { partyType: true },
+      select: { partyType: true, supplierTaxTreatment: true },
     });
     if (!supplier || (supplier.partyType !== 'SUPPLIER' && supplier.partyType !== 'BOTH')) {
       throw new DomainError(ErrorCode.VALIDATION, 'Supplier not found or not a supplier', { supplierId: id.toString() });
     }
+    return supplier.supplierTaxTreatment;
   }
 
   /**
@@ -150,7 +157,9 @@ export class PartiesService {
     const { tenantId, db } = this.support.tenant();
     const companyId = await this.support.companyId(db);
     const taxTreatment = dto.taxTreatment ?? 'STANDARD';
+    const supplierTaxTreatment = dto.supplierTaxTreatment ?? 'STANDARD';
     assertCustomerTaxPartyType(dto.partyType, taxTreatment);
+    assertSupplierTaxPartyType(dto.partyType, supplierTaxTreatment);
     assertCustomerTaxPartyRequirements({
       taxTreatment,
       taxNumber: dto.taxNumber,
@@ -167,6 +176,7 @@ export class PartiesService {
         partyType: dto.partyType,
         taxNumber: dto.taxNumber ?? null,
         taxTreatment,
+        supplierTaxTreatment,
         taxExemptionRef: dto.taxExemptionRef ?? null,
         taxExemptionExpiresAt: dto.taxExemptionExpiresAt ? new Date(dto.taxExemptionExpiresAt) : null,
         nationalId: dto.nationalId ?? null,
@@ -195,8 +205,10 @@ export class PartiesService {
     const party = await db.party.findFirst({ where: { id } });
     if (!party) throw DomainError.notFound('Party', id.toString());
     const taxTreatment = dto.taxTreatment ?? party.taxTreatment;
+    const supplierTaxTreatment = dto.supplierTaxTreatment ?? party.supplierTaxTreatment;
     const partyType = dto.partyType ?? party.partyType;
     assertCustomerTaxPartyType(partyType, taxTreatment);
+    assertSupplierTaxPartyType(partyType, supplierTaxTreatment);
     assertCustomerTaxPartyRequirements({
       taxTreatment,
       taxNumber: dto.taxNumber !== undefined ? dto.taxNumber : party.taxNumber,
@@ -214,6 +226,9 @@ export class PartiesService {
         ...(dto.partyType !== undefined ? { partyType: dto.partyType } : {}),
         ...(dto.taxNumber !== undefined ? { taxNumber: dto.taxNumber } : {}),
         ...(dto.taxTreatment !== undefined ? { taxTreatment: dto.taxTreatment } : {}),
+        ...(dto.supplierTaxTreatment !== undefined
+          ? { supplierTaxTreatment: dto.supplierTaxTreatment }
+          : {}),
         ...(dto.taxExemptionRef !== undefined ? { taxExemptionRef: dto.taxExemptionRef } : {}),
         ...(dto.taxExemptionExpiresAt !== undefined
           ? {

@@ -16,6 +16,9 @@ export function taxSummaryTable(data: TaxSummary, lang: Lang): ReportTable {
       ...data.zeroRatedByTreatment.map((row) =>
         `${t('المعاملة الضريبية', 'Customer tax treatment')} ${row.treatment}: ${t('المبيعات', 'sales')} ${row.salesBase}${t('، ', ', ')}${t('مرتجعات المبيعات', 'sales returns')} ${row.salesReturnsBase}${t('، ', ', ')}${t('الصافي', 'net')} ${row.outputBase}`,
       ),
+      ...data.purchasesByTreatment.map((row) =>
+        `${t('معاملة ضريبة المورد', 'Supplier tax treatment')} ${row.treatment}: ${t('المشتريات', 'purchases')} ${row.purchasesBase}${t('، ', ', ')}${t('مرتجعات المشتريات', 'purchase returns')} ${row.purchaseReturnsBase}${t('، ', ', ')}${t('الصافي', 'net')} ${row.netBase}`,
+      ),
     ],
     fileName: `tax-summary-${data.from}-${data.to}`,
     orientation: 'landscape',

@@ -192,6 +192,25 @@ export class PurchaseReturnsService {
     );
   }
 
+  async taxTreatmentSummary(range: SummaryRange) {
+    const { db } = this.support.tenant();
+    const companyId = await this.support.companyId(db);
+    const groups = await db.purchaseReturn.groupBy({
+      by: ['supplierTaxTreatment'],
+      where: {
+        companyId,
+        status: 'POSTED',
+        returnDate: { gte: range.from, lte: range.to },
+        AND: [{ originalInvoice: branchWhere() }],
+      },
+      _sum: { netTotal: true },
+    });
+    return groups.map((group) => ({
+      treatment: group.supplierTaxTreatment,
+      base: new Decimal(group._sum.netTotal?.toString() ?? '0'),
+    }));
+  }
+
   /**
    * Numbered page of returns (ADR-022), newest first unless `sort` says otherwise.
    * `q` matches the return number, the original invoice number and the supplier's
@@ -367,6 +386,7 @@ export class PurchaseReturnsService {
           returnDate: new Date(dto.returnDate),
           originalInvoiceId: invoice.id,
           supplierId: invoice.supplierId,
+          supplierTaxTreatment: invoice.supplierTaxTreatment,
           warehouseId,
           refundType: dto.refundType,
           cashAccountId: dto.cashAccountId ? BigInt(dto.cashAccountId) : null,

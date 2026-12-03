@@ -54,6 +54,7 @@ import { cellLabel } from '../components/gridA11y';
 import { CostCenterLabel, CostCenterSelect } from '../components/CostCenterField';
 import { PrintPdfButton } from '../components/PrintPdfButton';
 import { useCostCenters } from '../hooks/useCostCenters';
+import { useSupplierTaxTreatment } from './purchases/useSupplierTaxTreatment';
 import { usePagedQuery } from '../hooks/usePagedQuery';
 import { useRemoteOptions } from '../hooks/useRemoteOptions';
 import { useNewFromUrl } from '../useNewFromUrl';
@@ -447,6 +448,7 @@ function OrderEditor({
     order?.expectedDate ? dayjs(order.expectedDate) : null,
   );
   const [supplierId, setSupplierId] = useState<string | undefined>(order?.supplierId);
+  const supplierTaxTreatment = useSupplierTaxTreatment(supplierId);
   const [warehouseId, setWarehouseId] = useState<string | undefined>(order?.warehouseId);
   const [costCenterId, setCostCenterId] = useState<string | undefined>(order?.costCenterId ?? undefined);
   const [notes, setNotes] = useState<string>(order?.notes ?? '');
@@ -674,6 +676,15 @@ function OrderEditor({
           <Input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} />
         </DocField>
       </DocFields>
+      {supplierTaxTreatment && supplierTaxTreatment !== 'STANDARD' && (
+        <Alert
+          type="info"
+          showIcon
+          message={t('sales.supplierTaxTreatmentZeroRated', {
+            treatment: t(`parties.supplierTaxTreatment_${supplierTaxTreatment}`),
+          })}
+        />
+      )}
       <Typography.Text type="secondary">{t('procurement.noEffectHint')}</Typography.Text>
 
       <OrderLinesGrid

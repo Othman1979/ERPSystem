@@ -29,6 +29,7 @@ describe('party form bodies', () => {
       nameEn: null,
       partyType: 'CUSTOMER',
       taxTreatment: 'STANDARD',
+      supplierTaxTreatment: 'STANDARD',
       taxExemptionRef: null,
       taxExemptionExpiresAt: null,
       taxNumber: null,
@@ -53,6 +54,7 @@ describe('party form bodies', () => {
       nameAr: 'عميل',
       partyType: 'CUSTOMER',
       taxTreatment: 'STANDARD',
+      supplierTaxTreatment: 'STANDARD',
       nationalIdKind: 'NIN',
       isCashCustomer: false,
       isActive: true,
@@ -73,5 +75,31 @@ describe('party form bodies', () => {
       taxExemptionExpiresAt: '2027-12-31',
       taxNumber: '123456',
     });
+  });
+
+  it('keeps independent customer and supplier treatments for BOTH parties', () => {
+    const body = sent(partyUpdateBody({
+      ...emptied,
+      partyType: 'BOTH',
+      taxTreatment: 'EXPORT',
+      supplierTaxTreatment: 'EXEMPT',
+    }));
+    expect(body).toMatchObject({ taxTreatment: 'EXPORT', supplierTaxTreatment: 'EXEMPT' });
+  });
+
+  it('resets hidden treatment fields in payloads after changing party type', () => {
+    const supplier = sent(partyUpdateBody({
+      ...emptied,
+      partyType: 'SUPPLIER',
+      taxTreatment: 'EXPORT',
+      supplierTaxTreatment: 'ZERO_RATED',
+    }));
+    const customer = sent(partyCreateBody({
+      ...emptied,
+      partyType: 'CUSTOMER',
+      supplierTaxTreatment: 'EXEMPT',
+    }));
+    expect(supplier).toMatchObject({ taxTreatment: 'STANDARD', supplierTaxTreatment: 'ZERO_RATED' });
+    expect(customer).toMatchObject({ taxTreatment: 'STANDARD', supplierTaxTreatment: 'STANDARD' });
   });
 });

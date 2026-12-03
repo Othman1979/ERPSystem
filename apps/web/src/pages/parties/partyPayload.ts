@@ -3,6 +3,7 @@ import type {
   CustomerTaxTreatment,
   NationalIdKind,
   PartyType,
+  SupplierTaxTreatment,
   UpdatePartyDto,
 } from '@erp/api-client';
 
@@ -17,6 +18,7 @@ export interface PartyFormValues {
   nameEn?: string | null;
   partyType: PartyType;
   taxTreatment?: CustomerTaxTreatment;
+  supplierTaxTreatment?: SupplierTaxTreatment;
   taxExemptionRef?: string | null;
   taxExemptionExpiresAt?: string | null;
   taxNumber?: string | null;
@@ -42,7 +44,8 @@ export function partyUpdateBody(v: PartyFormValues): UpdatePartyDto {
     nameAr: v.nameAr,
     nameEn: cleared(v.nameEn),
     partyType: v.partyType,
-    taxTreatment: v.taxTreatment ?? 'STANDARD',
+    taxTreatment: v.partyType === 'SUPPLIER' ? 'STANDARD' : (v.taxTreatment ?? 'STANDARD'),
+    supplierTaxTreatment: v.partyType === 'CUSTOMER' ? 'STANDARD' : (v.supplierTaxTreatment ?? 'STANDARD'),
     taxExemptionRef: cleared(v.taxExemptionRef),
     taxExemptionExpiresAt: cleared(v.taxExemptionExpiresAt),
     taxNumber: cleared(v.taxNumber),
@@ -64,7 +67,8 @@ export function partyCreateBody(v: PartyFormValues): CreatePartyDto {
     nameAr: v.nameAr,
     nameEn: absent(v.nameEn),
     partyType: v.partyType,
-    taxTreatment: v.taxTreatment ?? 'STANDARD',
+    taxTreatment: v.partyType === 'SUPPLIER' ? 'STANDARD' : (v.taxTreatment ?? 'STANDARD'),
+    supplierTaxTreatment: v.partyType === 'CUSTOMER' ? 'STANDARD' : (v.supplierTaxTreatment ?? 'STANDARD'),
     taxExemptionRef: absent(v.taxExemptionRef),
     taxExemptionExpiresAt: absent(v.taxExemptionExpiresAt),
     taxNumber: absent(v.taxNumber),

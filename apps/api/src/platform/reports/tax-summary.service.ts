@@ -58,13 +58,15 @@ export class TaxSummaryService {
     const range = { from: utcDate(period.from), to: utcDate(period.to) };
     const { tenantId, db } = this.support.tenant();
     const companyId = await this.support.companyId(db);
-    const [si, sr, pi, pr, siTreatments, srTreatments, totals, mapping] = await Promise.all([
+    const [si, sr, pi, pr, siTreatments, srTreatments, piTreatments, prTreatments, totals, mapping] = await Promise.all([
       this.sales.summary(range, 'tax'),
       this.salesReturns.summary(range, 'tax'),
       this.purchases.summary(range, 'tax'),
       this.purchaseReturns.summary(range, 'tax'),
       this.sales.taxTreatmentSummary(range),
       this.salesReturns.taxTreatmentSummary(range),
+      this.purchases.taxTreatmentSummary(range),
+      this.purchaseReturns.taxTreatmentSummary(range),
       // The tax accounts' ledger figure on the caller's branches, like the documents above (ADR-003 §12).
       this.ledger.accountTotals({ from: period.from, to: period.to }, { branchScoped: true }),
       this.support.mappingAccounts(db, tenantId, companyId, ['OUTPUT_TAX', 'INPUT_TAX']),
@@ -114,6 +116,8 @@ export class TaxSummaryService {
     const ledgerInput = movement(mapping.INPUT_TAX, 'debit');
     const salesByTreatment = new Map(siTreatments.map((row) => [row.treatment, row.base]));
     const returnsByTreatment = new Map(srTreatments.map((row) => [row.treatment, row.base]));
+    const purchasesByTreatmentMap = new Map(piTreatments.map((row) => [row.treatment, row.base]));
+    const purchaseReturnsByTreatmentMap = new Map(prTreatments.map((row) => [row.treatment, row.base]));
     const zeroRatedByTreatment = ZERO_RATED_TREATMENTS.map((treatment) => {
       const salesBase = salesByTreatment.get(treatment) ?? new Decimal(0);
       const salesReturnsBase = returnsByTreatment.get(treatment) ?? new Decimal(0);
@@ -124,6 +128,16 @@ export class TaxSummaryService {
         outputBase: salesBase.minus(salesReturnsBase).toFixed(3),
       };
     });
+    const purchasesByTreatment = (['ZERO_RATED', 'EXEMPT'] as const).map((treatment) => {
+      const purchasesBase = purchasesByTreatmentMap.get(treatment) ?? new Decimal(0);
+      const purchaseReturnsBase = purchaseReturnsByTreatmentMap.get(treatment) ?? new Decimal(0);
+      return {
+        treatment,
+        purchasesBase: purchasesBase.toFixed(3),
+        purchaseReturnsBase: purchaseReturnsBase.toFixed(3),
+        netBase: purchasesBase.minus(purchaseReturnsBase).toFixed(3),
+      };
+    });
 
     return {
       from: period.from,
@@ -131,6 +145,7 @@ export class TaxSummaryService {
       rows: out,
       totals: fixed(sumAll),
       zeroRatedByTreatment,
+      purchasesByTreatment,
       ledger: { output: ledgerOutput.toFixed(3), input: ledgerInput.toFixed(3) },
       ledgerDifference: {
         output: ledgerOutput.minus(sumAll.outputTax).toFixed(3),
