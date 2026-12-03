@@ -1,6 +1,6 @@
 import { DeleteOutlined } from '@ant-design/icons';
 import { Button, InputNumber } from 'antd';
-import { useEffect, useRef } from 'react';
+import { Fragment, useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { lineAmounts, type LineAmounts } from '../format/invoiceMath';
 import { useCompany } from './CompanyProfileForm';
@@ -25,6 +25,7 @@ export interface InvoiceItemOption {
 export interface InvoiceLineDraft {
   key: number;
   itemId?: string;
+  itemUnitId?: string;
   qty?: string | null;
   price?: string | null;
   discountPct?: string | null;
@@ -56,6 +57,7 @@ interface Props {
   serverSummary?: ServerInvoiceSummary;
   serverPreviewRequired?: boolean;
   zeroRated?: boolean;
+  renderAfterLine?: (line: InvoiceLineDraft, row: number) => ReactNode;
 }
 
 export interface ServerInvoiceLineAmounts {
@@ -104,6 +106,7 @@ export function InvoiceLinesGrid({
   serverSummary,
   serverPreviewRequired = false,
   zeroRated = false,
+  renderAfterLine,
 }: Props) {
   const { t } = useTranslation();
   const gridRef = useRef<HTMLTableElement>(null);
@@ -231,7 +234,8 @@ export function InvoiceLinesGrid({
         {lines.map((l, row) => {
           const a = lineTotals[row];
           return (
-            <tr key={l.key}>
+            <Fragment key={l.key}>
+            <tr>
               <td className="row-no">{row + 1}</td>
               <td {...cellProps(row, 1)}>
                 <GridSelect
@@ -252,6 +256,7 @@ export function InvoiceLinesGrid({
                     const item = itemOptions.find((o) => o.id === v);
                     update(l.key, {
                       itemId: v,
+                      itemUnitId: undefined,
                       ...(l.price == null && item?.price != null ? { price: item.price } : {}),
                     });
                   }}
@@ -324,6 +329,12 @@ export function InvoiceLinesGrid({
                 )}
               </td>
             </tr>
+            {renderAfterLine?.(l, row) && (
+              <tr className="invoice-line-hint-row">
+                <td colSpan={9}>{renderAfterLine(l, row)}</td>
+              </tr>
+            )}
+            </Fragment>
           );
         })}
       </tbody>

@@ -54,7 +54,9 @@ import type {
   CreatePurchaseInvoiceDto,
   ListPurchaseInvoicesQueryDto,
   PurchaseInvoiceLineDto,
+  PurchasePriceHintsRequestDto,
 } from './dto/purchases.dto.js';
+import type { PurchasePriceHintHistoryDto } from './dto/purchases-response.dto.js';
 import { POSTING_TX_OPTIONS } from '../../prisma/transaction-options.js';
 import { PartyUsageRegistry } from '../parties/party-usage.registry.js';
 import { PartiesService } from '../parties/parties.service.js';
@@ -87,6 +89,17 @@ interface AbovePrice {
   grnLineId: string;
   invoiceNetUnitPrice: string;
   orderNetUnitPrice: string;
+}
+
+interface PurchasePriceHintHistoryRow {
+  itemId: bigint;
+  supplierId: bigint;
+  invoiceDate: Date;
+  invoiceNo: string | null;
+  supplierNameAr: string;
+  supplierNameEn: string | null;
+  netAmount: Decimal;
+  qtyBase: Decimal;
 }
 
 type Num = { toString(): string };
@@ -528,6 +541,141 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         return rows.map((r) => withBalance(r, credited));
       },
       count: (tx) => tx.purchaseInvoice.count({ where }),
+    });
+  }
+
+  async priceHints(dto: PurchasePriceHintsRequestDto) {
+    const { tenantId, db } = this.support.tenant();
+    const companyId = await this.support.companyId(db);
+    const itemIds = [...new Set(dto.lines.map((line) => BigInt(line.itemId)))];
+    const supplierId = dto.supplierId ? BigInt(dto.supplierId) : null;
+    const warehouseId = dto.warehouseId ? BigInt(dto.warehouseId) : null;
+
+    return db.$transaction(async (tx) => {
+      const items = await tx.item.findMany({
+        where: { tenantId, companyId, id: { in: itemIds } },
+        select: {
+          id: true,
+          baseUnitId: true,
+          units: { select: { id: true, unitId: true, factorToBase: true } },
+        },
+      });
+      const itemsById = new Map(items.map((item) => [item.id.toString(), item]));
+      const missingItem = itemIds.find((id) => !itemsById.has(id.toString()));
+      if (missingItem) throw DomainError.notFound('Item', missingItem.toString());
+
+      if (supplierId !== null) {
+        const supplier = await tx.party.findFirst({
+          where: { tenantId, companyId, id: supplierId, partyType: 'SUPPLIER' },
+          select: { id: true },
+        });
+        if (!supplier) throw DomainError.notFound('Supplier', supplierId.toString());
+      }
+
+      let poolWarehouseId = 0n;
+      if (warehouseId !== null) {
+        const warehouse = await tx.warehouse.findFirst({
+          where: { tenantId, companyId, id: warehouseId },
+          select: { id: true },
+        });
+        if (!warehouse) throw DomainError.notFound('Warehouse', warehouseId.toString());
+        await assertWarehouseBranchAllowed(tx, warehouseId);
+        const consignmentSupplierId = await this.ledger.consignmentSupplierOf(tx, companyId, warehouseId);
+        if (consignmentSupplierId !== null) poolWarehouseId = warehouseId;
+      }
+
+      const costs = await tx.itemCost.findMany({
+        where: { tenantId, companyId, itemId: { in: itemIds }, poolWarehouseId },
+        select: { itemId: true, avgCost: true },
+      });
+      const costByItem = new Map(costs.map((cost) => [cost.itemId.toString(), cost.avgCost]));
+
+      const historyFor = async (forSupplier: boolean) => {
+        const supplierFilter =
+          forSupplier && supplierId !== null ? Prisma.sql`AND pi.supplier_id = ${supplierId}` : Prisma.empty;
+        return tx.$queryRaw<PurchasePriceHintHistoryRow[]>(Prisma.sql`
+          WITH ranked AS (
+            SELECT
+              pil.item_id,
+              pi.supplier_id,
+              pi.invoice_date,
+              pi.invoice_no,
+              p.name_ar AS supplier_name_ar,
+              p.name_en AS supplier_name_en,
+              pil.net_amount,
+              pil.qty_base,
+              ROW_NUMBER() OVER (
+                PARTITION BY pil.item_id
+                ORDER BY pi.invoice_date DESC, pi.id DESC, pil.id DESC
+              ) AS price_rank
+            FROM purchase_invoice_lines pil
+            JOIN purchase_invoices pi
+              ON pi.id = pil.invoice_id AND pi.tenant_id = pil.tenant_id
+            JOIN parties p
+              ON p.id = pi.supplier_id AND p.tenant_id = pi.tenant_id
+            WHERE pil.tenant_id = ${tenantId}
+              AND pi.tenant_id = ${tenantId}
+              AND p.tenant_id = ${tenantId}
+              AND pi.company_id = ${companyId}
+              AND pi.status = 'POSTED'
+              AND pil.qty_base > 0
+              AND pil.item_id IN (${Prisma.join(itemIds)})
+              AND ${branchSql(Prisma.raw('pi.branch_id'))}
+              ${supplierFilter}
+          )
+          SELECT
+            item_id AS itemId,
+            supplier_id AS supplierId,
+            invoice_date AS invoiceDate,
+            invoice_no AS invoiceNo,
+            supplier_name_ar AS supplierNameAr,
+            supplier_name_en AS supplierNameEn,
+            net_amount AS netAmount,
+            qty_base AS qtyBase
+          FROM ranked
+          WHERE price_rank = 1
+        `);
+      };
+
+      const latestHistory = await historyFor(false);
+      const supplierHistory = supplierId === null ? [] : await historyFor(true);
+      const latestByItem = new Map(latestHistory.map((row) => [row.itemId.toString(), row]));
+      const supplierHistoryByItem = new Map(supplierHistory.map((row) => [row.itemId.toString(), row]));
+      const toHistoryHint = (
+        row: PurchasePriceHintHistoryRow | undefined,
+        factorToBase: Decimal,
+      ): PurchasePriceHintHistoryDto | null => {
+        if (!row) return null;
+        return {
+          unitPrice: round6(new Decimal(row.netAmount).div(row.qtyBase).mul(factorToBase)).toString(),
+          date: row.invoiceDate.toISOString().slice(0, 10),
+          supplierName: row.supplierNameAr,
+          supplierNameEn: row.supplierNameEn,
+          invoiceDocNo: row.invoiceNo,
+        };
+      };
+
+      return {
+        lines: dto.lines.map((line) => {
+          const item = itemsById.get(line.itemId);
+          if (!item) throw DomainError.notFound('Item', line.itemId);
+          const unit = line.itemUnitId
+            ? item.units.find((itemUnit) => itemUnit.id.toString() === line.itemUnitId)
+            : item.units.find((itemUnit) => itemUnit.unitId === item.baseUnitId);
+          if (!unit) throw DomainError.notFound('ItemUnit', line.itemUnitId ?? item.baseUnitId.toString());
+          const key = item.id.toString();
+          const latest = latestByItem.get(key);
+          const fromSupplier = supplierHistoryByItem.get(key);
+          const avgCost = costByItem.get(key);
+          return {
+            itemId: key,
+            itemUnitId: line.itemUnitId ?? null,
+            lastPurchase: toHistoryHint(latest, unit.factorToBase),
+            lastFromSupplier: toHistoryHint(fromSupplier, unit.factorToBase),
+            avgCost: avgCost === undefined ? null : round6(new Decimal(avgCost).mul(unit.factorToBase)).toString(),
+          };
+        }),
+      };
     });
   }
 

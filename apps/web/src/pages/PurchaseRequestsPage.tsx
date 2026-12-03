@@ -14,7 +14,7 @@ import {
 import { DatePicker } from '../components/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
 import { formatDate } from '../format/date';
-import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import {
@@ -45,6 +45,7 @@ import {
 import { useAuth } from '../auth/AuthContext';
 import { PERMISSIONS } from '../auth/permissions';
 import { DocField, DocFields, DocLayout, DocValue, useDocShortcuts } from '../components/DocLayout';
+import { PurchasePriceHint, PurchasePriceHintsProvider } from '../components/PurchasePriceHints';
 import { GridHint } from '../components/GridHint';
 import {
   enterTo,
@@ -548,12 +549,14 @@ function RequestEditor({
         </DocField>
       </DocFields>
 
-      <RequestLinesGrid
-        lines={lines}
-        onChange={setLines}
-        itemOptions={itemOptions}
-        onItemSearch={items.onSearch}
-      />
+      <PurchasePriceHintsProvider lines={lines}>
+        <RequestLinesGrid
+          lines={lines}
+          onChange={setLines}
+          itemOptions={itemOptions}
+          onItemSearch={items.onSearch}
+        />
+      </PurchasePriceHintsProvider>
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
         {t('procurement.noEffectHint')}
       </Typography.Text>
@@ -680,7 +683,8 @@ function RequestLinesGrid({
           </thead>
           <tbody>
             {lines.map((l, row) => (
-              <tr key={l.key}>
+              <Fragment key={l.key}>
+              <tr>
                 <td className="row-no">{row + 1}</td>
                 <td {...cellProps(row, COL_ITEM)}>
                   <GridSelect
@@ -759,6 +763,17 @@ function RequestLinesGrid({
                   )}
                 </td>
               </tr>
+              <tr className="invoice-line-hint-row">
+                <td colSpan={7}>
+                  <PurchasePriceHint
+                    itemId={l.itemId}
+                    itemUnitId={l.itemUnitId}
+                    showSupplier={false}
+                    onUseLastPurchase={(estimatedPrice) => update(l.key, { estimatedPrice })}
+                  />
+                </td>
+              </tr>
+              </Fragment>
             ))}
           </tbody>
         </table>
