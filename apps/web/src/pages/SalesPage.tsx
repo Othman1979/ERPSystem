@@ -1443,6 +1443,8 @@ function ReturnsTab() {
     queryFn: ({ signal }) => salesControllerGetReturn(editId!, { signal }).then((r) => r.data),
     enabled: !!editId,
     refetchOnMount: 'always',
+    refetchOnWindowFocus: false,
+    staleTime: Infinity,
   });
 
   const invalidate = () => invalidateStockDocument(queryClient, 'salesReturn');
@@ -1714,18 +1716,18 @@ function ReturnForm({
     cashAccountId: string | null;
     reason: string | null;
     costCenterId: string | null;
-    lines: { originalLineId: string; qty: string }[];
+    lines: { originalLineId: string; qty: string; qtyBase: string }[];
   };
 }) {
   const { t } = useTranslation();
   const [apiMessage, contextHolder] = message.useMessage();
   const [invoiceId, setInvoiceId] = useState<string | undefined>(initialReturn?.originalInvoiceId);
-  const [returnDate, setReturnDate] = useState<Dayjs>(() => initialReturn ? dayjs(initialReturn.returnDate) : dayjs());
+  const [returnDate, setReturnDate] = useState<Dayjs>(() => initialReturn ? dayjs(initialReturn.returnDate.slice(0, 10)) : dayjs());
   const [refundType, setRefundType] = useState<'CASH' | 'CREDIT'>(initialReturn?.refundType ?? 'CREDIT');
   const [cashAccountId, setCashAccountId] = useState<string | undefined>(initialReturn?.cashAccountId ?? undefined);
   const [reason, setReason] = useState(initialReturn?.reason ?? '');
   const [qtyByLine, setQtyByLine] = useState<Record<string, string>>(() =>
-    Object.fromEntries((initialReturn?.lines ?? []).map((line) => [line.originalLineId, line.qty])),
+    Object.fromEntries((initialReturn?.lines ?? []).map((line) => [line.originalLineId, line.qtyBase])),
   );
   const costCenters = useCostCenters();
   const [costCenterId, setCostCenterId] = useState<string | undefined>(initialReturn?.costCenterId ?? undefined);

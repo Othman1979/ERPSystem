@@ -367,6 +367,32 @@ describe('SalesPage draft invoice edit', () => {
 });
 
 describe('SalesPage draft return edit', () => {
+  it('resaves a pack return using its base quantity', async () => {
+    const packReturn = {
+      ...DRAFT_RETURN,
+      lines: DRAFT_RETURN.lines.map((line) => ({ ...line, qty: '2', qtyBase: '24' })),
+    };
+    liveRefreshMocks.rows = [packReturn];
+    liveRefreshMocks.getReturn.mockResolvedValueOnce(ok(packReturn));
+    await renderPage('/sales');
+    const tab = [...host.querySelectorAll<HTMLElement>('.ant-tabs-tab')].find(
+      (element) => element.textContent?.trim() === i18n.t('sales.returns'),
+    );
+    act(() => tab!.querySelector<HTMLElement>('.ant-tabs-tab-btn')!.click());
+    await settle();
+    act(() => host.querySelector<HTMLButtonElement>('.ant-tabs-tabpane-active button[aria-label="Edit"]')!.click());
+    await settle();
+    const save = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      button.textContent?.includes(i18n.t('common.saveDraft')),
+    )!;
+    act(() => save.click());
+    await settle();
+    expect(liveRefreshMocks.updateReturn).toHaveBeenCalledWith(
+      'return-1',
+      expect.objectContaining({ lines: [{ originalLineId: 'sales-line-1', qty: '24' }] }),
+    );
+  });
+
   it('shows the pencil only for drafts with return permission and saves through PUT', async () => {
     liveRefreshMocks.rows = [
       DRAFT_RETURN,

@@ -284,6 +284,12 @@ function AdjustmentsTab() {
   const openEdit = async (id: string) => {
     const { data } = await stockDocumentsControllerGetAdjustment(id);
     setEditTarget(data);
+    form.setFieldsValue({
+      adjustmentType: data.adjustmentType,
+      adjustmentDate: dayjs(data.adjustmentDate.slice(0, 10)),
+      warehouseId: data.warehouseId,
+      description: data.description ?? '',
+    });
     setLines(data.lines.map((line, index) => ({
       key: index + 1,
       itemId: line.itemId,
@@ -328,7 +334,7 @@ function AdjustmentsTab() {
               requiredMark={false}
               initialValues={editTarget ? {
                 adjustmentType: editTarget.adjustmentType,
-                adjustmentDate: dayjs(editTarget.adjustmentDate),
+                adjustmentDate: dayjs(editTarget.adjustmentDate.slice(0, 10)),
                 warehouseId: editTarget.warehouseId,
                 description: editTarget.description ?? undefined,
               } : { adjustmentType: 'IN', adjustmentDate: dayjs() }}
@@ -612,6 +618,12 @@ function TransfersTab() {
   const openEdit = async (id: string) => {
     const { data } = await stockDocumentsControllerGetTransfer(id);
     setEditTarget(data);
+    form.setFieldsValue({
+      transferDate: dayjs(data.transferDate.slice(0, 10)),
+      fromWarehouseId: data.fromWarehouseId,
+      toWarehouseId: data.toWarehouseId,
+      description: data.description ?? '',
+    });
     setLines(data.lines.map((line, index) => ({
       key: index + 1,
       itemId: line.itemId,
@@ -653,7 +665,7 @@ function TransfersTab() {
               onFinish={(v) => editTarget ? update.mutate({ id: editTarget.id, values: v }) : create.mutate(v)}
               requiredMark={false}
               initialValues={editTarget ? {
-                transferDate: dayjs(editTarget.transferDate),
+                transferDate: dayjs(editTarget.transferDate.slice(0, 10)),
                 fromWarehouseId: editTarget.fromWarehouseId,
                 toWarehouseId: editTarget.toWarehouseId,
                 description: editTarget.description ?? undefined,

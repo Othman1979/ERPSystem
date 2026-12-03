@@ -251,9 +251,9 @@ export class TransfersService {
       },
     });
     if (!head) throw DomainError.notFound('StockTransfer', id.toString());
-    if (head.status !== 'DRAFT') throw new DomainError(ErrorCode.CONFLICT, 'Only draft transfers can be modified');
     assertBranchAllowed(head.fromWarehouse.branchId);
     assertBranchAllowed(head.toWarehouse.branchId);
+    if (head.status !== 'DRAFT') throw new DomainError(ErrorCode.CONFLICT, 'Only draft transfers can be modified');
     const { fromId, toId } = await this.prepareInput(db, tenantId, companyId, dto, {
       from: head.fromWarehouse.branchId,
       to: head.toWarehouse.branchId,
