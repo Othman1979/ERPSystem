@@ -26,7 +26,7 @@ import {
 } from 'antd';
 import { DatePicker } from '../components/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
@@ -35,6 +35,7 @@ import { useEntryDraft } from '../hooks/useEntryDraft';
 import { useDocumentLock } from '../hooks/useDocumentLock';
 import { useDocumentLockStatus } from '../hooks/useDocumentLockStatus';
 import { DocumentLockBanner } from '../components/DocumentLockBanner';
+import { EditRowButton } from '../components/EditRowButton';
 import { AccountFormDialog } from '../components/AccountFormDialog';
 import { PartyFormDialog } from '../components/PartyFormDialog';
 import {
@@ -66,6 +67,7 @@ import {
   journalControllerList,
   journalControllerPost,
   journalControllerReverse,
+  journalControllerUpdateDraft,
   type JournalControllerListSort,
   type JournalControllerListStatus,
   type JournalControllerListVoucherType,
@@ -154,14 +156,48 @@ export function JournalPage() {
   const [reverseTarget, setReverseTarget] = useState<JournalEntry | null>(null);
   // ADR-039: a posted manual entry opened in the entry form for a direct edit.
   const [amendTarget, setAmendTarget] = useState<JournalEntry | null>(null);
+  const [amendMode, setAmendMode] = useState<'amend' | 'draft'>('amend');
+  const [draftEditRequestedId, setDraftEditRequestedId] = useState<string | null>(null);
+  const draftEditStartedId = useRef<string | null>(null);
+  const draftRefreshStartedId = useRef<string | null>(null);
+  const [draftFreshReady, setDraftFreshReady] = useState(true);
   const editLock = useDocumentLock('JOURNAL_ENTRY', amendTarget?.id, !!amendTarget);
-  useEffect(() => {
-    if (editLock.state.status !== 'locked' || !amendTarget) return;
-    setEntryId(amendTarget.id);
-    setAmendTarget(null);
-  }, [amendTarget, editLock.state]);
   const [reverseDate, setReverseDate] = useState<Dayjs | null>(null);
   const [apiMessage, contextHolder] = message.useMessage();
+  useEffect(() => {
+    if (!amendTarget) return;
+    if (amendMode === 'draft' && editLock.state.status === 'held') {
+      const id = amendTarget.id;
+      if (draftRefreshStartedId.current === id) return;
+      draftRefreshStartedId.current = id;
+      void journalControllerGet(id)
+        .then(({ data }) => {
+          if (draftRefreshStartedId.current !== id) return;
+          setAmendTarget(data);
+          setNewDate(dayjs(data.entryDate.slice(0, 10)));
+          setNewVoucherType(data.voucherType ?? 'JOURNAL');
+          setNewDescription(data.description ?? '');
+          setLines(
+            data.lines.map((line, index) => ({
+              key: index + 1,
+              accountId: line.accountId,
+              debit: line.debit,
+              credit: line.credit,
+              description: line.description ?? undefined,
+              partyId: line.partyId ?? undefined,
+              partyType: line.partyType ?? undefined,
+              costCenterId: line.costCenterId ?? undefined,
+            })),
+          );
+          setDraftFreshReady(true);
+        })
+        .catch(() => apiMessage.error(t('errors.INTERNAL')));
+      return;
+    }
+    if (editLock.state.status !== 'locked') return;
+    setEntryId(amendTarget.id);
+    setAmendTarget(null);
+  }, [amendMode, amendTarget, apiMessage, editLock.state, t]);
 
   // ---- new-entry form state ----
   const [newDate, setNewDate] = useState<Dayjs>(dayjs());
@@ -324,6 +360,9 @@ export function JournalPage() {
     };
     setEntryId(null);
     setAmendTarget(null);
+    setDraftEditRequestedId(null);
+    draftEditStartedId.current = null;
+    draftRefreshStartedId.current = null;
     setNewDate(date);
     setNewVoucherType(voucherType);
     setNewDescription('');
@@ -338,6 +377,16 @@ export function JournalPage() {
   useNewFromUrl(() => openNew('JOURNAL'));
 
   const openEntry = (id: string) => {
+    setDraftEditRequestedId(null);
+    draftEditStartedId.current = null;
+    draftRefreshStartedId.current = null;
+    setEntryId(id);
+    setScreen('entry');
+  };
+
+  const requestDraftEdit = (id: string) => {
+    draftEditStartedId.current = null;
+    setDraftEditRequestedId(id);
     setEntryId(id);
     setScreen('entry');
   };
@@ -346,10 +395,16 @@ export function JournalPage() {
     setScreen('list');
     setEntryId(null);
     setAmendTarget(null);
+    setDraftEditRequestedId(null);
+    draftEditStartedId.current = null;
+    draftRefreshStartedId.current = null;
   };
 
-  const startAmend = (e: JournalEntry) => {
+  const startAmend = useCallback((e: JournalEntry, mode: 'amend' | 'draft' = 'amend') => {
     setAmendTarget(e);
+    setAmendMode(mode);
+    draftRefreshStartedId.current = null;
+    setDraftFreshReady(mode !== 'draft');
     // The API's date is midnight UTC: take the calendar day, not the local instant.
     setNewDate(dayjs(e.entryDate.slice(0, 10)));
     setNewVoucherType(e.voucherType ?? 'JOURNAL');
@@ -370,7 +425,20 @@ export function JournalPage() {
     setMissingCentre(null);
     setEntryId(null);
     setGridFocus((g) => g + 1);
-  };
+  }, []);
+
+  useEffect(() => {
+    if (
+      !draftEditRequestedId ||
+      detail?.id !== draftEditRequestedId ||
+      draftEditStartedId.current === draftEditRequestedId
+    ) {
+      return;
+    }
+    draftEditStartedId.current = draftEditRequestedId;
+    setDraftEditRequestedId(null);
+    startAmend(detail, 'draft');
+  }, [detail, draftEditRequestedId, startAmend]);
 
   const sentLines = () =>
     filledLines(lines).map((l) => ({
@@ -432,6 +500,33 @@ export function JournalPage() {
       ),
   });
 
+  const updateDraft = useMutation({
+    mutationFn: (id: string) =>
+      journalControllerUpdateDraft(
+        id,
+        {
+          entryDate: newDate.format('YYYY-MM-DD'),
+          description: newDescription || undefined,
+          voucherType: newVoucherType,
+          lines: sentLines(),
+        },
+        { headers: editLock.headers },
+      ),
+    onSuccess: (res) => {
+      apiMessage.success(t('common.saved'));
+      invalidate();
+      setAmendTarget(null);
+      setEntryId(res.data.id);
+    },
+    onError: (err) =>
+      apiMessage.error(
+        errorText(err, (line) => {
+          const sent = filledLines(lines)[line - 1];
+          return sent ? lines.indexOf(sent) + 1 : undefined;
+        }),
+      ),
+  });
+
   const saveNew = () => {
     // The check below is incomplete until the account mappings load (Ctrl+S too).
     if (!partyRules.ready) return;
@@ -448,8 +543,12 @@ export function JournalPage() {
       apiMessage.error(lineProblemText(t, problem));
       return;
     }
-    if (amendTarget) amendEntry.mutate(amendTarget.id);
-    else createDraft.mutate();
+    if (amendTarget) {
+      if (amendMode === 'draft') updateDraft.mutate(amendTarget.id);
+      else amendEntry.mutate(amendTarget.id);
+    } else {
+      createDraft.mutate();
+    }
   };
 
   const postEntry = useMutation({
@@ -602,6 +701,9 @@ export function JournalPage() {
             actions: (entry) =>
               entry.status === 'DRAFT' ? (
                 <Space>
+                  {can(PERMISSIONS.JOURNAL_MANAGE) && can(PERMISSIONS.JOURNAL_POST) && (
+                    <EditRowButton onClick={() => requestDraftEdit(entry.id)} />
+                  )}
                   <Popconfirm title={t('journal.confirmPost')} onConfirm={() => postEntry.mutate(entry.id)}>
                     <Button size="small" type="primary">
                       {t('journal.post')}
@@ -675,6 +777,9 @@ export function JournalPage() {
                 <Space onClick={(ev) => ev.stopPropagation()}>
                   {e.status === 'DRAFT' && (
                     <>
+                      {can(PERMISSIONS.JOURNAL_MANAGE) && can(PERMISSIONS.JOURNAL_POST) && (
+                        <EditRowButton onClick={() => requestDraftEdit(e.id)} />
+                      )}
                       <Popconfirm
                         title={t('journal.confirmPost')}
                         onConfirm={() => postEntry.mutate(e.id)}
@@ -725,7 +830,7 @@ export function JournalPage() {
       <DocLayout
         title={
           amendTarget
-            ? t('journal.amendTitle')
+            ? t(amendMode === 'draft' ? 'common.edit' : 'journal.amendTitle')
             : isNew
               ? t('journal.newEntry')
               : t(VOUCHER_TYPE_LABEL[entry?.voucherType ?? 'JOURNAL'])
@@ -738,16 +843,17 @@ export function JournalPage() {
             <Button
               type="primary"
               icon={<SaveOutlined />}
-              loading={createDraft.isPending || amendEntry.isPending}
+              loading={createDraft.isPending || amendEntry.isPending || updateDraft.isPending}
               disabled={
                 !partyRules.ready ||
+                (amendTarget !== null && amendMode === 'draft' && !draftFreshReady) ||
                 (amendTarget !== null &&
                   editLock.state.status !== 'held' &&
                   editLock.state.status !== 'reconnecting')
               }
               onClick={saveNew}
             >
-              {amendTarget ? t('journal.saveAmend') : t('journal.saveDraft')}
+              {amendTarget && amendMode === 'amend' ? t('journal.saveAmend') : t('journal.saveDraft')}
               <span className="doc-kbd">Ctrl+S</span>
             </Button>
           ) : (
@@ -755,6 +861,19 @@ export function JournalPage() {
               <>
                 {entry.status === 'DRAFT' && (
                   <>
+                    {can(PERMISSIONS.JOURNAL_MANAGE) && can(PERMISSIONS.JOURNAL_POST) && (
+                      <Tooltip title={lockActionTooltip}>
+                        <span>
+                          <Button
+                            icon={<EditOutlined />}
+                            disabled={lockedByOther}
+                            onClick={() => startAmend(entry, 'draft')}
+                          >
+                            {t('common.edit')}
+                          </Button>
+                        </span>
+                      </Tooltip>
+                    )}
                     <Tooltip title={lockActionTooltip}>
                       <span>
                         <Popconfirm
@@ -829,7 +948,7 @@ export function JournalPage() {
               <GridSelect
                 value={newVoucherType}
                 onChange={setNewVoucherType}
-                disabled={!!amendTarget}
+                disabled={!!amendTarget && amendMode === 'amend'}
                 options={VOUCHER_TYPES.map((vt) => ({
                   value: vt,
                   label: t(VOUCHER_TYPE_LABEL[vt]),

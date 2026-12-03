@@ -58,7 +58,17 @@ const DRAFT_INVOICE = {
   invoiceDiscountType: null,
   invoiceDiscountValue: null,
   costCenterId: null,
-  lines: [],
+  lines: [
+    {
+      id: 'sales-line-1',
+      lineNo: 1,
+      itemId: 'item-1',
+      item: { id: 'item-1', code: 'ITEM-1', nameAr: 'Item 1', nameEn: 'Item 1', baseUnitId: 'unit-1', itemKind: 'STOCKED' },
+      qtyBase: '3',
+      unitPrice: '12.000000',
+      discountPct: '0',
+    },
+  ],
   einvoice: null,
 };
 const liveRefreshMocks = vi.hoisted(() => ({
@@ -67,6 +77,7 @@ const liveRefreshMocks = vi.hoisted(() => ({
   acquire: vi.fn(),
   heartbeat: vi.fn(),
   release: vi.fn(),
+  rows: [] as Record<string, unknown>[],
 }));
 vi.mock('@erp/api-client', async (original) => ({
   ...(await original<typeof import('@erp/api-client')>()),
@@ -116,7 +127,7 @@ vi.mock('../hooks/usePagedQuery', async (original) => ({
   ...(await original<typeof import('../hooks/usePagedQuery')>()),
   usePagedQuery: () => ({
     query: { isLoading: false, isError: false, isSuccess: true, data: { items: [], total: 0 } },
-    rows: [],
+    rows: liveRefreshMocks.rows,
     total: 0,
     search: '',
     setSearch: () => undefined,
@@ -158,6 +169,7 @@ afterEach(() => {
 
 beforeEach(() => {
   liveRefreshMocks.holder = null;
+  liveRefreshMocks.rows = [];
   liveRefreshMocks.getInvoice.mockReset().mockImplementation(() => ok(DRAFT_INVOICE));
   liveRefreshMocks.acquire.mockReset().mockResolvedValue({});
   liveRefreshMocks.heartbeat.mockReset().mockResolvedValue({});
@@ -300,5 +312,25 @@ describe('SalesPage live document locks', () => {
       await vi.advanceTimersByTimeAsync(30_000);
     });
     expect(liveRefreshMocks.getInvoice).not.toHaveBeenCalled();
+  });
+});
+
+describe('SalesPage draft invoice edit', () => {
+  it('shows a pencil only for drafts and opens the invoice form', async () => {
+    liveRefreshMocks.rows = [
+      DRAFT_INVOICE,
+      { ...DRAFT_INVOICE, id: 'invoice-posted', invoiceNo: 'SI-POSTED', status: 'POSTED' },
+    ];
+    await renderPage('/sales');
+    expect(host.querySelectorAll('button[aria-label="Edit"]')).toHaveLength(1);
+
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!.click());
+    await settle();
+    expect(liveRefreshMocks.acquire).toHaveBeenCalledWith(
+      'SALES_INVOICE',
+      'invoice-1',
+      expect.objectContaining({ headers: expect.any(Object) }),
+    );
+    expect([...host.querySelectorAll<HTMLInputElement>('input')].some((input) => input.value === '3')).toBe(true);
   });
 });

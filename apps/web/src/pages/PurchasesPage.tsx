@@ -42,6 +42,7 @@ import {
 } from '../components/GridSelect';
 import { PageHeader } from '../components/PageHeader';
 import { ResponsiveTable } from '../components/ResponsiveTable';
+import { EditRowButton } from '../components/EditRowButton';
 import { tableLocale } from '../components/QueryState';
 import { DocField, DocFields, DocLayout, DocValue, useDocShortcuts } from '../components/DocLayout';
 import { ListToolbar } from '../components/ListToolbar';
@@ -258,7 +259,7 @@ function PurchaseInvoicesTab() {
   const lockStatus = useDocumentLockStatus('PURCHASE_INVOICE', invoiceId, screen === 'view');
   const lockedByOther = !!lockStatus.data?.holder && !lockStatus.data.holder.mine;
   const lockActionTooltip = lockedByOther ? t('common.documentLockActionDisabled') : undefined;
-  const { me: currentUser, companyId } = useAuth();
+  const { can, me: currentUser, companyId } = useAuth();
   const lockHeaders = documentLockHeaders();
   useEffect(() => {
     if (screen !== 'view' || !invoiceId || detailLoading || !detail || detail.status === 'DRAFT') return;
@@ -370,9 +371,29 @@ function PurchaseInvoicesTab() {
         <Tag color={v === 'POSTED' ? 'green' : 'default'}>{t(`common.${v === 'POSTED' ? 'posted' : 'draft'}`)}</Tag>
       ),
     },
+    {
+      title: t('common.actions'),
+      key: 'actions',
+      width: 72,
+      render: (_: unknown, invoice: PurchaseInvoiceListItemDto) => (
+        <span onClick={(e) => e.stopPropagation()}>
+          {invoice.status === 'DRAFT' && !invoice.purchaseOrderId && can(PERMISSIONS.PURCHASE_MANAGE) && (
+            <EditRowButton
+              onClick={() => {
+                setInvoiceId(invoice.id);
+                setScreen('form');
+              }}
+            />
+          )}
+        </span>
+      ),
+    },
   ];
 
   if (screen === 'form') {
+    if (invoiceId && (detailLoading || !detail)) {
+      return <div className="doc-section" role="status">{t('common.loading')}</div>;
+    }
     return (
       <PurchaseInvoiceForm
         lookups={lookups}
@@ -496,6 +517,15 @@ function PurchaseInvoicesTab() {
             <span>{t(`purchases.${invoice.paymentType}`)}</span>,
             <span>{t('purchases.paid')}: {amountCell(invoice.paidAmount)}</span>,
           ],
+          actions: (invoice) =>
+            invoice.status === 'DRAFT' && can(PERMISSIONS.PURCHASE_MANAGE) ? (
+              <EditRowButton
+                onClick={() => {
+                  setInvoiceId(invoice.id);
+                  setScreen('form');
+                }}
+              />
+            ) : null,
         }}
       />
     </div>
