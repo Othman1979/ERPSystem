@@ -652,9 +652,11 @@ export class PostingService {
       orderBy: { periodNo: 'asc' },
     });
     if (!period) {
+      const dateOnly = date.toISOString().slice(0, 10);
       throw new DomainError(
-        ErrorCode.PERIOD_CLOSED,
-        `No fiscal period covers ${date.toISOString().slice(0, 10)}`,
+        ErrorCode.FISCAL_PERIOD_MISSING,
+        `No fiscal period covers ${dateOnly}`,
+        { date: dateOnly },
       );
     }
     // DB-20: re-read the status under a shared lock held to COMMIT. A concurrent

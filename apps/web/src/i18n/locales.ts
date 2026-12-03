@@ -2461,6 +2461,8 @@ export const ar = {
       'لا يُدخل حساب المخزون في القيد الافتتاحي؛ أدخل البضاعة بتسوية مخزون من نوع «افتتاحي»',
     BACKDATED_STOCK_POSTING: 'لا يمكن الترحيل بتاريخ سابق',
     COMPANY_NOT_ALLOWED: 'لا تملك صلاحية على هذه الشركة',
+    FISCAL_PERIOD_MISSING:
+      'لا توجد سنة مالية تغطي تاريخ المستند. أنشئ السنة المالية من المحاسبة ← السنوات المالية',
     PERIOD_CLOSED: 'الفترة المالية مغلقة',
     YEAR_HAS_DRAFTS: 'لا يمكن إقفال السنة قبل ترحيل مستنداتها المسودة أو حذفها',
     BANK_STATEMENT_NOT_DRAFT: 'كشف البنك مسوّى؛ أعد فتحه أولاً',
@@ -5057,6 +5059,8 @@ export const en: typeof ar = {
       'The inventory account is not entered in the opening entry; enter stock with an "Opening" stock adjustment',
     BACKDATED_STOCK_POSTING: 'Cannot post with a past date',
     COMPANY_NOT_ALLOWED: 'You do not have access to this company',
+    FISCAL_PERIOD_MISSING:
+      'No fiscal year covers the document date. Create it in Accounting → Fiscal Years',
     PERIOD_CLOSED: 'Fiscal period is closed',
     YEAR_HAS_DRAFTS: 'Draft documents must be posted or removed before the year can close',
     BANK_STATEMENT_NOT_DRAFT: 'The bank statement is reconciled; reopen it first',
