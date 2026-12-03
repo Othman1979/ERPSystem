@@ -28,12 +28,16 @@ import {
   stockDocumentsControllerCreateTransfer,
   stockDocumentsControllerDeleteAdjustment,
   stockDocumentsControllerDeleteTransfer,
+  stockDocumentsControllerGetAdjustment,
+  stockDocumentsControllerGetTransfer,
   stockDocumentsControllerListAdjustments,
   stockDocumentsControllerListTransfers,
   stockDocumentsControllerPostAdjustment,
   stockDocumentsControllerPostTransfer,
   stockDocumentsControllerReverseAdjustment,
   stockDocumentsControllerReverseTransfer,
+  stockDocumentsControllerUpdateAdjustment,
+  stockDocumentsControllerUpdateTransfer,
   stockReportsControllerBalances,
   stockReportsControllerMovements,
   stockReportsControllerValuation,
@@ -41,8 +45,10 @@ import {
 import type {
   CreateStockAdjustmentDtoAdjustmentType,
   StockAdjustmentListItemDto,
+  StockAdjustmentDetailDto,
   StockReportMovementDto,
   StockTransferListItemDto,
+  StockTransferDetailDto,
   StockDocumentsControllerListAdjustmentsSort,
   StockDocumentsControllerListTransfersSort,
 } from '@erp/api-client';
@@ -52,6 +58,9 @@ import { CountsTab } from './stock/CountsTab';
 import { itemOptionsOf, useApiMessage, useLookups, useStockItemPicker } from './stock/stockHooks';
 import { PageHeader } from '../components/PageHeader';
 import { FormSection } from '../components/FormDialog';
+import { EditRowButton } from '../components/EditRowButton';
+import { useAuth } from '../auth/AuthContext';
+import { PERMISSIONS } from '../auth/permissions';
 import { tableLocale } from '../components/QueryState';
 import { ListToolbar } from '../components/ListToolbar';
 import { LoadMore } from '../components/LoadMore';
@@ -149,9 +158,11 @@ function BalancesTab() {
 
 function AdjustmentsTab() {
   const { t } = useTranslation();
+  const { can } = useAuth();
   const queryClient = useQueryClient();
   const { contextHolder, show, ok, apiMessage } = useApiMessage();
   const [modalOpen, setModalOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<StockAdjustmentDetailDto | null>(null);
   const [reverseTarget, setReverseTarget] = useState<AdjustmentRow | null>(null);
   const [reverseDate, setReverseDate] = useState<Dayjs | null>(null);
   const [lines, setLines] = useState<ItemLineDraft[]>([emptyItemLine(1)]);
@@ -202,6 +213,35 @@ function AdjustmentsTab() {
     },
     onError: show,
   });
+  const update = useMutation({
+    mutationFn: (v: {
+      id: string;
+      values: { adjustmentDate: Dayjs; adjustmentType: CreateStockAdjustmentDtoAdjustmentType; warehouseId: string; description?: string };
+    }) =>
+      stockDocumentsControllerUpdateAdjustment(v.id, {
+        adjustmentDate: v.values.adjustmentDate.format('YYYY-MM-DD'),
+        adjustmentType: v.values.adjustmentType,
+        warehouseId: v.values.warehouseId,
+        description: v.values.description || undefined,
+        lines: lines
+          .filter((line): line is ItemLineDraft & { itemId: string; qty: string } => !!line.itemId && line.qty != null)
+          .map((line) => ({
+            itemId: line.itemId,
+            qty: line.qty,
+            unitCost: line.unitCost != null ? line.unitCost : undefined,
+            description: line.description || undefined,
+          })),
+      }),
+    onSuccess: () => {
+      ok('common.saved');
+      setModalOpen(false);
+      setEditTarget(null);
+      form.resetFields();
+      setLines([emptyItemLine(1)]);
+      invalidate();
+    },
+    onError: show,
+  });
 
   const post = useMutation({
     mutationFn: (id: string) => stockDocumentsControllerPostAdjustment(id, { headers: idemHeaders() }),
@@ -238,10 +278,29 @@ function AdjustmentsTab() {
 
   const closeNew = () => {
     setModalOpen(false);
+    setEditTarget(null);
     setLines([emptyItemLine(1)]);
   };
+  const openEdit = async (id: string) => {
+    const { data } = await stockDocumentsControllerGetAdjustment(id);
+    setEditTarget(data);
+    form.setFieldsValue({
+      adjustmentType: data.adjustmentType,
+      adjustmentDate: dayjs(data.adjustmentDate.slice(0, 10)),
+      warehouseId: data.warehouseId,
+      description: data.description ?? '',
+    });
+    setLines(data.lines.map((line, index) => ({
+      key: index + 1,
+      itemId: line.itemId,
+      qty: data.adjustmentType === 'OUT' ? line.qtyOut : line.qtyIn,
+      unitCost: line.unitCost ?? undefined,
+      description: line.description ?? '',
+    })));
+    setModalOpen(true);
+  };
   const submitNew = () => {
-    if (create.isPending) return;
+    if (create.isPending || update.isPending) return;
     const filled = lines.filter((l) => l.itemId && l.qty != null);
     if (filled.length === 0) {
       apiMessage.error(t('stock.minLines'));
@@ -257,12 +316,12 @@ function AdjustmentsTab() {
       <>
         {contextHolder}
         <DocLayout
-          title={t('stock.newAdjustment')}
+          title={editTarget ? t('common.edit') : t('stock.newAdjustment')}
           status="DRAFT"
           onBack={closeNew}
           actions={
-            <Button type="primary" icon={<SaveOutlined />} loading={create.isPending} onClick={submitNew}>
-              {t('common.saveDraft')}
+            <Button type="primary" icon={<SaveOutlined />} loading={create.isPending || update.isPending} onClick={submitNew}>
+              {editTarget ? t('common.save') : t('common.saveDraft')}
               <span className="doc-kbd">Ctrl+S</span>
             </Button>
           }
@@ -271,9 +330,14 @@ function AdjustmentsTab() {
             <Form
               form={form}
               layout="vertical"
-              onFinish={(v) => create.mutate(v)}
+              onFinish={(v) => editTarget ? update.mutate({ id: editTarget.id, values: v }) : create.mutate(v)}
               requiredMark={false}
-              initialValues={{ adjustmentType: 'IN', adjustmentDate: dayjs() }}
+              initialValues={editTarget ? {
+                adjustmentType: editTarget.adjustmentType,
+                adjustmentDate: dayjs(editTarget.adjustmentDate.slice(0, 10)),
+                warehouseId: editTarget.warehouseId,
+                description: editTarget.description ?? undefined,
+              } : { adjustmentType: 'IN', adjustmentDate: dayjs() }}
             >
               <DocFields>
                 <Form.Item name="adjustmentDate" label={t('stock.date')} rules={[{ required: true }]}>
@@ -320,6 +384,8 @@ function AdjustmentsTab() {
           <Button
             type="primary"
             onClick={() => {
+              setEditTarget(null);
+              form.resetFields();
               setLines([emptyItemLine(1)]);
               setModalOpen(true);
             }}
@@ -381,6 +447,9 @@ function AdjustmentsTab() {
               <Space>
                 {row.status === 'DRAFT' ? (
                   <>
+                    {can(PERMISSIONS.STOCK_MOVEMENT) && (
+                      <EditRowButton onClick={() => { void openEdit(row.id).catch(show); }} />
+                    )}
                     <Popconfirm
                       title={t('stock.confirmPost')}
                       onConfirm={() => post.mutate(row.id)}
@@ -438,9 +507,11 @@ function AdjustmentsTab() {
 
 function TransfersTab() {
   const { t } = useTranslation();
+  const { can } = useAuth();
   const queryClient = useQueryClient();
   const { contextHolder, show, ok, apiMessage } = useApiMessage();
   const [modalOpen, setModalOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<StockTransferDetailDto | null>(null);
   const [reverseTarget, setReverseTarget] = useState<TransferRow | null>(null);
   const [reverseDate, setReverseDate] = useState<Dayjs | null>(null);
   const [lines, setLines] = useState<ItemLineDraft[]>([emptyItemLine(1)]);
@@ -485,6 +556,30 @@ function TransfersTab() {
     },
     onError: show,
   });
+  const update = useMutation({
+    mutationFn: (v: {
+      id: string;
+      values: { transferDate: Dayjs; fromWarehouseId: string; toWarehouseId: string; description?: string };
+    }) =>
+      stockDocumentsControllerUpdateTransfer(v.id, {
+        transferDate: v.values.transferDate.format('YYYY-MM-DD'),
+        fromWarehouseId: v.values.fromWarehouseId,
+        toWarehouseId: v.values.toWarehouseId,
+        description: v.values.description || undefined,
+        lines: lines
+          .filter((line): line is ItemLineDraft & { itemId: string; qty: string } => !!line.itemId && line.qty != null)
+          .map((line) => ({ itemId: line.itemId, qty: line.qty })),
+      }),
+    onSuccess: () => {
+      ok('common.saved');
+      setModalOpen(false);
+      setEditTarget(null);
+      form.resetFields();
+      setLines([emptyItemLine(1)]);
+      invalidate();
+    },
+    onError: show,
+  });
   const post = useMutation({
     mutationFn: (id: string) => stockDocumentsControllerPostTransfer(id, { headers: idemHeaders() }),
     onSuccess: () => {
@@ -517,10 +612,27 @@ function TransfersTab() {
 
   const closeNew = () => {
     setModalOpen(false);
+    setEditTarget(null);
     setLines([emptyItemLine(1)]);
   };
+  const openEdit = async (id: string) => {
+    const { data } = await stockDocumentsControllerGetTransfer(id);
+    setEditTarget(data);
+    form.setFieldsValue({
+      transferDate: dayjs(data.transferDate.slice(0, 10)),
+      fromWarehouseId: data.fromWarehouseId,
+      toWarehouseId: data.toWarehouseId,
+      description: data.description ?? '',
+    });
+    setLines(data.lines.map((line, index) => ({
+      key: index + 1,
+      itemId: line.itemId,
+      qty: line.qty,
+    })));
+    setModalOpen(true);
+  };
   const submitNew = () => {
-    if (create.isPending) return;
+    if (create.isPending || update.isPending) return;
     const filled = lines.filter((l) => l.itemId && l.qty != null);
     if (filled.length === 0) {
       apiMessage.error(t('stock.minLines'));
@@ -536,12 +648,12 @@ function TransfersTab() {
       <>
         {contextHolder}
         <DocLayout
-          title={t('stock.newTransfer')}
+          title={editTarget ? t('common.edit') : t('stock.newTransfer')}
           status="DRAFT"
           onBack={closeNew}
           actions={
-            <Button type="primary" icon={<SaveOutlined />} loading={create.isPending} onClick={submitNew}>
-              {t('common.saveDraft')}
+            <Button type="primary" icon={<SaveOutlined />} loading={create.isPending || update.isPending} onClick={submitNew}>
+              {editTarget ? t('common.save') : t('common.saveDraft')}
               <span className="doc-kbd">Ctrl+S</span>
             </Button>
           }
@@ -550,9 +662,14 @@ function TransfersTab() {
             <Form
               form={form}
               layout="vertical"
-              onFinish={(v) => create.mutate(v)}
+              onFinish={(v) => editTarget ? update.mutate({ id: editTarget.id, values: v }) : create.mutate(v)}
               requiredMark={false}
-              initialValues={{ transferDate: dayjs() }}
+              initialValues={editTarget ? {
+                transferDate: dayjs(editTarget.transferDate.slice(0, 10)),
+                fromWarehouseId: editTarget.fromWarehouseId,
+                toWarehouseId: editTarget.toWarehouseId,
+                description: editTarget.description ?? undefined,
+              } : { transferDate: dayjs() }}
             >
               <DocFields>
                 <Form.Item name="transferDate" label={t('stock.date')} rules={[{ required: true }]}>
@@ -592,6 +709,8 @@ function TransfersTab() {
           <Button
             type="primary"
             onClick={() => {
+              setEditTarget(null);
+              form.resetFields();
               setLines([emptyItemLine(1)]);
               setModalOpen(true);
             }}
@@ -652,6 +771,9 @@ function TransfersTab() {
               <Space>
                 {row.status === 'DRAFT' ? (
                   <>
+                    {can(PERMISSIONS.STOCK_MOVEMENT) && (
+                      <EditRowButton onClick={() => { void openEdit(row.id).catch(show); }} />
+                    )}
                     <Popconfirm
                       title={t('stock.confirmPost')}
                       onConfirm={() => post.mutate(row.id)}

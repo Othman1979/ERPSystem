@@ -290,80 +290,85 @@ export class SalesReturnsService {
     });
   }
 
-  async create(dto: CreateSalesReturnDto) {
-    const { tenantId, db } = this.support.tenant();
-    const companyId = await this.support.companyId(db);
-
+  private async assertCashRefundAccount(companyId: bigint, dto: CreateSalesReturnDto): Promise<void> {
     if (dto.refundType === 'CASH' && !dto.cashAccountId) {
       throw new DomainError(ErrorCode.VALIDATION, 'cashAccountId is required for cash refunds');
     }
-    if (dto.cashAccountId) {
-      const acc = await db.account.findFirst({
-        where: {
-          companyId,
-          id: BigInt(dto.cashAccountId),
-          isActive: true,
-          isPostable: true,
-          controlType: { in: ['CASH', 'BANK'] },
-        },
-        select: { id: true },
-      });
-      if (!acc) {
-        throw new DomainError(ErrorCode.VALIDATION, 'cashAccountId must be an active cash/bank account');
-      }
-    }
+    if (!dto.cashAccountId) return;
+    const { db } = this.support.tenant();
+    const account = await db.account.findFirst({
+      where: {
+        companyId,
+        id: BigInt(dto.cashAccountId),
+        isActive: true,
+        isPostable: true,
+        controlType: { in: ['CASH', 'BANK'] },
+      },
+      select: { id: true },
+    });
+    if (!account) throw new DomainError(ErrorCode.VALIDATION, 'cashAccountId must be an active cash/bank account');
+  }
+
+  private async prepareReturn(
+    tx: Prisma.TransactionClient,
+    tenantId: bigint,
+    companyId: bigint,
+    invoiceId: bigint,
+    dto: CreateSalesReturnDto,
+    excludingReturnId?: bigint,
+  ) {
+    const invoice = await tx.salesInvoice.findFirst({
+      where: { id: invoiceId, companyId },
+      include: { lines: true },
+    });
+    if (!invoice) throw DomainError.notFound('SalesInvoice', invoiceId.toString());
+    if (invoice.status !== 'POSTED') throw new DomainError(ErrorCode.VALIDATION, 'Returns require a posted invoice');
+    assertBranchAllowed(invoice.branchId);
+    if (invoice.warehouseId !== null) await this.ledger.consignmentSupplierOf(tx, companyId, invoice.warehouseId);
+    if (dto.costCenterId) await this.costCenters.assertUsable(tx, tenantId, companyId, BigInt(dto.costCenterId));
+    assertRefundType(invoice.paymentType, dto.refundType);
+    const prior = await tx.salesReturnLine.findMany({
+      where: {
+        tenantId,
+        originalLine: { invoiceId: invoice.id },
+        ...(excludingReturnId !== undefined ? { returnId: { not: excludingReturnId } } : {}),
+      },
+      select: {
+        originalLineId: true,
+        qtyBase: true,
+        discountAmount: true,
+        invoiceDiscountShare: true,
+        netAmount: true,
+        taxAmount: true,
+      },
+    });
+    const resolved = computeReturnLines(invoice.lines, dto.lines, returnedByLine(prior));
+    const totals = {
+      netTotal: sum(resolved.map((line) => line.netAmount)),
+      taxTotal: sum(resolved.map((line) => line.taxAmount)),
+      grandTotal: sum(resolved.map((line) => line.lineTotal)),
+    };
+    const recipeIds = new Set(
+      (await tx.item.findMany({
+        where: { companyId, id: { in: [...new Set(resolved.map((line) => line.orig.itemId))] } },
+        select: { id: true, itemKind: true },
+      })).filter((item) => isRecipe(item.itemKind)).map((item) => item.id),
+    );
+    return { invoice, resolved, totals, recipeIds };
+  }
+
+  async create(dto: CreateSalesReturnDto) {
+    const { tenantId, db } = this.support.tenant();
+    const companyId = await this.support.companyId(db);
+    await this.assertCashRefundAccount(companyId, dto);
 
     const { ret, invoiceId } = await db.$transaction(async (tx) => {
       // TRADE-01: lock the original invoice first. Every return of it is
       // created and posted under this lock, so the returned-so-far read below
       // (this transaction's first plain read) sees all of them.
       await tx.$queryRaw`SELECT id FROM sales_invoices WHERE tenant_id = ${tenantId} ${currentCompanySqlFilter()} AND id = ${BigInt(dto.originalInvoiceId)} FOR UPDATE`;
-      const invoice = await tx.salesInvoice.findFirst({
-        where: { id: BigInt(dto.originalInvoiceId), companyId },
-        include: { lines: true },
-      });
-      if (!invoice) throw DomainError.notFound('SalesInvoice', dto.originalInvoiceId);
-      if (invoice.warehouseId !== null) {
-        await this.ledger.consignmentSupplierOf(tx, companyId, invoice.warehouseId);
-      }
-      // Share-lock the header centre before the row that references it (ADR-024 §1.4).
-      if (dto.costCenterId) await this.costCenters.assertUsable(tx, tenantId, companyId, BigInt(dto.costCenterId));
-      if (invoice.status !== 'POSTED') {
-        throw new DomainError(ErrorCode.VALIDATION, 'Returns require a posted invoice');
-      }
-      // A return belongs to its original invoice's branch (ADR-003, TRADE-11).
-      assertBranchAllowed(invoice.branchId);
-      assertRefundType(invoice.paymentType, dto.refundType);
-      // Already-returned qty per original line (all statuses — drafts reserve qty).
-      const prior = await tx.salesReturnLine.findMany({
-        where: { tenantId, originalLine: { invoiceId: invoice.id } },
-        select: {
-          originalLineId: true,
-          qtyBase: true,
-          discountAmount: true,
-          invoiceDiscountShare: true,
-          netAmount: true,
-          taxAmount: true,
-        },
-      });
-      const resolved = computeReturnLines(invoice.lines, dto.lines, returnedByLine(prior));
-      const totals = {
-        netTotal: sum(resolved.map((r) => r.netAmount)),
-        taxTotal: sum(resolved.map((r) => r.taxAmount)),
-        grandTotal: sum(resolved.map((r) => r.lineTotal)),
-      };
-      // ADR-032 §11: a recipe comes back as revenue and tax only. Its line carries no unit cost, so no
-      // cost is reversed or re-derived for it (stock never moved for a recipe).
-      const recipeIds = new Set(
-        (
-          await tx.item.findMany({
-            where: { companyId, id: { in: [...new Set(resolved.map((r) => r.orig.itemId))] } },
-            select: { id: true, itemKind: true },
-          })
-        )
-          .filter((i) => isRecipe(i.itemKind))
-          .map((i) => i.id),
-      );
+      const prepared = await this.prepareReturn(tx, tenantId, companyId, BigInt(dto.originalInvoiceId), dto);
+      const { invoice, resolved, totals, recipeIds } = prepared;
       const created = await tx.salesReturn.create({
         data: {
           tenantId,
@@ -410,6 +415,77 @@ export class SalesReturnsService {
       after: { originalInvoiceId: invoiceId },
     });
     return this.get(ret.id);
+  }
+
+  async update(id: bigint, dto: CreateSalesReturnDto) {
+    const { tenantId, db } = this.support.tenant();
+    const companyId = await this.support.companyId(db);
+    const head = await db.salesReturn.findFirst({
+      where: { id },
+      select: { status: true, originalInvoiceId: true, originalInvoice: { select: { branchId: true } } },
+    });
+    if (!head) throw DomainError.notFound('SalesReturn', id.toString());
+    assertBranchAllowed(head.originalInvoice.branchId);
+    if (head.status !== 'DRAFT') {
+      throw new DomainError(ErrorCode.CONFLICT, 'Only draft sales returns can be modified');
+    }
+    if (BigInt(dto.originalInvoiceId) !== head.originalInvoiceId) {
+      throw new DomainError(ErrorCode.VALIDATION, "A return's original invoice is set when it is created and never changes");
+    }
+    await this.assertCashRefundAccount(companyId, dto);
+
+    await this.support.withRetry(() => db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM sales_invoices WHERE tenant_id = ${tenantId} ${currentCompanySqlFilter()} AND id = ${head.originalInvoiceId} FOR UPDATE`;
+      const [locked] = await tx.$queryRaw<{ id: bigint; status: string }[]>`
+        SELECT id, status FROM sales_returns
+        WHERE tenant_id = ${tenantId} ${currentCompanySqlFilter()} AND id = ${id} FOR UPDATE`;
+      if (!locked) throw DomainError.notFound('SalesReturn', id.toString());
+      if (locked.status !== 'DRAFT') throw new DomainError(ErrorCode.CONFLICT, 'Only draft sales returns can be modified');
+      const prepared = await this.prepareReturn(tx, tenantId, companyId, head.originalInvoiceId, dto, id);
+      const { resolved, totals, recipeIds } = prepared;
+      const before = await tx.salesReturn.findFirst({ where: { id }, include: { lines: { orderBy: { lineNo: 'asc' } } } });
+      if (!before) throw DomainError.notFound('SalesReturn', id.toString());
+      await tx.salesReturn.update({
+        where: { id },
+        data: {
+          returnDate: new Date(dto.returnDate), refundType: dto.refundType,
+          cashAccountId: dto.cashAccountId ? BigInt(dto.cashAccountId) : null,
+          costCenterId: dto.costCenterId ? BigInt(dto.costCenterId) : null,
+          reason: dto.reason ?? null, ...totals, updatedBy: this.support.userId() ?? null,
+        },
+      });
+      await tx.salesReturnLine.deleteMany({ where: { tenantId, returnId: id } });
+      await tx.salesReturnLine.createMany({
+        data: resolved.map((line, index) => ({
+          tenantId, returnId: id, lineNo: index + 1, originalLineId: line.orig.id, itemId: line.orig.itemId,
+          qty: line.qty, qtyBase: line.qtyBase, unitPrice: line.orig.unitPrice, discountPct: line.orig.discountPct,
+          discountAmount: line.discountAmount, invoiceDiscountShare: line.invoiceDiscountShare,
+          netAmount: line.netAmount, taxCategoryId: line.orig.taxCategoryId, taxRate: line.orig.taxRate,
+          taxAmount: line.taxAmount, lineTotal: line.lineTotal,
+          unitCost: recipeIds.has(line.orig.itemId) ? null : line.orig.unitCost,
+        })),
+      });
+      await this.audit.log({
+        action: 'sales_return.update_draft', entityType: 'sales_return', entityId: id,
+        before: {
+          returnDate: before.returnDate.toISOString().slice(0, 10),
+          originalInvoiceId: before.originalInvoiceId.toString(),
+          cashAccountId: before.cashAccountId?.toString() ?? null,
+          costCenterId: before.costCenterId?.toString() ?? null,
+          reason: before.reason,
+          lines: before.lines.map((line) => ({
+            itemId: line.itemId.toString(),
+            originalLineId: line.originalLineId.toString(),
+            qty: line.qty.toString(),
+            qtyBase: line.qtyBase.toString(),
+            unitPrice: line.unitPrice.toString(),
+            unitCost: line.unitCost?.toString() ?? null,
+          })),
+        },
+        after: { returnDate: dto.returnDate, reason: dto.reason ?? null, lines: dto.lines, ...totals },
+      }, tx);
+    }, POSTING_TX_OPTIONS));
+    return this.get(id);
   }
 
   async deleteDraft(id: bigint) {

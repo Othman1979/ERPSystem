@@ -71,13 +71,39 @@ const DRAFT_INVOICE = {
   ],
   einvoice: null,
 };
+const DRAFT_RETURN = {
+  id: 'return-1',
+  returnNo: null,
+  status: 'DRAFT',
+  returnDate: '2026-01-01',
+  originalInvoiceId: 'invoice-1',
+  originalInvoice: { id: 'invoice-1', invoiceNo: null },
+  customer: EXISTING_CUSTOMER,
+  refundType: 'CREDIT',
+  cashAccountId: null,
+  costCenterId: null,
+  reason: 'Damaged',
+  grandTotal: '12.000',
+  lines: [{
+    id: 'return-line-1',
+    originalLineId: 'sales-line-1',
+    qty: '1',
+    qtyBase: '1',
+    lineTotal: '12.000',
+    originalLine: { lineNo: 1 },
+    item: DRAFT_INVOICE.lines[0].item,
+  }],
+};
 const liveRefreshMocks = vi.hoisted(() => ({
   holder: null as null | { userName: string; acquiredAt: string; expiresAt: string; mine: boolean },
   getInvoice: vi.fn(),
+  getReturn: vi.fn(),
+  updateReturn: vi.fn(),
   acquire: vi.fn(),
   heartbeat: vi.fn(),
   release: vi.fn(),
   rows: [] as Record<string, unknown>[],
+  canSalesReturn: true,
 }));
 vi.mock('@erp/api-client', async (original) => ({
   ...(await original<typeof import('@erp/api-client')>()),
@@ -95,6 +121,8 @@ vi.mock('@erp/api-client', async (original) => ({
   warehousesControllerList: () =>
     ok([{ id: 'warehouse-1', code: 'W-1', nameAr: 'مستودع', nameEn: 'Warehouse', isActive: true }]),
   salesControllerListInvoices: () => ok({ items: [], total: 0, page: 1, pageSize: 25 }),
+  salesControllerGetReturn: liveRefreshMocks.getReturn,
+  salesControllerUpdateReturn: liveRefreshMocks.updateReturn,
   salesControllerGetInvoice: liveRefreshMocks.getInvoice,
   documentLocksControllerAcquire: liveRefreshMocks.acquire,
   documentLocksControllerHeartbeat: liveRefreshMocks.heartbeat,
@@ -108,7 +136,7 @@ vi.mock('../hooks/useDocumentLockStatus', () => ({
 }));
 vi.mock('../auth/AuthContext', () => ({
   useAuth: () => ({
-    can: () => true,
+    can: (permission: string) => permission !== 'sales.return' || liveRefreshMocks.canSalesReturn,
     me: { user: { id: 'user-a' }, currentTenant: { tenantId: 'tenant-a' } },
     companyId: 'company-a',
   }),
@@ -170,21 +198,24 @@ afterEach(() => {
 beforeEach(() => {
   liveRefreshMocks.holder = null;
   liveRefreshMocks.rows = [];
+  liveRefreshMocks.canSalesReturn = true;
   liveRefreshMocks.getInvoice.mockReset().mockImplementation(() => ok(DRAFT_INVOICE));
+  liveRefreshMocks.getReturn.mockReset().mockImplementation(() => ok(DRAFT_RETURN));
+  liveRefreshMocks.updateReturn.mockReset().mockImplementation(() => ok(DRAFT_RETURN));
   liveRefreshMocks.acquire.mockReset().mockResolvedValue({});
   liveRefreshMocks.heartbeat.mockReset().mockResolvedValue({});
   liveRefreshMocks.release.mockReset().mockResolvedValue({});
 });
 
 const settle = (ms = 400) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
-async function renderPage(entry: string) {
+async function renderPage(entry: string, client?: QueryClient) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = client ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
   act(() =>
     root!.render(
-      <QueryClientProvider client={client}>
+      <QueryClientProvider client={queryClient}>
         <AntApp>
           <MemoryRouter initialEntries={[entry]}>
             <SalesPage />
@@ -193,7 +224,7 @@ async function renderPage(entry: string) {
       </QueryClientProvider>,
     ),
   );
-  return client;
+  return queryClient;
 }
 function type(input: HTMLInputElement, value: string) {
   act(() => {
@@ -332,5 +363,105 @@ describe('SalesPage draft invoice edit', () => {
       expect.objectContaining({ headers: expect.any(Object) }),
     );
     expect([...host.querySelectorAll<HTMLInputElement>('input')].some((input) => input.value === '3')).toBe(true);
+  });
+});
+
+describe('SalesPage draft return edit', () => {
+  it('refreshes a cached return before opening the edit form', async () => {
+    const staleReturn = { ...DRAFT_RETURN, reason: 'Stale cached reason' };
+    const freshReturn = { ...DRAFT_RETURN, reason: 'Fresh server reason' };
+    liveRefreshMocks.rows = [staleReturn];
+    liveRefreshMocks.getReturn.mockResolvedValueOnce(ok(freshReturn));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['sales-return', staleReturn.id], staleReturn);
+    await renderPage('/sales', client);
+    const tab = [...host.querySelectorAll<HTMLElement>('.ant-tabs-tab')].find(
+      (element) => element.textContent?.trim() === i18n.t('sales.returns'),
+    );
+    act(() => tab!.querySelector<HTMLElement>('.ant-tabs-tab-btn')!.click());
+    await settle();
+    act(() => host.querySelector<HTMLButtonElement>('.ant-tabs-tabpane-active button[aria-label="Edit"]')!.click());
+    await vi.waitFor(
+      () => expect([...host.querySelectorAll<HTMLInputElement>('input')].some((input) => input.value === 'Fresh server reason')).toBe(true),
+      { timeout: 5000, interval: 50 },
+    );
+    expect(liveRefreshMocks.getReturn).toHaveBeenCalledTimes(1);
+  });
+
+  it('resaves a pack return using its base quantity', async () => {
+    const packReturn = {
+      ...DRAFT_RETURN,
+      lines: DRAFT_RETURN.lines.map((line) => ({ ...line, qty: '2', qtyBase: '24' })),
+    };
+    liveRefreshMocks.rows = [packReturn];
+    liveRefreshMocks.getReturn.mockResolvedValueOnce(ok(packReturn));
+    await renderPage('/sales');
+    const tab = [...host.querySelectorAll<HTMLElement>('.ant-tabs-tab')].find(
+      (element) => element.textContent?.trim() === i18n.t('sales.returns'),
+    );
+    act(() => tab!.querySelector<HTMLElement>('.ant-tabs-tab-btn')!.click());
+    await settle();
+    act(() => host.querySelector<HTMLButtonElement>('.ant-tabs-tabpane-active button[aria-label="Edit"]')!.click());
+    await vi.waitFor(() =>
+      expect([...host.querySelectorAll<HTMLButtonElement>('button')].some((button) =>
+        button.textContent?.includes(i18n.t('common.saveDraft')),
+      )).toBe(true),
+    );
+    const save = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      button.textContent?.includes(i18n.t('common.saveDraft')),
+    )!;
+    act(() => save.click());
+    await settle();
+    expect(liveRefreshMocks.updateReturn).toHaveBeenCalledWith(
+      'return-1',
+      expect.objectContaining({ lines: [{ originalLineId: 'sales-line-1', qty: '24' }] }),
+    );
+  });
+
+  it('shows the pencil only for drafts with return permission and saves through PUT', async () => {
+    liveRefreshMocks.rows = [
+      DRAFT_RETURN,
+      { ...DRAFT_RETURN, id: 'return-posted', status: 'POSTED' },
+    ];
+    await renderPage('/sales');
+    const tab = [...host.querySelectorAll<HTMLElement>('.ant-tabs-tab')].find(
+      (element) => element.textContent?.trim() === i18n.t('sales.returns'),
+    );
+    act(() => tab!.querySelector<HTMLElement>('.ant-tabs-tab-btn')!.click());
+    await settle();
+    const activePane = host.querySelector<HTMLElement>('.ant-tabs-tabpane-active')!;
+    expect(activePane.querySelectorAll('button[aria-label="Edit"]')).toHaveLength(1);
+
+    act(() => activePane.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!.click());
+    await vi.waitFor(() =>
+      expect([...host.querySelectorAll<HTMLButtonElement>('button')].some((button) =>
+        button.textContent?.includes(i18n.t('common.saveDraft')),
+      )).toBe(true),
+    );
+    const save = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      button.textContent?.includes(i18n.t('common.saveDraft')),
+    )!;
+    act(() => save.click());
+    await settle();
+    expect(liveRefreshMocks.updateReturn).toHaveBeenCalledWith(
+      'return-1',
+      expect.objectContaining({
+        returnDate: '2026-01-01',
+        originalInvoiceId: 'invoice-1',
+        lines: [{ originalLineId: 'sales-line-1', qty: '1' }],
+      }),
+    );
+  });
+
+  it('hides the pencil when return permission is absent', async () => {
+    liveRefreshMocks.canSalesReturn = false;
+    liveRefreshMocks.rows = [DRAFT_RETURN];
+    await renderPage('/sales');
+    const tab = [...host.querySelectorAll<HTMLElement>('.ant-tabs-tab')].find(
+      (element) => element.textContent?.trim() === i18n.t('sales.returns'),
+    );
+    act(() => tab!.querySelector<HTMLElement>('.ant-tabs-tab-btn')!.click());
+    await settle();
+    expect(host.querySelector('.ant-tabs-tabpane-active button[aria-label="Edit"]')).toBeNull();
   });
 });

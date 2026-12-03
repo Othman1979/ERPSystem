@@ -143,6 +143,13 @@ export class PurchasesController {
     return this.returns.create(dto);
   }
 
+  @Put('purchase-returns/:id')
+  @RequirePermission(PERMISSIONS.PURCHASE_RETURN)
+  @ApiOkResponse({ type: PurchaseReturnDetailDto })
+  updateReturn(@Param('id', ParseIdPipe) id: string, @Body() dto: CreatePurchaseReturnDto) {
+    return this.returns.update(BigInt(id), dto);
+  }
+
   @Delete('purchase-returns/:id')
   @RequirePermission(PERMISSIONS.PURCHASE_RETURN)
   @ApiOkResponse({ type: DeletedDto })
