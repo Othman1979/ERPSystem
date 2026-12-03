@@ -254,11 +254,13 @@ export class PurchaseQuotesService {
    * totals are computed here (ADR-017, tax from the item), never taken from the client.
    */
   receive(id: bigint, dto: ReceivePurchaseQuoteDto) {
-    return this.transition(id, 'receive', ['SENT'], true, async (tx) => {
+    return this.transition(id, 'receive', ['SENT'], true, async (tx, tenantId) => {
       const quote = await tx.purchaseQuote.findFirstOrThrow({
         where: { id },
-        select: { pricesIncludeTax: true, lines: { orderBy: { lineNo: 'asc' } } },
+        select: { supplierId: true, pricesIncludeTax: true, lines: { orderBy: { lineNo: 'asc' } } },
       });
+      const supplierTaxTreatment = await this.parties.assertActiveSupplier(quote.supplierId, tx);
+      const supplierTaxCategory = await ensureSupplierTaxCategory(tx, tenantId, supplierTaxTreatment);
       const prices = new Map<bigint, (typeof dto.lines)[number]>();
       for (const l of dto.lines) {
         const lineId = BigInt(l.lineId);
@@ -277,7 +279,17 @@ export class PurchaseQuotesService {
         tx,
       );
       const priced = quote.lines.map((l) => {
-        const item = resolvePurchaseItem(refs, { itemId: l.itemId.toString(), itemUnitId: l.itemUnitId?.toString() ?? null, qty: l.qty.toString() });
+        const resolvedItem = resolvePurchaseItem(refs, {
+          itemId: l.itemId.toString(),
+          itemUnitId: l.itemUnitId?.toString() ?? null,
+          qty: l.qty.toString(),
+        });
+        if (isZeroTaxSupplier(supplierTaxTreatment) && supplierTaxCategory === null) {
+          throw new DomainError(ErrorCode.INTERNAL, 'The supplier tax category was not created');
+        }
+        const item = isZeroTaxSupplier(supplierTaxTreatment)
+          ? { ...resolvedItem, taxCategoryId: supplierTaxCategory!.id, taxRate: new Decimal(0) }
+          : resolvedItem;
         const p = prices.get(l.id)!;
         return { id: l.id, line: priceLine(item, p.unitPrice, p.discountPct, quote.pricesIncludeTax) };
       });
@@ -287,6 +299,7 @@ export class PurchaseQuotesService {
       }
       return {
         status: 'RECEIVED',
+        supplierTaxTreatment,
         ...documentTotals(priced.map((p) => p.line)),
         supplierRef: dto.supplierRef ?? null,
         ...(dto.validUntil ? { validUntil: new Date(dto.validUntil) } : {}),
