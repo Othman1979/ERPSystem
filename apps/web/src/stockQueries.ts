@@ -24,9 +24,9 @@ export function invalidateStock(client: QueryClient): void {
 export const DOCUMENT_QUERY_KEYS = {
   salesInvoice: [['sales-invoices'], ['sales-invoice']],
   // A return changes its invoice's returned and owed amounts.
-  salesReturn: [['sales-returns'], ['sales-invoices']],
+  salesReturn: [['sales-returns'], ['sales-return'], ['sales-invoices']],
   purchaseInvoice: [['purchase-invoices'], ['purchase-invoice']],
-  purchaseReturn: [['purchase-returns'], ['purchase-invoices']],
+  purchaseReturn: [['purchase-returns'], ['purchase-return'], ['purchase-invoices']],
   goodsNote: [['goods-notes']],
 } satisfies Record<string, QueryKey[]>;
 
