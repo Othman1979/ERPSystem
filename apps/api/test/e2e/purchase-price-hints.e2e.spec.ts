@@ -329,6 +329,7 @@ describe('Purchase price hints', () => {
       itemUnitId: packItemUnitId,
       lastPurchase: {
         unitPrice: '60',
+        unitPriceInclTax: '69.6',
         date: '2026-02-01',
         supplierName: 'المورد الثاني',
         supplierNameEn: 'Supplier Two',
@@ -336,6 +337,7 @@ describe('Purchase price hints', () => {
       },
       lastFromSupplier: {
         unitPrice: '24',
+        unitPriceInclTax: '27.84',
         date: '2026-01-15',
         supplierName: 'المورد الأول',
         supplierNameEn: 'Supplier One',
@@ -345,8 +347,8 @@ describe('Purchase price hints', () => {
     expect(ownerHints.body.lines[1]).toMatchObject({
       itemId,
       itemUnitId: null,
-      lastPurchase: { unitPrice: '10', date: '2026-02-01' },
-      lastFromSupplier: { unitPrice: '4', date: '2026-01-15' },
+      lastPurchase: { unitPrice: '10', unitPriceInclTax: '11.6', date: '2026-02-01' },
+      lastFromSupplier: { unitPrice: '4', unitPriceInclTax: '4.64', date: '2026-01-15' },
       avgCost: '12',
     });
 
@@ -355,7 +357,7 @@ describe('Purchase price hints', () => {
     expect(baseOnlyHints.body.lines[0]).toMatchObject({
       itemId: baseOnlyItemId,
       itemUnitId: null,
-      lastPurchase: { unitPrice: '5', date: '2026-01-05' },
+      lastPurchase: { unitPrice: '5', unitPriceInclTax: '5.8', date: '2026-01-05' },
       avgCost: null,
     });
 
@@ -383,6 +385,7 @@ describe('Purchase price hints', () => {
     expect(bothSupplierHints.status).toBe(200);
     expect(bothSupplierHints.body.lines[0].lastFromSupplier).toMatchObject({
       unitPrice: '60',
+      unitPriceInclTax: '69.6',
       date: '2026-02-01',
       supplierName: 'المورد الثاني',
     });

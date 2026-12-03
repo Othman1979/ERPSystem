@@ -16,6 +16,7 @@ const line = (itemId: string): PurchasePriceHintLine => ({
   itemUnitId: null,
   lastPurchase: {
     unitPrice: '1.25',
+    unitPriceInclTax: '1.45',
     date: '2026-02-01',
     supplierName: 'المورد الثاني',
     supplierNameEn: 'Supplier Two',
@@ -23,6 +24,7 @@ const line = (itemId: string): PurchasePriceHintLine => ({
   },
   lastFromSupplier: {
     unitPrice: '1.5',
+    unitPriceInclTax: '1.74',
     date: '2026-01-15',
     supplierName: 'المورد الأول',
     supplierNameEn: 'Supplier One',
@@ -84,18 +86,28 @@ describe('PurchasePriceHint', () => {
     expect(container.textContent).toContain('Supplier Two');
   });
 
-  it('hides supplier history on requests and copies the last purchase into estimated price', async () => {
+  it.each([
+    { pricesIncludeTax: false, expectedPrice: '1.25' },
+    { pricesIncludeTax: true, expectedPrice: '1.45' },
+  ])('uses the company tax setting for the request price ($pricesIncludeTax)', async ({ pricesIncludeTax, expectedPrice }) => {
     vi.mocked(apiFetchData).mockResolvedValueOnce({ lines: [line('1')] } as never);
     const usePrice = vi.fn();
 
     const container = await renderHints(
       ['1'],
-      <PurchasePriceHint itemId="1" showSupplier={false} onUseLastPurchase={usePrice} />,
+      <PurchasePriceHint
+        itemId="1"
+        showSupplier={false}
+        pricesIncludeTax={pricesIncludeTax}
+        onUseLastPurchase={usePrice}
+      />,
     );
 
     expect(container.textContent).toContain('Last purchase');
     expect(container.textContent).not.toContain('Last from this supplier');
+    expect(container.textContent).toContain('1.250');
+    expect(container.textContent).not.toContain('1.450');
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="Use last price"]')?.click());
-    expect(usePrice).toHaveBeenCalledWith('1.25');
+    expect(usePrice).toHaveBeenCalledWith(expectedPrice);
   });
 });

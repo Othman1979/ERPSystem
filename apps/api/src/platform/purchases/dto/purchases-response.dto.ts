@@ -317,6 +317,9 @@ export class PurchasePriceHintHistoryDto {
   @ApiProperty({ type: 'string', format: 'decimal' })
   unitPrice!: string;
 
+  @ApiProperty({ type: 'string', format: 'decimal' })
+  unitPriceInclTax!: string;
+
   @ApiProperty({ type: 'string', format: 'date' })
   date!: string;
 

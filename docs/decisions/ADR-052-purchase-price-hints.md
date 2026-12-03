@@ -21,6 +21,8 @@ Expose a read-only batched `POST /api/v1/purchases/price-hints` endpoint:
 
 `supplierId` and `warehouseId` are optional. For each item, the endpoint returns the latest posted purchase line and, when a supplier is selected, the latest posted line from that supplier. It calculates unit price as stored `netAmount / qtyBase`, converted to the requested unit and rounded to six decimal places. Drafts are excluded; consignment-settlement invoices remain part of history. Ordering is invoice date descending, then invoice ID descending.
 
+Each history entry also returns `unitPriceInclTax`, derived from the stored net and tax amounts. Hints display the tax-exclusive price; the purchase-request action copies the inclusive or exclusive price according to the company's `pricesIncludeTax` setting. Base-unit requests use factor one even when no base-unit row exists, and an invalid item-unit reference yields null hints only for that line.
+
 Average cost comes from the matching `item_costs` pool: company pool `0` unless the supplied warehouse is a consignment warehouse, in which case that warehouse's pool is used. Branch visibility uses the existing branch-scope helper, and a supplied warehouse must be accessible to the caller.
 
 The four purchasing forms request all their lines in one query. Hints are informational only. Purchase requests omit supplier-specific history and can copy the latest general purchase price into the estimated-price field.
@@ -28,5 +30,5 @@ The four purchasing forms request all their lines in one query. Hints are inform
 ## Consequences
 
 - The endpoint is read-only and does not require an idempotency key.
-- Prices are returned as decimal strings; display formatting and dates are localized in the web client.
+- Both price bases are returned as decimal strings; display formatting and dates are localized in the web client.
 - The server owns tenant, company, warehouse, and branch scoping.

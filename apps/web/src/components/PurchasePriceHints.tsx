@@ -13,6 +13,7 @@ export interface PriceHintRequestLine {
 
 interface PriceHistory {
   unitPrice: string;
+  unitPriceInclTax: string;
   date: string;
   supplierName: string;
   supplierNameEn: string | null;
@@ -90,6 +91,7 @@ export function PurchasePriceHint({
   supplierId,
   warehouseId,
   showSupplier = true,
+  pricesIncludeTax,
   onUseLastPurchase,
 }: {
   itemId?: string;
@@ -97,6 +99,7 @@ export function PurchasePriceHint({
   supplierId?: string;
   warehouseId?: string;
   showSupplier?: boolean;
+  pricesIncludeTax?: boolean;
   onUseLastPurchase?: (price: string) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -132,14 +135,20 @@ export function PurchasePriceHint({
       ? t('procurement.priceHints.noAverageCost')
       : t('procurement.priceHints.averageCost', { price: formatAmount(hint.avgCost) }),
   );
+  const usePrice =
+    hint.lastPurchase && pricesIncludeTax !== undefined
+      ? pricesIncludeTax
+        ? hint.lastPurchase.unitPriceInclTax
+        : hint.lastPurchase.unitPrice
+      : undefined;
   return (
     <div className="purchase-price-hint" data-testid="purchase-price-hint">
       <Typography.Text type="secondary">{parts.join(' · ')}</Typography.Text>
-      {onUseLastPurchase && hint.lastPurchase && (
+      {onUseLastPurchase && usePrice !== undefined && (
         <Button
           type="link"
           size="small"
-          onClick={() => onUseLastPurchase(hint.lastPurchase!.unitPrice)}
+          onClick={() => onUseLastPurchase(usePrice)}
           aria-label={t('procurement.priceHints.useLastPurchase')}
         >
           {t('procurement.priceHints.useLastPurchase')}

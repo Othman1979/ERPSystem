@@ -99,6 +99,7 @@ interface PurchasePriceHintHistoryRow {
   supplierNameAr: string;
   supplierNameEn: string | null;
   netAmount: Decimal;
+  taxAmount: Decimal;
   qtyBase: Decimal;
 }
 
@@ -604,6 +605,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
               p.name_ar AS supplier_name_ar,
               p.name_en AS supplier_name_en,
               pil.net_amount,
+              pil.tax_amount,
               pil.qty_base,
               ROW_NUMBER() OVER (
                 PARTITION BY pil.item_id
@@ -632,6 +634,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
             supplier_name_ar AS supplierNameAr,
             supplier_name_en AS supplierNameEn,
             net_amount AS netAmount,
+            tax_amount AS taxAmount,
             qty_base AS qtyBase
           FROM ranked
           WHERE price_rank = 1
@@ -647,8 +650,14 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         factorToBase: Decimal,
       ): PurchasePriceHintHistoryDto | null => {
         if (!row) return null;
+        const unitPrice = new Decimal(row.netAmount).div(row.qtyBase).mul(factorToBase);
+        const unitPriceInclTax = new Decimal(row.netAmount)
+          .plus(row.taxAmount)
+          .div(row.qtyBase)
+          .mul(factorToBase);
         return {
-          unitPrice: round6(new Decimal(row.netAmount).div(row.qtyBase).mul(factorToBase)).toString(),
+          unitPrice: round6(unitPrice).toString(),
+          unitPriceInclTax: round6(unitPriceInclTax).toString(),
           date: row.invoiceDate.toISOString().slice(0, 10),
           supplierName: row.supplierNameAr,
           supplierNameEn: row.supplierNameEn,

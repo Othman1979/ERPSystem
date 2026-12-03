@@ -5792,6 +5792,7 @@ export interface PurchasePriceHintsRequestDto {
 
 export interface PurchasePriceHintHistoryDto {
   unitPrice: string;
+  unitPriceInclTax: string;
   date: string;
   supplierName: string;
   /** @nullable */
