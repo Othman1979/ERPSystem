@@ -159,14 +159,45 @@ export function JournalPage() {
   const [amendMode, setAmendMode] = useState<'amend' | 'draft'>('amend');
   const [draftEditRequestedId, setDraftEditRequestedId] = useState<string | null>(null);
   const draftEditStartedId = useRef<string | null>(null);
+  const draftRefreshStartedId = useRef<string | null>(null);
+  const [draftFreshReady, setDraftFreshReady] = useState(true);
   const editLock = useDocumentLock('JOURNAL_ENTRY', amendTarget?.id, !!amendTarget);
-  useEffect(() => {
-    if (editLock.state.status !== 'locked' || !amendTarget) return;
-    setEntryId(amendTarget.id);
-    setAmendTarget(null);
-  }, [amendTarget, editLock.state]);
   const [reverseDate, setReverseDate] = useState<Dayjs | null>(null);
   const [apiMessage, contextHolder] = message.useMessage();
+  useEffect(() => {
+    if (!amendTarget) return;
+    if (amendMode === 'draft' && editLock.state.status === 'held') {
+      const id = amendTarget.id;
+      if (draftRefreshStartedId.current === id) return;
+      draftRefreshStartedId.current = id;
+      void journalControllerGet(id)
+        .then(({ data }) => {
+          if (draftRefreshStartedId.current !== id) return;
+          setAmendTarget(data);
+          setNewDate(dayjs(data.entryDate.slice(0, 10)));
+          setNewVoucherType(data.voucherType ?? 'JOURNAL');
+          setNewDescription(data.description ?? '');
+          setLines(
+            data.lines.map((line, index) => ({
+              key: index + 1,
+              accountId: line.accountId,
+              debit: line.debit,
+              credit: line.credit,
+              description: line.description ?? undefined,
+              partyId: line.partyId ?? undefined,
+              partyType: line.partyType ?? undefined,
+              costCenterId: line.costCenterId ?? undefined,
+            })),
+          );
+          setDraftFreshReady(true);
+        })
+        .catch(() => apiMessage.error(t('errors.INTERNAL')));
+      return;
+    }
+    if (editLock.state.status !== 'locked') return;
+    setEntryId(amendTarget.id);
+    setAmendTarget(null);
+  }, [amendMode, amendTarget, apiMessage, editLock.state, t]);
 
   // ---- new-entry form state ----
   const [newDate, setNewDate] = useState<Dayjs>(dayjs());
@@ -369,6 +400,8 @@ export function JournalPage() {
   const startAmend = useCallback((e: JournalEntry, mode: 'amend' | 'draft' = 'amend') => {
     setAmendTarget(e);
     setAmendMode(mode);
+    draftRefreshStartedId.current = null;
+    setDraftFreshReady(mode !== 'draft');
     // The API's date is midnight UTC: take the calendar day, not the local instant.
     setNewDate(dayjs(e.entryDate.slice(0, 10)));
     setNewVoucherType(e.voucherType ?? 'JOURNAL');
@@ -810,6 +843,7 @@ export function JournalPage() {
               loading={createDraft.isPending || amendEntry.isPending || updateDraft.isPending}
               disabled={
                 !partyRules.ready ||
+                (amendTarget !== null && amendMode === 'draft' && !draftFreshReady) ||
                 (amendTarget !== null &&
                   editLock.state.status !== 'held' &&
                   editLock.state.status !== 'reconnecting')

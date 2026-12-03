@@ -636,4 +636,26 @@ describe('JournalPage draft edit', () => {
       headers: expect.objectContaining({ 'X-Edit-Lock': expect.any(String) }),
     });
   });
+
+  it('refreshes the draft after acquiring its lock before enabling save', async () => {
+    listEntries.value = [draftEntry];
+    entryDetail.value = { ...draftEntry, description: 'Cached description' };
+    await openPage('/journal');
+    const row = [...host.querySelectorAll('tr')].find((candidate) => candidate.textContent?.includes('Draft entry'));
+    expect(row).toBeDefined();
+    act(() => row!.click());
+    await settle();
+    entryDetail.value = { ...draftEntry, description: 'Fresh description' };
+    const edit = [...host.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent?.trim() === i18n.t('common.edit'),
+    );
+    expect(edit).toBeDefined();
+    act(() => edit!.click());
+    await settle(100);
+    expect([...host.querySelectorAll<HTMLInputElement>('input')].some((input) => input.value === 'Fresh description')).toBe(true);
+    const save = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      button.textContent?.includes(i18n.t('journal.saveDraft')),
+    );
+    expect(save?.disabled).toBe(false);
+  });
 });
