@@ -57,6 +57,7 @@ import {
 import { cellLabel } from '../components/gridA11y';
 import { ListToolbar } from '../components/ListToolbar';
 import { PageHeader } from '../components/PageHeader';
+import { EditRowButton } from '../components/EditRowButton';
 import { tableLocale } from '../components/QueryState';
 import { StatusTag, type StatusTone } from '../components/StatusTag';
 import { useNewFromUrl } from '../useNewFromUrl';
@@ -257,6 +258,16 @@ export function PurchaseRequestsPage() {
       dataIndex: 'status',
       width: 140,
       render: (v: PurchaseRequestStatus) => <StatusLabel status={v} />,
+    },
+    {
+      title: t('common.actions'),
+      key: 'actions',
+      width: 72,
+      render: (_: unknown, row: PurchaseRequestListItemDto) => (
+        <span onClick={(e) => e.stopPropagation()}>
+          {row.status === 'DRAFT' && canManage && <EditRowButton onClick={() => openRequest(row.id)} />}
+        </span>
+      ),
     },
   ];
 

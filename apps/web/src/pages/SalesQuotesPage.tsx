@@ -53,6 +53,7 @@ import { GridSelect, focusNamedField } from '../components/GridSelect';
 import { ListToolbar } from '../components/ListToolbar';
 import { PageHeader } from '../components/PageHeader';
 import { ResponsiveTable } from '../components/ResponsiveTable';
+import { EditRowButton } from '../components/EditRowButton';
 import { PrintPdfButton } from '../components/PrintPdfButton';
 import { ReasonModal } from '../components/ReasonModal';
 import { PICKER_PAGE_SIZE, RemoteSelect } from '../components/RemoteSelect';
@@ -209,6 +210,18 @@ function QuotesList({ onOpen, onNew }: { onOpen: (id: string) => void; onNew: ()
       align: 'right' as const,
       render: amountCell,
     },
+    {
+      title: t('common.actions'),
+      key: 'actions',
+      width: 72,
+      render: (_: unknown, quote: SalesCycleQuoteListItemDto) => (
+        <span onClick={(e) => e.stopPropagation()}>
+          {quote.status === 'DRAFT' && can(PERMISSIONS.SALES_MANAGE) && (
+            <EditRowButton onClick={() => onOpen(quote.id)} />
+          )}
+        </span>
+      ),
+    },
   ];
 
   return (
@@ -264,6 +277,10 @@ function QuotesList({ onOpen, onNew }: { onOpen: (id: string) => void; onNew: ()
           amount: (quote) => amountCell(quote.grandTotal),
           status: (quote) => <QuoteStatusTag status={quote.status} />,
           meta: (quote) => (quote.validUntil ? [<span>{t('salesCycle.validUntil')}: {formatDate(quote.validUntil)}</span>] : []),
+          actions: (quote) =>
+            quote.status === 'DRAFT' && can(PERMISSIONS.SALES_MANAGE) ? (
+              <EditRowButton onClick={() => onOpen(quote.id)} />
+            ) : null,
         }}
       />
     </div>

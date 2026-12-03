@@ -56,6 +56,7 @@ import { GridSelect } from '../components/GridSelect';
 import { ListToolbar } from '../components/ListToolbar';
 import { PageHeader } from '../components/PageHeader';
 import { ResponsiveTable } from '../components/ResponsiveTable';
+import { EditRowButton } from '../components/EditRowButton';
 import { PrintPdfButton } from '../components/PrintPdfButton';
 import { PICKER_PAGE_SIZE, RemoteSelect } from '../components/RemoteSelect';
 import { CostCenterLabel, CostCenterSelect } from '../components/CostCenterField';
@@ -333,6 +334,23 @@ function QuotesTab({ initialRequestId }: { initialRequestId?: string }) {
       align: 'right' as const,
       render: amountCell,
     },
+    {
+      title: t('common.actions'),
+      key: 'actions',
+      width: 72,
+      render: (_: unknown, quote: PurchaseQuoteListItemDto) => (
+        <span onClick={(e) => e.stopPropagation()}>
+          {quote.status === 'DRAFT' && canManage && (
+            <EditRowButton
+              onClick={() => {
+                setQuoteId(quote.id);
+                setScreen('form');
+              }}
+            />
+          )}
+        </span>
+      ),
+    },
   ];
 
   // One message holder for every screen, so a toast survives a switch between them.
@@ -444,6 +462,15 @@ function QuotesTab({ initialRequestId }: { initialRequestId?: string }) {
             meta: (quote) => [
               <span>{t('procurement.request')}: {quote.request.requestNo ?? `#${quote.request.id}`}</span>,
             ],
+            actions: (quote) =>
+              quote.status === 'DRAFT' && canManage ? (
+                <EditRowButton
+                  onClick={() => {
+                    setQuoteId(quote.id);
+                    setScreen('form');
+                  }}
+                />
+              ) : null,
           }}
         />
       </div>

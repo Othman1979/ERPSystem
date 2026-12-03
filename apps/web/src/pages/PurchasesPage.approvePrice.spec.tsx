@@ -117,6 +117,16 @@ const LIST_ITEMS = [
     paidAmount: '0.000',
     status: 'DRAFT',
   },
+  {
+    id: 'inv-3',
+    invoiceNo: 'PI-3',
+    invoiceDate: '2026-11-14T00:00:00.000Z',
+    supplier,
+    paymentType: 'CREDIT',
+    grandTotal: '60.000',
+    paidAmount: '0.000',
+    status: 'POSTED',
+  },
 ];
 
 const listInvoices = vi.fn((..._args: unknown[]) =>
@@ -125,6 +135,7 @@ const listInvoices = vi.fn((..._args: unknown[]) =>
 /** The order-billed draft (PI-1) is `invoiceDetail`; PI-2 is the plain draft. */
 const getInvoice = vi.fn((...args: unknown[]) => ok(args[0] === 'inv-2' ? PLAIN_DRAFT : invoiceDetail));
 const approvePrice = vi.fn((..._args: unknown[]) => ok({ id: 'inv-1' }));
+const acquire = vi.fn();
 const emptyList = () => ok({ items: [], page: 1, pageSize: 50, total: 0 });
 
 vi.mock('@erp/api-client', async (original) => ({
@@ -132,6 +143,9 @@ vi.mock('@erp/api-client', async (original) => ({
   purchasesControllerListInvoices: (...args: unknown[]) => listInvoices(...args),
   purchasesControllerGetInvoice: (...args: unknown[]) => getInvoice(...args),
   purchasesControllerApprovePrice: (...args: unknown[]) => approvePrice(...args),
+  documentLocksControllerAcquire: (...args: unknown[]) => acquire(...args),
+  documentLocksControllerHeartbeat: () => ok({}),
+  documentLocksControllerRelease: () => ok({}),
   purchasesControllerListReturns: () => emptyList(),
   warehousesControllerList: () => ok([]),
   settingsControllerListTaxCategories: () => ok([]),
@@ -153,6 +167,7 @@ beforeEach(() => {
   session.roleCode = 'ACCOUNTANT';
   session.permissions = ['purchase.manage', 'purchase.approve'];
   invoiceDetail = ORDER_DRAFT;
+  acquire.mockReset().mockResolvedValue(ok({}));
   for (const mock of [listInvoices, getInvoice, approvePrice]) mock.mockClear();
 });
 afterEach(() => {
@@ -206,6 +221,21 @@ function confirmOk() {
 }
 
 describe('PurchasesPage: approve the price difference of a bill', () => {
+  it('shows draft-only pencils and opens a draft invoice in the form', async () => {
+    await mount();
+    expect(host.querySelectorAll('button[aria-label="Edit"]')).toHaveLength(2);
+
+    const row = [...host.querySelectorAll('tr')].find((tr) => tr.textContent?.includes('PI-1'))!;
+    act(() => row.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!.click());
+    await settle();
+
+    expect(acquire).toHaveBeenCalledWith(
+      'PURCHASE_INVOICE',
+      'inv-1',
+      expect.objectContaining({ headers: expect.any(Object) }),
+    );
+  });
+
   it('shows the approve button to an approver on a draft with lines above the order', async () => {
     await mount();
     await openInvoice('PI-1');

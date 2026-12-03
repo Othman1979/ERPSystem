@@ -50,6 +50,7 @@ import {
 import { PageHeader } from '../components/PageHeader';
 import { emptyCtaForList, EmptyCta } from '../components/EmptyCta';
 import { ResponsiveTable } from '../components/ResponsiveTable';
+import { EditRowButton } from '../components/EditRowButton';
 import { tableLocale } from '../components/QueryState';
 import { DocField, DocFields, DocLayout, DocValue, useDocShortcuts } from '../components/DocLayout';
 import { ListToolbar } from '../components/ListToolbar';
@@ -420,6 +421,23 @@ function InvoicesTab() {
         <Tag color={v === 'POSTED' ? 'green' : 'default'}>{t(`common.${v === 'POSTED' ? 'posted' : 'draft'}`)}</Tag>
       ),
     },
+    {
+      title: t('common.actions'),
+      key: 'actions',
+      width: 72,
+      render: (_: unknown, invoice: SalesInvoiceListItemDto) => (
+        <span onClick={(e) => e.stopPropagation()}>
+          {invoice.status === 'DRAFT' && can(PERMISSIONS.SALES_MANAGE) && (
+            <EditRowButton
+              onClick={() => {
+                setInvoiceId(invoice.id);
+                setScreen('form');
+              }}
+            />
+          )}
+        </span>
+      ),
+    },
   ];
 
   if (screen === 'form') {
@@ -553,6 +571,15 @@ function InvoicesTab() {
             <span>{t(`sales.${invoice.paymentType}`)}</span>,
             <span>{t('sales.paid')}: {amountCell(invoice.paidAmount)}</span>,
           ],
+          actions: (invoice) =>
+            invoice.status === 'DRAFT' && can(PERMISSIONS.SALES_MANAGE) ? (
+              <EditRowButton
+                onClick={() => {
+                  setInvoiceId(invoice.id);
+                  setScreen('form');
+                }}
+              />
+            ) : null,
         }}
       />
     </div>

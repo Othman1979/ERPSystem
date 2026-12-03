@@ -138,6 +138,7 @@ const cancelQuote = vi.fn();
 // What the mocked API answers now; tests replace these to change the data.
 let comparisonResponse: () => Promise<unknown> = () => ok(COMPARISON);
 let quoteResponse: () => Promise<unknown> = () => ok(quoteDetail('DRAFT', null));
+const getQuote = vi.fn((..._args: unknown[]) => quoteResponse());
 
 vi.mock('../auth/AuthContext', () => ({
   useAuth: () => ({ can: () => true }),
@@ -159,6 +160,15 @@ vi.mock('@erp/api-client', async (original) => ({
           status: 'SENT',
           grandTotal: '0.000',
         },
+        {
+          id: 'Q2',
+          quoteNo: null,
+          quoteDate: '2026-11-03',
+          supplier: SUPPLIER('s1', 'S-1'),
+          request: { id: 'R1', requestNo: 'PRQ-1' },
+          status: 'DRAFT',
+          grandTotal: '0.000',
+        },
       ],
       page: 1,
       pageSize: 20,
@@ -174,7 +184,7 @@ vi.mock('@erp/api-client', async (original) => ({
   procurementControllerGetRequest: () => ok({ id: 'R1', requestNo: 'PRQ-1', requestDate: '2026-11-01', lines: [] }),
   procurementControllerComparison: () => comparisonResponse(),
   procurementControllerConvertRequest: (...args: unknown[]) => convert(...args),
-  procurementControllerGetQuote: () => quoteResponse(),
+  procurementControllerGetQuote: (...args: unknown[]) => getQuote(...args),
   procurementControllerSendQuote: (...args: unknown[]) => sendQuote(...args),
   procurementControllerReceiveQuote: (...args: unknown[]) => receiveQuote(...args),
   procurementControllerCancelQuote: (...args: unknown[]) => cancelQuote(...args),
@@ -206,6 +216,7 @@ beforeEach(() => {
   cancelQuote.mockImplementation(() => ok({}));
   comparisonResponse = () => ok(COMPARISON);
   quoteResponse = () => ok(quoteDetail('DRAFT', null));
+  getQuote.mockReset().mockImplementation(() => quoteResponse());
   lastSearch = '';
 });
 afterEach(() => {
@@ -332,6 +343,21 @@ describe('PurchaseQuotesPage comparison', () => {
 });
 
 describe('PurchaseQuotesPage quotes', () => {
+  it('shows the edit pencil only for a draft quote and opens its form', async () => {
+    quoteResponse = () =>
+      ok({
+        ...quoteDetail('DRAFT', null),
+        id: 'Q2',
+        lines: [{ ...QUOTE_LINE, requestLine: { lineNo: 1 } }],
+      });
+    await mount('/purchase-quotes');
+    expect(host.querySelectorAll('button[aria-label="Edit"]')).toHaveLength(1);
+
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!.click());
+    await settle();
+    expect(getQuote).toHaveBeenCalledWith('Q2', expect.anything());
+  });
+
   it('sends a draft quote with an idempotency key', async () => {
     await openQuote('DRAFT');
 

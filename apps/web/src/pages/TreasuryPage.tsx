@@ -21,7 +21,7 @@ import {
 import { DatePicker } from '../components/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
 import { formatDate } from '../format/date';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../auth/AuthContext';
 import { PERMISSIONS } from '../auth/permissions';
@@ -69,6 +69,7 @@ import { PartyFormDialog } from '../components/PartyFormDialog';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyCta } from '../components/EmptyCta';
 import { ResponsiveTable } from '../components/ResponsiveTable';
+import { EditRowButton } from '../components/EditRowButton';
 import { tableLocale } from '../components/QueryState';
 import { ListToolbar, matchesSearch } from '../components/ListToolbar';
 import { PrintPdfButton } from '../components/PrintPdfButton';
@@ -105,6 +106,10 @@ type CashBox = CashBoxListItemDto;
 type BankAccount = BankAccountListItemDto;
 /** A receipt or a payment in the list. */
 type Voucher = ReceiptListItemDto | PaymentListItemDto;
+const isFullyUnallocated = (voucher: Voucher) => {
+  const unallocatedAmount = 'unallocatedAmount' in voucher ? voucher.unallocatedAmount : undefined;
+  return typeof unallocatedAmount !== 'string' || dec(voucher.amount).eq(dec(unallocatedAmount));
+};
 /** A receipt or a payment with its allocations. */
 type VoucherDetail = ReceiptDetailDto | PaymentDetailDto;
 /** An open invoice to allocate against: a sales invoice for a receipt, a purchase invoice for a payment. */
@@ -560,16 +565,18 @@ function BankAccountsTab() {
 
 function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
   const { t } = useTranslation();
+  const { can } = useAuth();
+  const canManage = can(PERMISSIONS.TREASURY_MANAGE);
   const queryClient = useQueryClient();
   const [modalOpen, setModalOpen] = useState(false);
   useNewFromUrl(() => setModalOpen(true));
   const [viewId, setViewId] = useState<string | null>(null);
+  const [autoStartAmendId, setAutoStartAmendId] = useState<string | null>(null);
   const [amendOpen, setAmendOpen] = useState(false);
   const costCenters = useCostCenters();
   const [api, contextHolder] = message.useMessage();
   const onError = (err: unknown) =>
     api.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
-
   // Server-paged (ADR-022): search (number, party, cash account, description), sort and page go to the API.
   const numberKey = kind === 'receipt' ? 'receiptNo' : 'paymentNo';
   const dateKey = kind === 'receipt' ? 'receiptDate' : 'paymentDate';
@@ -613,6 +620,12 @@ function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
     enabled: !!viewId && !modalOpen && !amendOpen,
     refetchInterval: viewId && !modalOpen && !amendOpen ? LIVE_REFRESH_MS : false,
   });
+  useEffect(() => {
+    if (!autoStartAmendId || autoStartAmendId !== viewId || !view) return;
+    if (!view.reversedAt && dec(view.amount).eq(dec(view.unallocatedAmount))) return;
+    api.info(t('treasury.directEditUnavailable'));
+    setAutoStartAmendId(null);
+  }, [api, autoStartAmendId, t, view, viewId]);
   const lockDocType = kind === 'receipt' ? 'RECEIPT' : 'PAYMENT';
   const lockStatus = useDocumentLockStatus(
     lockDocType,
@@ -720,7 +733,19 @@ function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
     {
       title: t('common.actions'), key: 'actions',
       width: 90,
-      render: (_: unknown, v: Voucher) => <Button size="small" onClick={() => setViewId(v.id)}>{t('common.view')}</Button>,
+      render: (_: unknown, v: Voucher) => (
+        <Space onClick={(e) => e.stopPropagation()}>
+          {canManage && !v.reversedAt && isFullyUnallocated(v) && (
+            <EditRowButton
+              onClick={() => {
+                setAutoStartAmendId(v.id);
+                setViewId(v.id);
+              }}
+            />
+          )}
+          <Button size="small" onClick={() => setViewId(v.id)}>{t('common.view')}</Button>
+        </Space>
+      ),
     },
   ];
 
@@ -766,8 +791,9 @@ function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
                     </span>
                   </Tooltip>
                 )}
-                {!view.reversedAt && dec(view.amount).eq(dec(view.unallocatedAmount)) && (
+                {canManage && !view.reversedAt && dec(view.amount).eq(dec(view.unallocatedAmount)) && (
                   <AmendVoucherButton
+                    autoStart={autoStartAmendId === view.id}
                     kind={kind}
                     voucher={{
                       id: view.id,
@@ -777,7 +803,10 @@ function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
                       description: view.description,
                     }}
                     onDone={invalidate}
-                    onDialogOpenChange={setAmendOpen}
+                    onDialogOpenChange={(open) => {
+                      setAmendOpen(open);
+                      if (open) setAutoStartAmendId(null);
+                    }}
                     disabled={lockedByOther}
                     disabledTooltip={lockActionTooltip}
                   />
@@ -945,9 +974,19 @@ function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
             ...(voucher.description ? [<span>{voucher.description}</span>] : []),
           ],
           actions: (voucher) => (
-            <Button size="small" onClick={() => setViewId(voucher.id)}>
-              {t('common.view')}
-            </Button>
+            <Space>
+              {canManage && !voucher.reversedAt && isFullyUnallocated(voucher) && (
+                  <EditRowButton
+                    onClick={() => {
+                      setAutoStartAmendId(voucher.id);
+                      setViewId(voucher.id);
+                    }}
+                  />
+                )}
+              <Button size="small" onClick={() => setViewId(voucher.id)}>
+                {t('common.view')}
+              </Button>
+            </Space>
           ),
         }}
       />

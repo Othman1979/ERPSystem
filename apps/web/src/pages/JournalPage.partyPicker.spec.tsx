@@ -27,6 +27,8 @@ window.requestAnimationFrame ??= (callback) => window.setTimeout(() => callback(
 window.cancelAnimationFrame ??= (handle) => window.clearTimeout(handle);
 
 const createDraft = vi.fn();
+const updateDraft = vi.fn();
+const canManage = vi.hoisted(() => ({ value: true }));
 const listMappings = vi.fn();
 const createAccount = vi.fn();
 const breakpoint = vi.hoisted(() => ({ md: false }));
@@ -95,12 +97,13 @@ vi.mock('@erp/api-client', async (original) => ({
     ok({ items: params.partyType === 'CUSTOMER' ? [CUSTOMER] : [], total: 0, page: 1, pageSize: 20 }),
   partiesControllerGet: () => ok(CUSTOMER),
   journalControllerCreateDraft: (...args: unknown[]) => createDraft(...args),
+  journalControllerUpdateDraft: (...args: unknown[]) => updateDraft(...args),
   // The page asks whether cost centres are on (ADR-024 §1): off here, no real request.
   companyControllerGet: () => ok({ costCentersEnabled: costCentersEnabled.value }),
 }));
 vi.mock('../auth/AuthContext', () => ({
   useAuth: () => ({
-    can: () => true,
+    can: () => canManage.value,
     me: { user: { id: 'user-a' }, currentTenant: { tenantId: 'tenant-a' } },
     companyId: 'company-a',
   }),
@@ -126,6 +129,8 @@ beforeEach(() => {
   createAccount.mockImplementation(() => ok(NEW_ACCOUNT));
   createDraft.mockReset();
   createDraft.mockReturnValue(new Promise(() => {})); // the save itself is not under test
+  updateDraft.mockReset().mockResolvedValue(ok({ id: 'entry-draft' }));
+  canManage.value = true;
   listMappings.mockReset();
   listMappings.mockImplementation(() => ok([]));
 });
@@ -533,5 +538,92 @@ describe('JournalPage mobile list', () => {
     expect(card).not.toBeNull();
     expect(card?.textContent).toContain('JE-MOBILE');
     expect(card?.textContent).toContain('Mobile entry');
+  });
+});
+
+describe('JournalPage draft edit', () => {
+  const draftEntry = {
+    id: 'entry-draft',
+    entryNo: null,
+    entryDate: '2031-01-01T00:00:00.000Z',
+    description: 'Draft entry',
+    status: 'DRAFT',
+    voucherType: 'JOURNAL',
+    sourceType: 'MANUAL_JOURNAL',
+    totalDebit: '10.000',
+    totalCredit: '10.000',
+    reversals: [],
+    reversalOf: null,
+    lines: [
+      {
+        id: 'line-1',
+        accountId: '11',
+        account: ACCOUNTS[0],
+        debit: '10.000',
+        credit: '0.000',
+        description: null,
+        partyType: null,
+        partyId: null,
+        costCenterId: null,
+      },
+      {
+        id: 'line-2',
+        accountId: '41',
+        account: ACCOUNTS[3],
+        debit: '0.000',
+        credit: '10.000',
+        description: null,
+        partyType: null,
+        partyId: null,
+        costCenterId: null,
+      },
+    ],
+  };
+
+  it('shows edit only on drafts and only with journal permission', async () => {
+    listEntries.value = [
+      { ...draftEntry },
+      { ...draftEntry, id: 'entry-posted', entryNo: 'JV-POSTED', status: 'POSTED' },
+    ];
+    canManage.value = false;
+    await openPage('/journal');
+    expect(host.querySelectorAll('button[aria-label="Edit"]')).toHaveLength(0);
+
+    act(() => root?.unmount());
+    root = undefined;
+    host.remove();
+    canManage.value = true;
+    await openPage('/journal');
+    expect(host.querySelectorAll('button[aria-label="Edit"]')).toHaveLength(1);
+  });
+
+  it('opens the prefilled editor and saves the draft with its document-lock header', async () => {
+    listEntries.value = [draftEntry];
+    entryDetail.value = draftEntry;
+    lockAcquire.mockResolvedValue(ok({}));
+    await openPage('/journal');
+    const edit = host.querySelector<HTMLButtonElement>('button[aria-label="Edit"]');
+    expect(edit).not.toBeNull();
+    act(() => edit!.click());
+    await settle(100);
+
+    expect(
+      [...host.querySelectorAll<HTMLInputElement>('input')].some((input) => input.value === 'Draft entry'),
+    ).toBe(true);
+    const save = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      button.textContent?.includes(i18n.t('journal.saveDraft')),
+    );
+    expect(save).toBeDefined();
+    act(() => save!.click());
+    await settle(100);
+
+    expect(updateDraft).toHaveBeenCalledTimes(1);
+    expect(updateDraft.mock.calls[0][0]).toBe('entry-draft');
+    expect(updateDraft.mock.calls[0][1]).toEqual(
+      expect.objectContaining({ entryDate: '2031-01-01', description: 'Draft entry' }),
+    );
+    expect(updateDraft.mock.calls[0][2]).toEqual({
+      headers: expect.objectContaining({ 'X-Edit-Lock': expect.any(String) }),
+    });
   });
 });
