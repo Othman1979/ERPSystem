@@ -1,6 +1,7 @@
 import { jest } from '@jest/globals';
 import { SupplierTaxTreatment } from '../../generated/prisma/client.js';
 import type { Prisma } from '../../generated/prisma/client.js';
+import { Decimal } from '../../common/decimal/decimal.utils.js';
 import { DomainError } from '../../common/errors/domain.error.js';
 import {
   assertSupplierTaxPartyType,
@@ -23,25 +24,43 @@ describe('supplier tax treatment', () => {
   });
 
   it('uses the existing zero-rated category for zero-rated suppliers', async () => {
-    const upsert = jest.fn<(...args: unknown[]) => Promise<{ id: bigint }>>().mockResolvedValue({ id: 1n });
-    const db = { taxCategory: { upsert } } as unknown as Pick<Prisma.TransactionClient, 'taxCategory'>;
+    const findUnique = jest.fn<(...args: unknown[]) => Promise<null>>().mockResolvedValue(null);
+    const create = jest.fn<(...args: unknown[]) => Promise<{ id: bigint; rate: Decimal; isActive: boolean }>>().mockResolvedValue({
+      id: 1n,
+      rate: new Decimal(0),
+      isActive: true,
+    });
+    const db = { taxCategory: { findUnique, create } } as unknown as Pick<Prisma.TransactionClient, 'taxCategory'>;
 
     await ensureSupplierTaxCategory(db, 7n, SupplierTaxTreatment.ZERO_RATED);
 
-    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({
-      where: { tenantId_code: { tenantId: 7n, code: 'ZERO_RATED_O' } },
-    }));
+    expect(findUnique).toHaveBeenCalledWith({ where: { tenantId_code: { tenantId: 7n, code: 'ZERO_RATED_O' } } });
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        tenantId: 7n,
+        code: 'ZERO_RATED_O',
+        rate: expect.objectContaining({ isZero: expect.any(Function) }),
+        einvoiceCode: 'O',
+      }),
+    });
   });
 
-  it('upserts a zero-rate exempt purchase category', async () => {
-    const upsert = jest.fn<(...args: unknown[]) => Promise<{ id: bigint }>>().mockResolvedValue({ id: 1n });
-    const db = { taxCategory: { upsert } } as unknown as Pick<Prisma.TransactionClient, 'taxCategory'>;
+  it('creates a zero-rate exempt purchase category when missing', async () => {
+    const findUnique = jest.fn<(...args: unknown[]) => Promise<null>>().mockResolvedValue(null);
+    const create = jest.fn<(...args: unknown[]) => Promise<{ id: bigint; rate: Decimal; isActive: boolean }>>().mockResolvedValue({
+      id: 1n,
+      rate: new Decimal(0),
+      isActive: true,
+    });
+    const db = { taxCategory: { findUnique, create } } as unknown as Pick<Prisma.TransactionClient, 'taxCategory'>;
 
     await ensureSupplierTaxCategory(db, 7n, SupplierTaxTreatment.EXEMPT);
 
-    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({
+    expect(findUnique).toHaveBeenCalledWith({
       where: { tenantId_code: { tenantId: 7n, code: EXEMPT_PURCHASE_TAX_CATEGORY_CODE } },
-      create: expect.objectContaining({
+    });
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
         tenantId: 7n,
         code: EXEMPT_PURCHASE_TAX_CATEGORY_CODE,
         nameAr: 'معفاة / مورد غير مسجل',
@@ -50,15 +69,28 @@ describe('supplier tax treatment', () => {
         einvoiceCode: 'Z',
         isDefault: false,
       }),
-      update: expect.objectContaining({ rate: expect.objectContaining({ isZero: expect.any(Function) }), isActive: true }),
-    }));
+    });
+  });
+
+  it('rejects a pre-existing EXEMPT_PURCHASE category with a custom rate without changing it', async () => {
+    const category = { id: 9n, rate: new Decimal(7), isActive: true };
+    const findUnique = jest.fn<(...args: unknown[]) => Promise<typeof category>>().mockResolvedValue(category);
+    const create = jest.fn<(...args: unknown[]) => Promise<typeof category>>();
+    const db = { taxCategory: { findUnique, create } } as unknown as Pick<Prisma.TransactionClient, 'taxCategory'>;
+
+    await expect(ensureSupplierTaxCategory(db, 7n, SupplierTaxTreatment.EXEMPT)).rejects.toBeInstanceOf(DomainError);
+
+    expect(category.rate.toString()).toBe('7');
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('does not assign a tax category to a standard supplier', async () => {
-    const upsert = jest.fn<(...args: unknown[]) => Promise<{ id: bigint }>>();
-    const db = { taxCategory: { upsert } } as unknown as Pick<Prisma.TransactionClient, 'taxCategory'>;
+    const findUnique = jest.fn<(...args: unknown[]) => Promise<null>>();
+    const create = jest.fn<(...args: unknown[]) => Promise<{ id: bigint; rate: Decimal; isActive: boolean }>>();
+    const db = { taxCategory: { findUnique, create } } as unknown as Pick<Prisma.TransactionClient, 'taxCategory'>;
 
     await expect(ensureSupplierTaxCategory(db, 7n, SupplierTaxTreatment.STANDARD)).resolves.toBeNull();
-    expect(upsert).not.toHaveBeenCalled();
+    expect(findUnique).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
   });
 });

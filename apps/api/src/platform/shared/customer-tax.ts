@@ -2,6 +2,7 @@ import { Decimal } from '../../common/decimal/decimal.utils.js';
 import { DomainError } from '../../common/errors/domain.error.js';
 import { ErrorCode } from '../../common/errors/error-codes.js';
 import type { CustomerTaxTreatment, Prisma } from '../../generated/prisma/client.js';
+import { ensureZeroRateSystemTaxCategory } from './system-tax-category.js';
 
 export const ZERO_RATED_TAX_CATEGORY_CODE = 'ZERO_RATED_O';
 
@@ -58,9 +59,7 @@ export async function ensureZeroRatedCategory(
   db: Pick<Prisma.TransactionClient, 'taxCategory'>,
   tenantId: bigint,
 ) {
-  return db.taxCategory.upsert({
-    where: { tenantId_code: { tenantId, code: ZERO_RATED_TAX_CATEGORY_CODE } },
-    create: {
+  return ensureZeroRateSystemTaxCategory(db, tenantId, ZERO_RATED_TAX_CATEGORY_CODE, {
       tenantId,
       code: ZERO_RATED_TAX_CATEGORY_CODE,
       nameAr: 'صفرية (تصدير وجهات معفاة)',
@@ -68,12 +67,5 @@ export async function ensureZeroRatedCategory(
       rate: new Decimal(0),
       einvoiceCode: 'O',
       isDefault: false,
-    },
-    update: {
-      rate: new Decimal(0),
-      einvoiceCode: 'O',
-      isActive: true,
-      isDefault: false,
-    },
   });
 }

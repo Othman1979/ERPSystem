@@ -3,6 +3,7 @@ import type { Prisma, SupplierTaxTreatment } from '../../generated/prisma/client
 import { DomainError } from '../../common/errors/domain.error.js';
 import { ErrorCode } from '../../common/errors/error-codes.js';
 import { ensureZeroRatedCategory } from './customer-tax.js';
+import { ensureZeroRateSystemTaxCategory } from './system-tax-category.js';
 
 export const EXEMPT_PURCHASE_TAX_CATEGORY_CODE = 'EXEMPT_PURCHASE';
 
@@ -26,9 +27,7 @@ export async function ensureSupplierTaxCategory(
 ) {
   if (treatment === 'STANDARD') return null;
   if (treatment === 'ZERO_RATED') return ensureZeroRatedCategory(db, tenantId);
-  return db.taxCategory.upsert({
-    where: { tenantId_code: { tenantId, code: EXEMPT_PURCHASE_TAX_CATEGORY_CODE } },
-    create: {
+  return ensureZeroRateSystemTaxCategory(db, tenantId, EXEMPT_PURCHASE_TAX_CATEGORY_CODE, {
       tenantId,
       code: EXEMPT_PURCHASE_TAX_CATEGORY_CODE,
       nameAr: 'معفاة / مورد غير مسجل',
@@ -36,12 +35,5 @@ export async function ensureSupplierTaxCategory(
       rate: new Decimal(0),
       einvoiceCode: 'Z',
       isDefault: false,
-    },
-    update: {
-      rate: new Decimal(0),
-      einvoiceCode: 'Z',
-      isActive: true,
-      isDefault: false,
-    },
   });
 }

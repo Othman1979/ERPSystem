@@ -177,8 +177,8 @@ export class PurchaseOrdersService {
       db.$transaction(async (tx) => {
         const { level, pricesIncludeTax } = await this.lockCompany(tx, tenantId, companyId);
         const supplierTaxTreatment = await this.parties.assertActiveSupplier(supplierId, tx);
-        const supplierTaxCategory = await ensureSupplierTaxCategory(tx, tenantId, supplierTaxTreatment);
         const reqLines = await this.lockRequestForOrder(tx, tenantId, level, requestId, dto.lines, branchId);
+        const supplierTaxCategory = await ensureSupplierTaxCategory(tx, tenantId, supplierTaxTreatment);
         const lines = await this.priceLines(
           tx,
           dto.lines,
@@ -217,11 +217,11 @@ export class PurchaseOrdersService {
       db.$transaction(async (tx) => {
         const { level, pricesIncludeTax } = await this.lockCompany(tx, tenantId, companyId);
         const supplierTaxTreatment = await this.parties.assertActiveSupplier(supplierId, tx);
-        const supplierTaxCategory = await ensureSupplierTaxCategory(tx, tenantId, supplierTaxTreatment);
         const reqLines = await this.lockRequestForOrder(tx, tenantId, level, requestId, dto.lines, branchId);
         const order = await lockDocument(tx, 'purchase_orders', tenantId, id);
         assertBranchAllowed(order.branch_id);
         assertStatus('purchase order', order.status, ['DRAFT'], 'edited');
+        const supplierTaxCategory = await ensureSupplierTaxCategory(tx, tenantId, supplierTaxTreatment);
         const lines = await this.priceLines(
           tx,
           dto.lines,
