@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'node:crypto';
 import { ClsServiceManager } from 'nestjs-cls';
 import type { RequestContext } from '../../common/cls/cls.types.js';
+import { DEFAULT_TENANT_MODULES, effectiveTenantModules } from '../../common/tenant-modules.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { DomainError } from '../../common/errors/domain.error.js';
 import type { Env } from '../../common/config/env.validation.js';
@@ -115,6 +116,11 @@ export class AuthService {
           trialEndsAt: trialEnds,
         },
       });
+      if (!approvalRequired) {
+        await tx.tenantModule.createMany({
+          data: DEFAULT_TENANT_MODULES.map((module) => ({ tenantId: tenant.id, module })),
+        });
+      }
       const company = await tx.company.create({
         data: {
           tenantId: tenant.id,
@@ -429,6 +435,12 @@ export class AuthService {
     const pendingInvitations = membershipResult.memberships.filter((m) => m.status === 'INVITED').length;
 
     const current = memberships.find((m) => m.tenantId === tenantId) ?? null;
+    const tenantModules = current
+      ? await this.prisma.control().tenantModule.findMany({
+          where: { tenantId: current.tenantId },
+          select: { module: true },
+        })
+      : [];
     // Branches this member may switch between (ADR-003): assigned ones, or all
     // active branches when none are assigned. Tenant-scoped client.
     let branches: { id: string; code: string; nameAr: string; nameEn: string | null }[] = [];
@@ -516,6 +528,7 @@ export class AuthService {
             name: current.tenant.name,
             status: current.tenant.status,
             plan: current.tenant.plan,
+            modules: effectiveTenantModules(tenantModules.map((row) => row.module)),
           }
         : null,
       currentMembership: current

@@ -216,6 +216,29 @@ describe('isolated tenant provisioning', () => {
       ownerTokens[index] = login.body.accessToken as string;
       const link = await control!.client.userTenant.findFirstOrThrow({ where: { userId: user.id } });
       ownerTenantIds[index] = link.tenantId.toString();
+      const moduleRows = await control!.client.tenantModule.findMany({
+        where: { tenantId: link.tenantId },
+        orderBy: { module: 'asc' },
+        select: { module: true },
+      });
+      expect(moduleRows.map((row) => row.module)).toEqual(['INVENTORY', 'TRADE', 'PAYROLL']);
+      const itemAccess = await request(BASE)
+        .get('/api/v1/items')
+        .set({ Authorization: `Bearer ${registrations[index]!.body.accessToken as string}` });
+      expect(itemAccess.status).toBe(200);
+      if (index === 0) {
+        await control!.client.tenantModule.deleteMany({ where: { tenantId: link.tenantId } });
+        const disabled = await request(BASE)
+          .get('/api/v1/items')
+          .set({ Authorization: `Bearer ${registrations[index]!.body.accessToken as string}` });
+        expect([disabled.status, disabled.body.error.code]).toEqual([403, 'MODULE_NOT_ENABLED']);
+        await control!.client.tenantModule.createMany({
+          data: ['INVENTORY', 'TRADE', 'PAYROLL'].map((module) => ({
+            tenantId: link.tenantId,
+            module: module as 'INVENTORY' | 'TRADE' | 'PAYROLL',
+          })),
+        });
+      }
       const database = await control!.client.tenantDatabase.findUniqueOrThrow({ where: { tenantId: link.tenantId } });
       createdUsers.add(database.dbUser);
       expect(database.state).toBe('ACTIVE');

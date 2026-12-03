@@ -170,12 +170,22 @@ export interface MePlanRefDto {
   nameEn: string | null;
 }
 
+export type TenantModuleCode = typeof TenantModuleCode[keyof typeof TenantModuleCode];
+
+
+export const TenantModuleCode = {
+  INVENTORY: 'INVENTORY',
+  TRADE: 'TRADE',
+  PAYROLL: 'PAYROLL',
+} as const;
+
 export interface MeCurrentTenantDto {
   tenantId: string;
   name: string;
   status: TenantStatus;
   /** @nullable */
   plan: MePlanRefDto | null;
+  modules: TenantModuleCode[];
 }
 
 export interface MeBranchDto {
@@ -10344,10 +10354,10 @@ export interface DashboardDraftsDto {
 
 export interface DashboardSummaryDto {
   date: string;
-  salesToday: DashboardSalesBlockDto;
-  salesMonth: DashboardSalesBlockDto;
-  receivables: DashboardReceivablesDto;
-  belowMinimum: DashboardBelowMinimumDto;
+  salesToday?: DashboardSalesBlockDto;
+  salesMonth?: DashboardSalesBlockDto;
+  receivables?: DashboardReceivablesDto;
+  belowMinimum?: DashboardBelowMinimumDto;
   monthly: DashboardMonthlyDto[];
   /** @nullable */
   cashBank: DashboardCashBankDto[] | null;
@@ -10460,6 +10470,7 @@ export interface AdminTenantListItemDto {
      */
   branches: number | null;
   databaseState: TenantDatabaseState | null;
+  modules: TenantModuleCode[];
   createdAt: string;
 }
 
@@ -10552,6 +10563,7 @@ export interface AdminTenantDetailDto {
      */
   branches: number | null;
   databaseState: TenantDatabaseState | null;
+  modules: TenantModuleCode[];
   /** Up to 12, newest first. */
   subscriptions: AdminSubscriptionDto[];
   createdAt: string;
@@ -10577,6 +10589,19 @@ export interface UpdateTenantStatusDto {
 export interface AdminTenantStatusDto {
   id: string;
   status: TenantStatus;
+}
+
+export interface ApproveTenantDto {
+  modules?: TenantModuleCode[];
+}
+
+export interface UpdateTenantModulesDto {
+  modules: TenantModuleCode[];
+}
+
+export interface AdminTenantModulesDto {
+  id: string;
+  modules: TenantModuleCode[];
 }
 
 export interface RejectPendingTenantDto {
@@ -10770,6 +10795,7 @@ export const ErrorCode = {
   TENANT_DB_NOT_RESOLVED: 'TENANT_DB_NOT_RESOLVED',
   REGISTRATION_UNAVAILABLE: 'REGISTRATION_UNAVAILABLE',
   REGISTRATION_PENDING: 'REGISTRATION_PENDING',
+  MODULE_NOT_ENABLED: 'MODULE_NOT_ENABLED',
   UNBALANCED_ENTRY: 'UNBALANCED_ENTRY',
   PERIOD_CLOSED: 'PERIOD_CLOSED',
   STOCK_INSUFFICIENT: 'STOCK_INSUFFICIENT',
@@ -31234,14 +31260,82 @@ export const getAdminControllerApproveUrl = (id: string,) => {
   return `/api/v1/admin/tenants/${id}/approve`
 }
 
-export const adminControllerApprove = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<adminControllerApproveResponseSuccess> => {
+export const adminControllerApprove = async (id: string,
+    approveTenantDto: ApproveTenantDto, options?: Parameters<typeof apiFetch>[1]): Promise<adminControllerApproveResponseSuccess> => {
 
-  return apiFetch<adminControllerApproveResponseSuccess>(getAdminControllerApproveUrl(id),
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<adminControllerApproveResponseSuccess>(getAdminControllerApproveUrl(id),
   {
     ...options,
-    method: 'POST'
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(approveTenantDto)
+  }
+);}
 
 
+
+export type adminControllerUpdateModulesResponse200 = {
+  data: AdminTenantModulesDto
+  status: 200
+}
+
+export type adminControllerUpdateModulesResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type adminControllerUpdateModulesResponseSuccess = (adminControllerUpdateModulesResponse200) & {
+  headers: Headers;
+};
+export type adminControllerUpdateModulesResponseError = (adminControllerUpdateModulesResponseDefault) & {
+  headers: Headers;
+};
+
+export const getAdminControllerUpdateModulesUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/admin/tenants/${id}/modules`
+}
+
+export const adminControllerUpdateModules = async (id: string,
+    updateTenantModulesDto: UpdateTenantModulesDto, options?: Parameters<typeof apiFetch>[1]): Promise<adminControllerUpdateModulesResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<adminControllerUpdateModulesResponseSuccess>(getAdminControllerUpdateModulesUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateTenantModulesDto)
   }
 );}
 

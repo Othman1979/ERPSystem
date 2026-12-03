@@ -4,6 +4,7 @@ import {
   App,
   Button,
   Card,
+  Checkbox,
   Descriptions,
   Drawer,
   Form,
@@ -23,7 +24,7 @@ import { FormSection } from '../components/FormDialog';
 import { WinPanel } from '../components/WinForm';
 import type { Dayjs } from 'dayjs';
 import { formatDate, formatDateTime } from '../format/date';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ApiError,
@@ -35,6 +36,7 @@ import {
   type AdminSubscriptionDto,
   type AdminTenantListItemDto,
   type AdminTenantPlanRefDto,
+  type TenantModuleCode,
   type UpdatePlanDto,
   adminControllerApprove,
   adminControllerCreateSubscription,
@@ -43,6 +45,7 @@ import {
   adminControllerList,
   adminControllerReject,
   adminControllerUpdateStatus,
+  adminControllerUpdateModules,
   adminErrorsControllerGet,
   adminErrorsControllerList,
   adminErrorsControllerReopen,
@@ -74,6 +77,13 @@ type PlanRef = AdminTenantPlanRefDto;
 type TenantRow = AdminTenantListItemDto;
 type Subscription = AdminSubscriptionDto;
 type Plan = AdminPlanListItemDto;
+const TENANT_MODULES: TenantModuleCode[] = ['INVENTORY', 'TRADE', 'PAYROLL'];
+
+function withImpliedModules(modules: TenantModuleCode[]): TenantModuleCode[] {
+  const selected = new Set(modules);
+  if (selected.has('TRADE')) selected.add('INVENTORY');
+  return TENANT_MODULES.filter((module) => selected.has(module));
+}
 
 const day = (v: string | null | undefined) => (v ? formatDate(v) : '—');
 
@@ -173,6 +183,17 @@ function TenantsTab() {
           { title: t('platform.tenant'), dataIndex: 'name', key: 'name', sorter: true, sortOrder: list.sortOrderOf('name') },
           { title: t('common.status'), dataIndex: 'status', width: 130, render: (s: Status) => <StatusTag status={s} /> },
           { title: t('platform.plan'), dataIndex: 'plan', width: 130, render: (p: PlanRef | null) => (p ? displayName(p) : '—') },
+          {
+            title: t('platform.modules'),
+            dataIndex: 'modules',
+            render: (modules: TenantModuleCode[]) => (
+              <Space wrap size={[4, 4]}>
+                {modules.map((module) => (
+                  <Tag key={module}>{t(`platform.module${module}`)}</Tag>
+                ))}
+              </Space>
+            ),
+          },
           { title: t('platform.trialEndsAt'), dataIndex: 'trialEndsAt', width: 120, render: day },
           { title: t('platform.members'), dataIndex: 'members', width: 90, align: 'right', render: (v: number | null) => v ?? '—' },
           { title: t('platform.branches'), dataIndex: 'branches', width: 80, align: 'right', render: (v: number | null) => v ?? '—' },
@@ -213,6 +234,8 @@ export function TenantDrawer({ id, onClose }: { id: string | null; onClose: () =
   const [reason, setReason] = useState('');
   const [rejectReason, setRejectReason] = useState('');
   const [rejectOpen, setRejectOpen] = useState(false);
+  const [approveOpen, setApproveOpen] = useState(false);
+  const [modules, setModules] = useState<TenantModuleCode[]>(TENANT_MODULES);
   const [trialDays, setTrialDays] = useState<number | null>(14);
   const [payment] = Form.useForm<{ planCode: string; period: [Dayjs, Dayjs]; amount?: string; notes?: string }>();
 
@@ -226,6 +249,9 @@ export function TenantDrawer({ id, onClose }: { id: string | null; onClose: () =
     queryFn: ({ signal }) => adminPlansControllerList({ signal }).then((r) => r.data),
     enabled: !!id,
   });
+  useEffect(() => {
+    if (tenant) setModules(tenant.modules);
+  }, [tenant?.id, tenant?.modules.join(',')]);
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['platform-tenants'] });
@@ -253,7 +279,15 @@ export function TenantDrawer({ id, onClose }: { id: string | null; onClose: () =
     onError,
   });
   const approve = useMutation({
-    mutationFn: () => adminControllerApprove(id!),
+    mutationFn: () => adminControllerApprove(id!, { modules: withImpliedModules(modules) }),
+    onSuccess: () => {
+      setApproveOpen(false);
+      done();
+    },
+    onError,
+  });
+  const updateModules = useMutation({
+    mutationFn: () => adminControllerUpdateModules(id!, { modules: withImpliedModules(modules) }),
     onSuccess: done,
     onError,
   });
@@ -298,6 +332,13 @@ export function TenantDrawer({ id, onClose }: { id: string | null; onClose: () =
             <Descriptions.Item label={t('platform.databaseState')}>
               <TenantDatabaseStateTag state={tenant.databaseState} />
             </Descriptions.Item>
+            <Descriptions.Item label={t('platform.modules')} span={2}>
+              <Space wrap size={[4, 4]}>
+                {tenant.modules.map((module) => (
+                  <Tag key={module}>{t(`platform.module${module}`)}</Tag>
+                ))}
+              </Space>
+            </Descriptions.Item>
           </Descriptions>
 
           {tenant.status === 'PENDING_APPROVAL' ? (
@@ -306,12 +347,7 @@ export function TenantDrawer({ id, onClose }: { id: string | null; onClose: () =
                 <Button
                   type="primary"
                   loading={approve.isPending}
-                  onClick={() =>
-                    modal.confirm({
-                      title: t('platform.confirmApprove'),
-                      onOk: () => approve.mutate(),
-                    })
-                  }
+                  onClick={() => setApproveOpen(true)}
                 >
                   {t('platform.approve')}
                 </Button>
@@ -322,6 +358,13 @@ export function TenantDrawer({ id, onClose }: { id: string | null; onClose: () =
             </section>
           ) : (
             <>
+              <section>
+                <Typography.Title level={5}>{t('platform.modules')}</Typography.Title>
+                <TenantModuleFields modules={modules} onChange={setModules} />
+                <Button type="primary" loading={updateModules.isPending} onClick={() => updateModules.mutate()}>
+                  {t('platform.saveModules')}
+                </Button>
+              </section>
               <section>
                 <Typography.Paragraph type="secondary">{t('platform.recordPaymentHint')}</Typography.Paragraph>
                 <EnterNav>
@@ -400,6 +443,16 @@ export function TenantDrawer({ id, onClose }: { id: string | null; onClose: () =
             </>
           )}
 
+          <Modal
+            open={approveOpen}
+            title={t('platform.confirmApprove')}
+            onOk={() => approve.mutate()}
+            onCancel={() => setApproveOpen(false)}
+            confirmLoading={approve.isPending}
+          >
+            <TenantModuleFields modules={modules} onChange={setModules} />
+          </Modal>
+
           <section>
             <Typography.Title level={5}>{t('platform.subscriptions')}</Typography.Title>
             <Table<Subscription>
@@ -441,6 +494,43 @@ export function TenantDrawer({ id, onClose }: { id: string | null; onClose: () =
         </Form>
       </Modal>
     </Drawer>
+  );
+}
+
+function TenantModuleFields({
+  modules,
+  onChange,
+}: {
+  modules: TenantModuleCode[];
+  onChange: (modules: TenantModuleCode[]) => void;
+}) {
+  const { t } = useTranslation();
+  const selected = new Set(modules);
+  const toggle = (module: TenantModuleCode, enabled: boolean) => {
+    const next = new Set(modules);
+    if (enabled) next.add(module);
+    else next.delete(module);
+    onChange(withImpliedModules([...next]));
+  };
+  return (
+    <Space direction="vertical">
+      <Checkbox checked disabled>
+        {t('platform.accountingAlwaysOn')}
+      </Checkbox>
+      <Checkbox
+        checked={selected.has('INVENTORY') || selected.has('TRADE')}
+        disabled={selected.has('TRADE')}
+        onChange={(event) => toggle('INVENTORY', event.target.checked)}
+      >
+        {t('platform.moduleINVENTORY')}
+      </Checkbox>
+      <Checkbox checked={selected.has('TRADE')} onChange={(event) => toggle('TRADE', event.target.checked)}>
+        {t('platform.moduleTRADE')}
+      </Checkbox>
+      <Checkbox checked={selected.has('PAYROLL')} onChange={(event) => toggle('PAYROLL', event.target.checked)}>
+        {t('platform.modulePAYROLL')}
+      </Checkbox>
+    </Space>
   );
 }
 

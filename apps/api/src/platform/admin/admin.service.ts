@@ -1,6 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { ClsServiceManager } from 'nestjs-cls';
 import { AuditService } from '../../common/audit/audit.service.js';
+import { DEFAULT_TENANT_MODULES, effectiveTenantModules } from '../../common/tenant-modules.js';
+import type { RequestContext } from '../../common/cls/cls.types.js';
 import type { Env } from '../../common/config/env.validation.js';
 import { DomainError } from '../../common/errors/domain.error.js';
 import { ErrorCode } from '../../common/errors/error-codes.js';
@@ -17,6 +20,7 @@ import {
   RejectPendingTenantDto,
   UpdatePlanDto,
   UpdateTenantStatusDto,
+  UpdateTenantModulesDto,
 } from './dto/admin.dto.js';
 
 /**
@@ -59,6 +63,7 @@ export class AdminService {
           where,
           include: {
             plan: { select: { code: true, nameAr: true, nameEn: true } },
+            tenantModules: { select: { module: true } },
             ...(this.prisma.tenancyMode === 'shared'
               ? { _count: { select: { memberships: true, branches: true } } }
               : {}),
@@ -81,6 +86,7 @@ export class AdminService {
           members: stats[index].members,
           branches: stats[index].branches,
           databaseState: stats[index].databaseState,
+          modules: effectiveTenantModules(t.tenantModules.map((row) => row.module)),
           createdAt: t.createdAt,
         })),
       );
@@ -96,6 +102,7 @@ export class AdminService {
         members: t._count.memberships,
         branches: t._count.branches,
         databaseState: null,
+        modules: effectiveTenantModules(t.tenantModules.map((row) => row.module)),
         createdAt: t.createdAt,
       })),
     );
@@ -106,6 +113,7 @@ export class AdminService {
       where: { id },
       include: {
         plan: true,
+        tenantModules: { select: { module: true } },
         subscriptions: { orderBy: { id: 'desc' }, take: 12 },
         ...(this.prisma.tenancyMode === 'shared'
           ? {
@@ -136,6 +144,7 @@ export class AdminService {
       members: stats.members,
       branches: stats.branches,
       databaseState: stats.databaseState,
+      modules: effectiveTenantModules(tenant.tenantModules.map((row) => row.module)),
       subscriptions: tenant.subscriptions,
       createdAt: tenant.createdAt,
     };
@@ -183,9 +192,11 @@ export class AdminService {
     return { id: id.toString(), status: outcome.status };
   }
 
-  async approveTenant(id: bigint) {
+  async approveTenant(id: bigint, requestedModules?: readonly import('../../generated/prisma/enums.js').TenantModuleCode[]) {
     const now = new Date();
     const trialEndsAt = new Date(now.getTime() + this.config.get('TRIAL_DAYS', { infer: true }) * 24 * 60 * 60 * 1000);
+    const modules = effectiveTenantModules(requestedModules ?? [...DEFAULT_TENANT_MODULES]);
+    const enabledByUserId = ClsServiceManager.getClsService<RequestContext>().get('userId') ?? null;
     const result = await this.prisma.control().$transaction(async (tx) => {
       const tenant = await tx.tenant.findUnique({ where: { id }, select: { id: true, status: true } });
       if (!tenant) throw DomainError.notFound('Tenant', id.toString());
@@ -211,6 +222,11 @@ export class AdminService {
           notes: 'Trial period',
         },
       });
+      if (modules.length) {
+        await tx.tenantModule.createMany({
+          data: modules.map((module) => ({ tenantId: id, module, enabledByUserId })),
+        });
+      }
       return { trialEndsAt };
     });
     await this.audit.log({
@@ -219,10 +235,46 @@ export class AdminService {
       entityType: 'tenant',
       entityId: id,
       before: { status: 'PENDING_APPROVAL' },
-      after: { status: 'TRIAL', trialEndsAt: result.trialEndsAt },
+      after: { status: 'TRIAL', trialEndsAt: result.trialEndsAt, modules },
     });
     await this.syncTenantMirror(id);
     return { id: id.toString(), status: 'TRIAL' as const };
+  }
+
+  async updateTenantModules(id: bigint, dto: UpdateTenantModulesDto) {
+    const enabledByUserId = ClsServiceManager.getClsService<RequestContext>().get('userId') ?? null;
+    const outcome = await this.prisma.control().$transaction(async (tx) => {
+      const tenant = await tx.tenant.findUnique({ where: { id }, select: { id: true } });
+      if (!tenant) throw DomainError.notFound('Tenant', id.toString());
+      const rows = await tx.tenantModule.findMany({ where: { tenantId: id }, select: { module: true } });
+      const current = rows.map((row) => row.module);
+      if (current.includes('TRADE') && dto.modules.includes('TRADE') && !dto.modules.includes('INVENTORY')) {
+        throw new DomainError(ErrorCode.VALIDATION, 'INVENTORY cannot be disabled while TRADE remains enabled');
+      }
+      const next = effectiveTenantModules(dto.modules);
+      const nextSet = new Set(next);
+      const toRemove = current.filter((module) => !nextSet.has(module));
+      const currentSet = new Set(current);
+      const toAdd = next.filter((module) => !currentSet.has(module));
+      if (toRemove.length) {
+        await tx.tenantModule.deleteMany({ where: { tenantId: id, module: { in: toRemove } } });
+      }
+      if (toAdd.length) {
+        await tx.tenantModule.createMany({
+          data: toAdd.map((module) => ({ tenantId: id, module, enabledByUserId })),
+        });
+      }
+      return { before: effectiveTenantModules(current), modules: next };
+    });
+    await this.audit.log({
+      action: 'tenant.modules.update',
+      tenantId: null,
+      entityType: 'tenant',
+      entityId: id,
+      before: { modules: outcome.before },
+      after: { modules: outcome.modules },
+    });
+    return { id: id.toString(), modules: outcome.modules };
   }
 
   async rejectTenant(id: bigint, dto: RejectPendingTenantDto) {

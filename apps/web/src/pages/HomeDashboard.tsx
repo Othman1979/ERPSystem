@@ -159,7 +159,9 @@ function StatCard({
 /** Short dashboard on the home screen (Phase 8): today's and the month's sales, receivables, low stock. */
 export function HomeDashboard() {
   const { t } = useTranslation();
-  const { can, allBranches } = useAuth();
+  const { can, allBranches, hasModule } = useAuth();
+  const tradeEnabled = hasModule('TRADE');
+  const inventoryEnabled = hasModule('INVENTORY');
   const canReadModules = can(PERMISSIONS.TENANT_READ);
   const canOpenCashBankStatement = isReportTabAvailable('gl', allBranches);
   const { data, isLoading, error } = useQuery({
@@ -182,44 +184,51 @@ export function HomeDashboard() {
     </div>
   );
   const below = data?.belowMinimum;
-  const overdue = dec(data?.receivables.overdue);
+  const overdue = dec(data?.receivables?.overdue ?? '0');
   const chequesDue = data?.chequesDue;
 
   return (
     <div className="home-stats">
-      <StatCard
-        to={salesLink(data?.salesToday, 'customer')}
-        tone={palette.tone.trade}
-        title={t('dashboard.salesToday')}
-        loading={isLoading}
-        value={<Num>{formatMoney(data?.salesToday.net, t)}</Num>}
-      >
-        {data && salesDetail(data.salesToday)}
-      </StatCard>
-      <StatCard
-        to={salesLink(data?.salesMonth, 'day')}
-        tone={palette.tone.trade}
-        title={t('dashboard.salesMonth')}
-        loading={isLoading}
-        value={<Num>{formatMoney(data?.salesMonth.net, t)}</Num>}
-      >
-        {data && salesDetail(data.salesMonth)}
-      </StatCard>
-      <StatCard
+      {tradeEnabled && (isLoading || data?.salesToday) && (
+        <StatCard
+          to={salesLink(data?.salesToday, 'customer')}
+          tone={palette.tone.trade}
+          title={t('dashboard.salesToday')}
+          loading={isLoading}
+          value={<Num>{formatMoney(data?.salesToday?.net, t)}</Num>}
+        >
+          {data?.salesToday && salesDetail(data.salesToday)}
+        </StatCard>
+      )}
+      {tradeEnabled && (isLoading || data?.salesMonth) && (
+        <StatCard
+          to={salesLink(data?.salesMonth, 'day')}
+          tone={palette.tone.trade}
+          title={t('dashboard.salesMonth')}
+          loading={isLoading}
+          value={<Num>{formatMoney(data?.salesMonth?.net, t)}</Num>}
+        >
+          {data?.salesMonth && salesDetail(data.salesMonth)}
+        </StatCard>
+      )}
+      {tradeEnabled && data?.receivables && (
+        <StatCard
         to="/reports?tab=aging"
         tone={palette.tone.finance}
         title={t('dashboard.receivables')}
         loading={isLoading}
-        value={<Num>{formatMoney(data?.receivables.total, t)}</Num>}
+        value={<Num>{formatMoney(data.receivables.total, t)}</Num>}
       >
         <div className="home-stat-sub">
           {t('dashboard.overdue')}:{' '}
           <Num style={overdue.gt(0) ? { color: palette.danger, fontWeight: 600 } : undefined}>
-            {formatMoney(data?.receivables.overdue, t)}
+            {formatMoney(data.receivables.overdue, t)}
           </Num>
         </div>
       </StatCard>
-      <StatCard
+      )}
+      {inventoryEnabled && (isLoading || below) && (
+        <StatCard
         to="/stock?lowStock=1"
         tone={palette.tone.inventory}
         title={t('dashboard.belowMinimum')}
@@ -243,11 +252,14 @@ export function HomeDashboard() {
           </ul>
         )}
       </StatCard>
+      )}
       {data && (
         <div className="home-panels">
-          <DashboardPanel title={t('dashboard.monthlySalesVsExpenses')}>
-            <MonthlyBars monthly={data.monthly} />
-          </DashboardPanel>
+          {tradeEnabled && data.monthly.length > 0 && (
+            <DashboardPanel title={t('dashboard.monthlySalesVsExpenses')}>
+              <MonthlyBars monthly={data.monthly} />
+            </DashboardPanel>
+          )}
           {canReadModules && data.cashBank && data.cashBankTotal !== null && (
             <CashBankPanel
               accounts={data.cashBank}
@@ -255,7 +267,7 @@ export function HomeDashboard() {
               canOpenStatement={canOpenCashBankStatement}
             />
           )}
-          {canReadModules && data.receivablesAging && (
+          {tradeEnabled && canReadModules && data.receivablesAging && (
             <DashboardPanel title={t('dashboard.receivablesAging')} to="/reports?tab=aging">
               <div className="home-aging-rows">
                 {(
@@ -298,14 +310,18 @@ export function HomeDashboard() {
                 {(
                   [
                     ['dashboard.journalDrafts', data.drafts.journalEntries, '/journal?status=DRAFT'],
-                    ['dashboard.salesInvoiceDrafts', data.drafts.salesInvoices, '/sales?status=DRAFT'],
-                    ['dashboard.purchaseInvoiceDrafts', data.drafts.purchaseInvoices, '/purchases?status=DRAFT'],
+                    ...(tradeEnabled
+                      ? [
+                          ['dashboard.salesInvoiceDrafts', data.drafts.salesInvoices, '/sales?status=DRAFT'],
+                          ['dashboard.purchaseInvoiceDrafts', data.drafts.purchaseInvoices, '/purchases?status=DRAFT'],
+                        ]
+                      : []),
                     ['dashboard.receiptDrafts', data.drafts.receipts, '/treasury?tab=receipts'],
                     ['dashboard.paymentDrafts', data.drafts.payments, '/treasury?tab=payments'],
                   ] as const
                 ).map(([label, count, to]) => (
-                  <Link className="home-draft-row" key={label} to={to}>
-                    <span>{t(label)}</span>
+                  <Link className="home-draft-row" key={label} to={String(to)}>
+                    <span>{t(String(label))}</span>
                     <span>{count}</span>
                   </Link>
                 ))}

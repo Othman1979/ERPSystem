@@ -1,6 +1,6 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { RequirePermission } from '../../common/decorators/auth.decorators.js';
+import { RequirePermission, RequiresModule } from '../../common/decorators/auth.decorators.js';
 import { PERMISSIONS } from '../../common/permissions/permissions.js';
 import { ApiPagedResponse } from '../../common/openapi/responses.js';
 import {
@@ -17,6 +17,7 @@ import { ConsignmentService } from './consignment.service.js';
 
 @ApiTags('consignment')
 @Controller()
+@RequiresModule('INVENTORY')
 export class ConsignmentController {
   constructor(private readonly consignment: ConsignmentService) {}
 

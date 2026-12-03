@@ -49,7 +49,13 @@ function signedIn(roleCode: string, permissions: string[]): AuthState {
           isCurrent: true,
         },
       ],
-      currentTenant: { tenantId: 't1', name: 'A Co', status: 'ACTIVE', plan: null },
+      currentTenant: {
+        tenantId: 't1',
+        name: 'A Co',
+        status: 'ACTIVE',
+        plan: null,
+        modules: ['INVENTORY', 'TRADE', 'PAYROLL'],
+      },
       currentMembership: {
         membershipId: 'm1',
         roleCode,
@@ -73,6 +79,7 @@ function signedIn(roleCode: string, permissions: string[]): AuthState {
     setCompany: vi.fn(),
     refreshMe: vi.fn(),
     can: (permission) => permissions.includes(permission),
+    hasModule: () => true,
     allBranches: true,
   };
 }

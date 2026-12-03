@@ -80,6 +80,7 @@ describe('TenantProvisioningService', () => {
       plan: { findFirst: async () => ({ id: 1n }) },
       user: { findUnique: async () => null, create: async () => user },
       tenant: { create: async () => tenant },
+      tenantModule: { createMany: async () => undefined },
       subscription: { create: async () => undefined },
     };
     const control = {
