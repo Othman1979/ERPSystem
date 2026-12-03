@@ -25,8 +25,8 @@ export class ModulesGuard implements CanActivate {
     ) {
       return true;
     }
-    const required = this.reflector.getAllAndOverride<TenantModule>(REQUIRED_MODULE_KEY, targets);
-    if (!required) return true;
+    const required = this.reflector.getAllAndOverride<TenantModule | null>(REQUIRED_MODULE_KEY, targets);
+    if (required === undefined || required === null) return true;
     const modules = ClsServiceManager.getClsService<RequestContext>().get('modules');
     if (modules?.has(required)) return true;
     throw new DomainError(ErrorCode.MODULE_NOT_ENABLED, `The ${required} module is not enabled for this tenant`);

@@ -40,7 +40,7 @@ export const RequireAllBranches = () => SetMetadata(REQUIRE_ALL_BRANCHES_KEY, tr
 /** Requires a tenant module for this controller or handler. */
 export const REQUIRED_MODULE_KEY = 'requiredTenantModule';
 export type TenantModule = 'INVENTORY' | 'TRADE' | 'PAYROLL';
-export const RequiresModule = (module: TenantModule) => SetMetadata(REQUIRED_MODULE_KEY, module);
+export const RequiresModule = (module: TenantModule | null) => SetMetadata(REQUIRED_MODULE_KEY, module);
 
 function ctx(): RequestContext {
   return ClsServiceManager.getClsService<RequestContext>().get() ?? {};

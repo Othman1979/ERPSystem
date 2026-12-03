@@ -39,6 +39,7 @@ export class PurchasesController {
 
   /** Numbered page `{ items, page, pageSize, total }` (ADR-022), the caller's branches only. */
   @Get('purchase-invoices')
+  @RequiresModule(null)
   @RequirePermission(PERMISSIONS.TENANT_READ)
   @ApiPagedResponse(PurchaseInvoiceListItemDto)
   listInvoices(@Query() q: ListPurchaseInvoicesQueryDto) {

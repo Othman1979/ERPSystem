@@ -153,7 +153,7 @@ describe('tenant modules (shared tenancy)', () => {
 
     const disabled = await Promise.all([
       api().get('/api/v1/items').set(auth(ownerAToken)),
-      api().get('/api/v1/sales-invoices').set(auth(ownerAToken)),
+      api().get('/api/v1/sales-returns').set(auth(ownerAToken)),
       api().get('/api/v1/payroll/employees').set(auth(ownerAToken)),
       api().get('/api/v1/reports/sales-summary?from=2026-01-01&to=2026-01-31').set(auth(ownerAToken)),
     ]);

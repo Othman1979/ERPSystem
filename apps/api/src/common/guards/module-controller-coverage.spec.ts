@@ -24,6 +24,11 @@ const MODULE_CONTROLLERS: Record<string, 'INVENTORY' | 'TRADE' | 'PAYROLL'> = {
   'platform/sales/sales.controller.ts': 'TRADE',
 };
 
+const CORE_HANDLER_OVERRIDES: Record<string, string[]> = {
+  'platform/purchases/purchases.controller.ts': ['listInvoices'],
+  'platform/sales/sales.controller.ts': ['listInvoices'],
+};
+
 const CORE_CONTROLLERS = new Set([
   'health/health.controller.ts',
   'platform/accounting/accounting.controller.ts',
@@ -74,6 +79,17 @@ describe('controller module coverage', () => {
     for (const [file, module] of Object.entries(MODULE_CONTROLLERS)) {
       const source = readFileSync(join(sourceRoot, file), 'utf8');
       expect(source).toContain(`@RequiresModule('${module}')`);
+    }
+
+    for (const [file, methods] of Object.entries(CORE_HANDLER_OVERRIDES)) {
+      const source = readFileSync(join(sourceRoot, file), 'utf8');
+      expect(source.match(/@RequiresModule\(null\)/g) ?? []).toHaveLength(methods.length);
+      for (const method of methods) {
+        const methodStart = source.indexOf(`\n  ${method}(`);
+        const decoratorStart = source.lastIndexOf('\n  @Get(', methodStart);
+        expect(methodStart).toBeGreaterThan(-1);
+        expect(source.slice(decoratorStart, methodStart)).toContain('@RequiresModule(null)');
+      }
     }
   });
 });

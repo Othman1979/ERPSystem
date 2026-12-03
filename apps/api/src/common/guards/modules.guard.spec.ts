@@ -15,6 +15,12 @@ class TradeController {
   payroll() {}
 }
 
+@RequiresModule('TRADE')
+class TreasuryLookupController {
+  @RequiresModule(null)
+  outstandingInvoices() {}
+}
+
 @Public()
 class PublicController {
   route() {}
@@ -60,6 +66,12 @@ describe('ModulesGuard', () => {
       DomainError,
     );
     await expect(run(guard, TradeController, TradeController.prototype.payroll, ['PAYROLL'])).resolves.toBe(true);
+  });
+
+  it('allows a handler-level CORE override of its controller module', async () => {
+    await expect(
+      run(guard, TreasuryLookupController, TreasuryLookupController.prototype.outstandingInvoices, []),
+    ).resolves.toBe(true);
   });
 
   it.each([

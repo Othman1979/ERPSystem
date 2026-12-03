@@ -39,6 +39,7 @@ export class SalesController {
 
   /** Numbered page `{ items, page, pageSize, total }` (ADR-022), the caller's branches only. */
   @Get('sales-invoices')
+  @RequiresModule(null)
   @RequirePermission(PERMISSIONS.TENANT_READ)
   @ApiPagedResponse(SalesInvoiceListItemDto)
   listInvoices(@Query() q: ListSalesInvoicesQueryDto) {
