@@ -210,13 +210,15 @@ describe('draft document editing', () => {
     });
     const draft = await create('sales-returns', returnBody(sale.id, sale.lines[0].id, '1', '2025-01-04'));
     const body = returnBody(sale.id, sale.lines[0].id, '2', '2025-01-05');
-    const [updated, hidden] = await Promise.all([
+    const [updated, hidden, hiddenUpdate] = await Promise.all([
       api().put(`/api/v1/sales-returns/${draft.id}`).set(auth(token)).send(body),
       api().get(`/api/v1/sales-returns/${draft.id}`).set(auth(tokenB)),
+      api().put(`/api/v1/sales-returns/${draft.id}`).set(auth(tokenB)).send(body),
     ]);
     expect(updated.status).toBe(200);
     await assertUpdateAudit('sales_return.update_draft', 'sales_return', draft.id);
     expect(hidden.status).toBe(404);
+    expect(hiddenUpdate.status).toBe(404);
     expect((await api().get(`/api/v1/sales-returns/${draft.id}`).set(auth(token))).body.returnDate).toContain('2025-01-05');
     expect(updated.body.lines[0].qty).toBe('2');
     expect(new Decimal(updated.body.grandTotal).eq(updated.body.lines.reduce(
@@ -248,13 +250,15 @@ describe('draft document editing', () => {
       warehouseId,
     });
     const body = { ...returnBody(invoice.id, invoice.lines[0].id, '2', '2025-02-04'), warehouseId };
-    const [updated, hidden] = await Promise.all([
+    const [updated, hidden, hiddenUpdate] = await Promise.all([
       api().put(`/api/v1/purchase-returns/${draft.id}`).set(auth(token)).send(body),
       api().get(`/api/v1/purchase-returns/${draft.id}`).set(auth(tokenB)),
+      api().put(`/api/v1/purchase-returns/${draft.id}`).set(auth(tokenB)).send(body),
     ]);
     expect(updated.status).toBe(200);
     await assertUpdateAudit('purchase_return.update_draft', 'purchase_return', draft.id);
     expect(hidden.status).toBe(404);
+    expect(hiddenUpdate.status).toBe(404);
     expect(updated.body.lines[0].qty).toBe('2');
     expect(new Decimal(updated.body.grandTotal).eq(updated.body.lines.reduce(
       (total: Decimal, line: { lineTotal: string }) => total.plus(line.lineTotal),
@@ -289,13 +293,15 @@ describe('draft document editing', () => {
       warehouseId,
       lines: [{ itemId, qty: '4', unitCost: '3' }],
     };
-    const [updated, hidden] = await Promise.all([
+    const [updated, hidden, hiddenUpdate] = await Promise.all([
       api().put(`/api/v1/stock-adjustments/${draft.id}`).set(auth(token)).send(body),
       api().get(`/api/v1/stock-adjustments/${draft.id}`).set(auth(tokenB)),
+      api().put(`/api/v1/stock-adjustments/${draft.id}`).set(auth(tokenB)).send(body),
     ]);
     expect(updated.status).toBe(200);
     await assertUpdateAudit('stock_adjustment.update_draft', 'stock_adjustment', draft.id);
     expect(hidden.status).toBe(404);
+    expect(hiddenUpdate.status).toBe(404);
     expect(updated.body.adjustmentDate).toContain('2025-03-03');
     expect(new Decimal(updated.body.lines[0].qtyIn).eq(4)).toBe(true);
     expect(new Decimal(updated.body.lines[0].qtyOut).eq(0)).toBe(true);
@@ -325,13 +331,15 @@ describe('draft document editing', () => {
       toWarehouseId: secondWarehouseId,
       lines: [{ itemId, qty: '3' }],
     };
-    const [updated, hidden] = await Promise.all([
+    const [updated, hidden, hiddenUpdate] = await Promise.all([
       api().put(`/api/v1/stock-transfers/${draft.id}`).set(auth(token)).send(body),
       api().get(`/api/v1/stock-transfers/${draft.id}`).set(auth(tokenB)),
+      api().put(`/api/v1/stock-transfers/${draft.id}`).set(auth(tokenB)).send(body),
     ]);
     expect(updated.status).toBe(200);
     await assertUpdateAudit('stock_transfer.update_draft', 'stock_transfer', draft.id);
     expect(hidden.status).toBe(404);
+    expect(hiddenUpdate.status).toBe(404);
     expect(updated.body.transferDate).toContain('2025-04-04');
     expect(updated.body.lines[0].qty).toBe('3');
     expect((await post('stock-transfers', draft.id)).status).toBe(201);

@@ -42,6 +42,7 @@ const UNCOVERED: Record<string, string> = {
   'DELETE /api/v1/stock-transfers/{id}': 'needs two warehouses; the trial plan allows one',
   'POST /api/v1/stock-transfers/{id}/post': 'needs two warehouses; the trial plan allows one',
   'POST /api/v1/stock-transfers/{id}/reverse': 'needs two warehouses; the trial plan allows one',
+  'PUT /api/v1/stock-transfers/{id}': 'needs two warehouses; cross-tenant PUT is covered by draft-documents-edit.e2e',
   'GET /api/v1/einvoice/submissions/{id}': 'needs JoFotara settings (covered by einvoice.e2e isolation)',
   'POST /api/v1/einvoice/submissions/{id}/resend': 'needs JoFotara settings (covered by einvoice.e2e isolation)',
   'POST /api/v1/bank-statements/{id}/import': 'multipart upload: the file check runs before the lookup, the sweep sends JSON',
@@ -426,6 +427,12 @@ describe('Tenant isolation sweep (ADR-010 §10.4)', () => {
 
   /** A valid body for each change, so the request reaches the tenant lookup. */
   function bodyFor(p: string): object {
+    if (p === '/api/v1/journal-entries/{id}') {
+      return { entryDate: '2026-04-01', lines: [{ accountId: id.account, debit: '1' }, { accountId: id.bankAccountGl, credit: '1' }] };
+    }
+    if (p === '/api/v1/sales-returns/{id}') return { returnDate: '2026-04-01', originalInvoiceId: id.salesInvoice, refundType: 'CREDIT', lines: [{ originalLineId: '1', qty: '1' }] };
+    if (p === '/api/v1/purchase-returns/{id}') return { returnDate: '2026-04-01', originalInvoiceId: id.purchaseInvoice, warehouseId: id.warehouse, refundType: 'CREDIT', lines: [{ originalLineId: '1', qty: '1' }] };
+    if (p === '/api/v1/stock-adjustments/{id}') return { adjustmentDate: '2026-04-01', adjustmentType: 'IN', warehouseId: id.warehouse, lines: [{ itemId: id.item, qty: '1', unitCost: '1' }] };
     if (p.endsWith('/payroll/leave-types/{id}')) return { nameAr: 'Foreign leave type' };
     if (p.includes('/payroll/settlements/{id}/pay')) return { paymentDate: '2026-12-31', bankAccountId: id.bankAccount };
     if (p.includes('/payroll/settlements/{id}/reverse')) return { reversalDate: '2026-12-31' };
