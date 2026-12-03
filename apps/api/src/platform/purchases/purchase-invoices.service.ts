@@ -680,11 +680,6 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
     if (dto.consignmentSettlement !== undefined && dto.consignmentSettlement !== inv.consignmentSettlement) {
       throw new DomainError(ErrorCode.VALIDATION, 'The temporary-receipt settlement type cannot be changed');
     }
-    if (!order && !inv.consignmentSettlement) {
-      await this.support.withRetry(() =>
-        db.$transaction((tx) => assertDirectPurchaseAllowed(tx, tenantId, companyId), POSTING_TX_OPTIONS),
-      );
-    }
     const supplierTaxTreatment = await this.parties.assertActiveSupplier(BigInt(dto.supplierId));
     const supplierTaxCategory = await ensureSupplierTaxCategory(db, tenantId, supplierTaxTreatment);
     const lines = await this.resolveInvoiceLines(
@@ -715,7 +710,6 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
       // A save racing a post of the same draft queues on the first shared lock
       // instead of deadlocking, and never rewrites a posted invoice.
       const received = order ? await this.lockReceiptBilling(tx, tenantId, companyId, order.id, noteIds) : null;
-      if (!order && !inv.consignmentSettlement) await assertDirectPurchaseAllowed(tx, tenantId, companyId);
       const [locked] = await tx.$queryRaw<{ status: string; branch_id: bigint | null }[]>`
         SELECT status, branch_id FROM purchase_invoices WHERE tenant_id = ${tenantId} ${currentCompanySqlFilter()} AND id = ${id} FOR UPDATE`;
       if (!locked) throw DomainError.notFound('PurchaseInvoice', id.toString());

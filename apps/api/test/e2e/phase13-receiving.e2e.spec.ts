@@ -530,6 +530,33 @@ describe('Phase 13 — receiving, billing from receipts, issues (ADR-026)', () =
         invoiceDate: '2026-11-15', supplierId: s1, warehouseId: W, paymentType: 'CREDIT', lines: [{ itemId: item, qty: '1', unitCost: '1' }],
       });
       expect([direct.status, direct.body.error.code]).toEqual([403, 'PURCHASE_DIRECT_REQUIRED']);
+      const orderlessDraft = await api().post('/api/v1/purchase-invoices').set(auth(owner)).send({
+        invoiceDate: '2026-11-15',
+        supplierId: s1,
+        warehouseId: W,
+        paymentType: 'CREDIT',
+        lines: [{ itemId: item, qty: '1', unitCost: '1' }],
+      });
+      expect(orderlessDraft.status).toBe(201);
+      const orderlessLockToken = '9217522b-62f1-45a7-83f6-d5ef6f1b40f4';
+      const orderlessLockAcquired = await api().post(`/api/v1/document-locks/PURCHASE_INVOICE/${orderlessDraft.body.id}/acquire`)
+        .set(auth(acc))
+        .set('X-Edit-Lock', orderlessLockToken);
+      expect(orderlessLockAcquired.status).toBe(201);
+      const orderlessEdited = await api().put(`/api/v1/purchase-invoices/${orderlessDraft.body.id}`)
+        .set(auth(acc))
+        .set('X-Edit-Lock', orderlessLockToken)
+        .send({
+          invoiceDate: '2026-11-15',
+          supplierId: s1,
+          warehouseId: W,
+          paymentType: 'CREDIT',
+          description: 'Edited by purchasing accountant',
+          lines: [{ itemId: item, qty: '1', unitCost: '1' }],
+        });
+      expect([orderlessEdited.status, orderlessEdited.body.description]).toEqual([200, 'Edited by purchasing accountant']);
+      const orderlessPostDenied = await post(acc, `purchase-invoices/${orderlessDraft.body.id}/post`);
+      expect([orderlessPostDenied.status, orderlessPostDenied.body.error.code]).toEqual([403, 'PURCHASE_DIRECT_REQUIRED']);
       // Nothing above the order: nothing to approve.
       const order2 = await approvedOrder([{ itemId: item2, qty: '1', unitPrice: '10' }]);
       const g2 = await receivedAndPosted(order2.id);
