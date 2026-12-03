@@ -19,6 +19,7 @@ import {
 } from 'antd';
 import { PartyFormDialog } from '../components/PartyFormDialog';
 import { ItemFormDialog } from '../components/ItemFormDialog';
+import { PurchasePriceHint, PurchasePriceHintsProvider } from '../components/PurchasePriceHints';
 import { DatePicker } from '../components/DatePicker';
 import { useCompany } from '../components/CompanyProfileForm';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -601,6 +602,7 @@ function PurchaseInvoiceForm({
       return invoice.lines.map((l, i) => ({
         key: i + 1,
         itemId: l.itemId,
+        itemUnitId: l.itemUnitId ?? undefined,
         qty: l.qtyBase,
         price: l.unitCost,
         discountPct: l.discountPct,
@@ -990,21 +992,26 @@ function PurchaseInvoiceForm({
           })}
         />
       )}
-      <InvoiceLinesGrid
-        lines={lines}
-        onChange={setLines}
-        itemOptions={itemOptions}
-        onItemSearch={items.onSearch}
-        onItemOpen={items.onOpen}
-        onCreateItem={
-          can(PERMISSIONS.ITEM_MANAGE) && invoice?.consignmentSettlement !== true
-            ? (lineKey, row, typedText) => setQuickCreate({ kind: 'item', lineKey, row, typedText })
-            : undefined
-        }
-        priceLabel={t(invoice?.consignmentSettlement ? 'consignment.supplierPrice' : 'purchases.unitCost')}
-        lockedItems={invoice?.consignmentSettlement === true}
-        zeroRated={supplierTaxTreatment !== undefined && supplierTaxTreatment !== 'STANDARD'}
-      />
+      <PurchasePriceHintsProvider lines={lines} supplierId={supplierId} warehouseId={warehouseId}>
+        <InvoiceLinesGrid
+          lines={lines}
+          onChange={setLines}
+          itemOptions={itemOptions}
+          onItemSearch={items.onSearch}
+          onItemOpen={items.onOpen}
+          onCreateItem={
+            can(PERMISSIONS.ITEM_MANAGE) && invoice?.consignmentSettlement !== true
+              ? (lineKey, row, typedText) => setQuickCreate({ kind: 'item', lineKey, row, typedText })
+              : undefined
+          }
+          priceLabel={t(invoice?.consignmentSettlement ? 'consignment.supplierPrice' : 'purchases.unitCost')}
+          lockedItems={invoice?.consignmentSettlement === true}
+          zeroRated={supplierTaxTreatment !== undefined && supplierTaxTreatment !== 'STANDARD'}
+          renderAfterLine={(line) => (
+            <PurchasePriceHint itemId={line.itemId} itemUnitId={line.itemUnitId} supplierId={supplierId} warehouseId={warehouseId} />
+          )}
+        />
+      </PurchasePriceHintsProvider>
       <PartyFormDialog
         open={quickCreate?.kind === 'party'}
         initialValues={quickCreate?.kind === 'party' ? { nameAr: quickCreate.typedText, partyType: 'SUPPLIER' } : undefined}

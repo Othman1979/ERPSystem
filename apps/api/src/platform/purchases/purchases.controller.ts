@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { RequirePermission, RequiresModule } from '../../common/decorators/auth.decorators.js';
 import { ApiFileResponse, ApiPagedResponse, DeletedDto } from '../../common/openapi/responses.js';
@@ -16,11 +16,13 @@ import {
   CreatePurchaseReturnDto,
   ListPurchaseInvoicesQueryDto,
   ListPurchaseReturnsQueryDto,
+  PurchasePriceHintsRequestDto,
 } from './dto/purchases.dto.js';
 import {
   PurchaseInvoiceDetailDto,
   PurchaseInvoiceListItemDto,
   PurchaseOrderBillableDto,
+  PurchasePriceHintsResponseDto,
   PurchaseReturnDetailDto,
   PurchaseReturnListItemDto,
 } from './dto/purchases-response.dto.js';
@@ -44,6 +46,14 @@ export class PurchasesController {
   @ApiPagedResponse(PurchaseInvoiceListItemDto)
   listInvoices(@Query() q: ListPurchaseInvoicesQueryDto) {
     return this.invoices.list(q);
+  }
+
+  @Post('purchases/price-hints')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission(PERMISSIONS.TENANT_READ)
+  @ApiOkResponse({ type: PurchasePriceHintsResponseDto })
+  priceHints(@Body() dto: PurchasePriceHintsRequestDto) {
+    return this.invoices.priceHints(dto);
   }
 
   @Get('purchase-invoices/:id')

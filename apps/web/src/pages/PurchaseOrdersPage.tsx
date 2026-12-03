@@ -4,7 +4,7 @@ import { Alert, Button, Input, InputNumber, Popconfirm, Select, Space, Table, Ty
 import { DatePicker } from '../components/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
 import { formatDate } from '../format/date';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import type { TFunction } from 'i18next';
@@ -45,6 +45,7 @@ import { ResponsiveTable } from '../components/ResponsiveTable';
 import { EditRowButton } from '../components/EditRowButton';
 import { tableLocale } from '../components/QueryState';
 import { DocField, DocFields, DocLayout, DocValue, useDocShortcuts } from '../components/DocLayout';
+import { PurchasePriceHint, PurchasePriceHintsProvider } from '../components/PurchasePriceHints';
 import { ListToolbar } from '../components/ListToolbar';
 import { RemoteSelect, PICKER_PAGE_SIZE } from '../components/RemoteSelect';
 import { StatusTag, type StatusTone } from '../components/StatusTag';
@@ -687,19 +688,23 @@ function OrderEditor({
       )}
       <Typography.Text type="secondary">{t('procurement.noEffectHint')}</Typography.Text>
 
-      <OrderLinesGrid
-        lines={lines}
-        onChange={setLines}
-        itemOptions={itemOptions}
-        onItemSearch={items.onSearch}
-        priceOf={(itemId) => items.byId(itemId)?.purchasePrice ?? undefined}
-        nextKey={() => {
-          lineSeq.current += 1;
-          return lineSeq.current;
-        }}
-        lineError={tried && missing.lines ? t('common.requiredField') : undefined}
-        priceGaps={new Set(tried ? priceGaps : [])}
-      />
+      <PurchasePriceHintsProvider lines={lines} supplierId={supplierId} warehouseId={warehouseId}>
+        <OrderLinesGrid
+          lines={lines}
+          onChange={setLines}
+          itemOptions={itemOptions}
+          onItemSearch={items.onSearch}
+          priceOf={(itemId) => items.byId(itemId)?.purchasePrice ?? undefined}
+          nextKey={() => {
+            lineSeq.current += 1;
+            return lineSeq.current;
+          }}
+          lineError={tried && missing.lines ? t('common.requiredField') : undefined}
+          priceGaps={new Set(tried ? priceGaps : [])}
+          supplierId={supplierId}
+          warehouseId={warehouseId}
+        />
+      </PurchasePriceHintsProvider>
     </DocLayout>
   );
 }
@@ -719,6 +724,8 @@ function OrderLinesGrid({
   nextKey,
   lineError,
   priceGaps,
+  supplierId,
+  warehouseId,
 }: {
   lines: OrderLineDraft[];
   onChange: (lines: OrderLineDraft[]) => void;
@@ -730,6 +737,8 @@ function OrderLinesGrid({
   lineError?: string;
   /** Row indexes whose unit price is missing; marked as errors. */
   priceGaps: ReadonlySet<number>;
+  supplierId?: string;
+  warehouseId?: string;
 }) {
   const { t } = useTranslation();
 
@@ -766,7 +775,8 @@ function OrderLinesGrid({
           </thead>
           <tbody>
             {lines.map((l, row) => (
-              <tr key={l.key}>
+              <Fragment key={l.key}>
+              <tr>
                 <td className="row-no">{row + 1}</td>
                 <td>
                   <GridSelect
@@ -845,6 +855,12 @@ function OrderLinesGrid({
                   />
                 </td>
               </tr>
+              <tr className="invoice-line-hint-row">
+                <td colSpan={7}>
+                  <PurchasePriceHint itemId={l.itemId} itemUnitId={l.itemUnitId} supplierId={supplierId} warehouseId={warehouseId} />
+                </td>
+              </tr>
+              </Fragment>
             ))}
           </tbody>
         </table>

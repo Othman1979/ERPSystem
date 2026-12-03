@@ -99,4 +99,11 @@ describe('Idempotency-Key — every posting route is marked (static)', () => {
       .map((r) => `${r.file}:${r.line} ${r.method} ${r.path}`);
     expect(misplaced).toEqual([]);
   });
+
+  it('keeps read-only purchase price hints outside the idempotency-key matcher', () => {
+    const route = all.find((r) => r.method === 'POST' && r.path === 'purchases/price-hints');
+    expect(route).toBeDefined();
+    expect(route?.marked).toBe(false);
+    expect(route ? POSTING_ROUTE.test(route.path) : true).toBe(false);
+  });
 });

@@ -37,7 +37,7 @@ type Invoice = {
   taxTotal: string;
   grandTotal: string;
   journalEntryId?: string;
-  lines: { id: string; taxRate: string; taxCategoryId: string; unitCost: string }[];
+  lines: { id: string; unitCost: string; taxRate: string; taxCategoryId: string }[];
 };
 
 const register = async (tenantName: string, email: string) =>

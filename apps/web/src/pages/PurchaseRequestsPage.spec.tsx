@@ -167,6 +167,7 @@ vi.mock('@erp/api-client', async (original) => ({
   procurementControllerRejectRequest: (...args: unknown[]) => api.reject(...args),
   catalogControllerListItems: () => ok({ items: ITEMS, page: 1, pageSize: 20, total: ITEMS.length }),
   catalogControllerGetItem: () => ok(ITEM_DETAIL),
+  companyControllerGet: () => ok({ pricesIncludeTax: false } as never),
 }));
 
 const { PurchaseRequestsPage } = await import('./PurchaseRequestsPage');

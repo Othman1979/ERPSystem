@@ -53,6 +53,7 @@ import { PERMISSIONS } from '../auth/permissions';
 import { DocField, DocFields, DocLayout, DocValue, useDocShortcuts } from '../components/DocLayout';
 import { FormSection } from '../components/FormDialog';
 import { GridSelect } from '../components/GridSelect';
+import { PurchasePriceHint, PurchasePriceHintsProvider } from '../components/PurchasePriceHints';
 import { ListToolbar } from '../components/ListToolbar';
 import { PageHeader } from '../components/PageHeader';
 import { ResponsiveTable } from '../components/ResponsiveTable';
@@ -493,6 +494,8 @@ interface DraftLine {
   requestLineId: string;
   lineNo: number;
   label: string;
+  itemId: string;
+  itemUnitId?: string;
   qty: string;
 }
 
@@ -504,6 +507,8 @@ function requestDraftLines(request: PurchaseRequestDetailDto): DraftLine[] {
       requestLineId: l.id,
       lineNo: l.lineNo,
       label: codeAndName(l.item) ?? l.itemId,
+      itemId: l.itemId,
+      itemUnitId: l.itemUnitId ?? undefined,
       qty: l.remainingQty,
     }));
 }
@@ -513,6 +518,8 @@ function quoteDraftLines(quote: PurchaseQuoteDetailDto): DraftLine[] {
     requestLineId: l.requestLineId,
     lineNo: l.requestLine.lineNo,
     label: codeAndName(l.item) ?? l.itemId,
+    itemId: l.itemId,
+    itemUnitId: l.itemUnitId ?? undefined,
     qty: l.qty,
   }));
 }
@@ -669,16 +676,26 @@ function QuoteForm({
             })}
           />
         )}
-        <Table
-          rowKey="requestLineId"
-          size="small"
-          pagination={false}
-          loading={!!requestId && request.isLoading}
-          dataSource={lines ?? []}
-          locale={{ emptyText: t('procurement.noLinesLeft') }}
-          columns={[
+        <PurchasePriceHintsProvider lines={lines ?? []} supplierId={supplierId}>
+          <Table
+            rowKey="requestLineId"
+            size="small"
+            pagination={false}
+            loading={!!requestId && request.isLoading}
+            dataSource={lines ?? []}
+            locale={{ emptyText: t('procurement.noLinesLeft') }}
+            columns={[
             { title: '#', dataIndex: 'lineNo', width: 50 },
-            { title: t('procurement.item'), dataIndex: 'label' },
+            {
+              title: t('procurement.item'),
+              dataIndex: 'label',
+              render: (label: string, line: DraftLine) => (
+                <div>
+                  {label}
+                  <PurchasePriceHint itemId={line.itemId} itemUnitId={line.itemUnitId} supplierId={supplierId} />
+                </div>
+              ),
+            },
             {
               title: t('procurement.remaining'),
               width: 120,
@@ -718,8 +735,10 @@ function QuoteForm({
                 />
               ),
             },
-          ]}
-         scroll={{ x: 'max-content' }}/>
+            ]}
+            scroll={{ x: 'max-content' }}
+          />
+        </PurchasePriceHintsProvider>
       </EnterNav>
     </DocLayout>
   );

@@ -5789,6 +5789,45 @@ export interface PurchaseInvoiceListItemDtoPage {
   total: number;
 }
 
+export interface PurchasePriceHintLineRequestDto {
+  itemId: string;
+  itemUnitId?: string;
+}
+
+export interface PurchasePriceHintsRequestDto {
+  /** @minItems 1 */
+  lines: PurchasePriceHintLineRequestDto[];
+  supplierId?: string;
+  warehouseId?: string;
+}
+
+export interface PurchasePriceHintHistoryDto {
+  unitPrice: string;
+  unitPriceInclTax: string;
+  date: string;
+  supplierName: string;
+  /** @nullable */
+  supplierNameEn: string | null;
+  /** @nullable */
+  invoiceDocNo: string | null;
+}
+
+export interface PurchasePriceHintLineDto {
+  itemId: string;
+  /** @nullable */
+  itemUnitId: string | null;
+  /** @nullable */
+  lastPurchase: PurchasePriceHintHistoryDto | null;
+  /** @nullable */
+  lastFromSupplier: PurchasePriceHintHistoryDto | null;
+  /** @nullable */
+  avgCost: string | null;
+}
+
+export interface PurchasePriceHintsResponseDto {
+  lines: PurchasePriceHintLineDto[];
+}
+
 export interface PurchaseWarehouseRefDto {
   id: string;
   code: string;
@@ -22979,6 +23018,58 @@ return apiFetch<purchasesControllerCreateInvoiceResponseSuccess>(getPurchasesCon
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(createPurchaseInvoiceDto)
+  }
+);}
+
+
+
+export type purchasesControllerPriceHintsResponse200 = {
+  data: PurchasePriceHintsResponseDto
+  status: 200
+}
+
+export type purchasesControllerPriceHintsResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type purchasesControllerPriceHintsResponseSuccess = (purchasesControllerPriceHintsResponse200) & {
+  headers: Headers;
+};
+export type purchasesControllerPriceHintsResponseError = (purchasesControllerPriceHintsResponseDefault) & {
+  headers: Headers;
+};
+
+export const getPurchasesControllerPriceHintsUrl = () => {
+
+
+
+
+  return `/api/v1/purchases/price-hints`
+}
+
+export const purchasesControllerPriceHints = async (purchasePriceHintsRequestDto: PurchasePriceHintsRequestDto, options?: Parameters<typeof apiFetch>[1]): Promise<purchasesControllerPriceHintsResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<purchasesControllerPriceHintsResponseSuccess>(getPurchasesControllerPriceHintsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(purchasePriceHintsRequestDto)
   }
 );}
 
