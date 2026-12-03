@@ -627,7 +627,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
       const historyFor = async (forSupplier: boolean) => {
         const supplierFilter =
           forSupplier && supplierId !== null ? Prisma.sql`AND pi.supplier_id = ${supplierId}` : Prisma.empty;
-        return tx.$queryRaw<PurchasePriceHintHistoryRow[]>(Prisma.sql`
+        return tx.$queryRaw<PurchasePriceHintHistoryRow[]>`
           WITH ranked AS (
             SELECT
               pil.item_id,
@@ -670,7 +670,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
             qty_base AS qtyBase
           FROM ranked
           WHERE price_rank = 1
-        `);
+        `;
       };
 
       const latestHistory = await historyFor(false);

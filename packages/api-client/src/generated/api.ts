@@ -11384,7 +11384,7 @@ export type PartiesControllerListParams = {
    */
   q?: string;
   sort?: PartiesControllerListSort;
-  /** Exact party type: BOTH is listed only by `partyType=BOTH`. */
+  /** Customer/supplier selections include BOTH; `BOTH` selects only BOTH parties. */
   partyType?: PartiesControllerListPartyType;
   isActive?: PartiesControllerListIsActive;
 };
