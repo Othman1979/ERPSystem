@@ -217,19 +217,39 @@ describe('tenant modules (shared tenancy)', () => {
     const migrationDir = readdirSync(path.join(API_DIR, 'prisma', 'migrations')).find((name) => name.endsWith('_tenant_modules'));
     expect(migrationDir).toBeDefined();
     const migration = readFileSync(path.join(API_DIR, 'prisma', 'migrations', migrationDir!, 'migration.sql'), 'utf8');
+    expect(migration).toContain("WHERE `status` <> 'PENDING_APPROVAL'");
     const backfills = migration.match(/INSERT INTO `tenant_modules`[\s\S]*?;/g) ?? [];
     expect(backfills.length).toBeGreaterThan(0);
+
     await db.query('DELETE FROM tenant_modules');
+    await db.query("UPDATE tenants SET status = 'PENDING_APPROVAL' WHERE id = ?", [tenantA]);
     for (const statement of backfills) await db.query(statement);
     expect(
-      await db.query(
-        'SELECT module FROM tenant_modules WHERE tenant_id = ? ORDER BY module',
-        [tenantB],
-      ),
+      await db.query('SELECT module FROM tenant_modules WHERE tenant_id = ? ORDER BY module', [tenantA]),
+    ).toHaveLength(0);
+    expect(
+      await db.query('SELECT module FROM tenant_modules WHERE tenant_id = ? ORDER BY module', [tenantB]),
     ).toEqual([{ module: 'INVENTORY' }, { module: 'TRADE' }, { module: 'PAYROLL' }]);
+    await db.query("UPDATE tenants SET status = 'TRIAL' WHERE id = ?", [tenantA]);
 
     const emails = await db.query('SELECT email FROM users WHERE email = ?', [ownerAEmail]);
     expect(emails).toHaveLength(1);
     expect(tenantA).not.toBe(tenantB);
   }, 60_000);
+
+  it('allows treasury invoice lookups when TRADE is disabled but keeps other sales routes gated', async () => {
+    const response = await api()
+      .put(`/api/v1/admin/tenants/${tenantA}/modules`)
+      .set(auth(adminToken))
+      .send({ modules: ['INVENTORY'] });
+    expect([response.status, response.body.modules]).toEqual([200, ['INVENTORY']]);
+
+    const [salesLookup, purchasesLookup, salesEndpoint] = await Promise.all([
+      api().get('/api/v1/sales-invoices?open=true').set(auth(ownerAToken)),
+      api().get('/api/v1/purchase-invoices?open=true').set(auth(ownerAToken)),
+      api().get('/api/v1/sales-returns').set(auth(ownerAToken)),
+    ]);
+    expect([salesLookup.status, purchasesLookup.status]).toEqual([200, 200]);
+    expect([salesEndpoint.status, salesEndpoint.body.error.code]).toEqual([403, 'MODULE_NOT_ENABLED']);
+  });
 });

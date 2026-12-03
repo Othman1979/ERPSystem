@@ -13,8 +13,8 @@ ALTER TABLE `tenant_modules` ADD CONSTRAINT `tenant_modules_tenant_id_fkey` FORE
 
 -- Existing tenants retain the modules they had before module access was introduced.
 INSERT INTO `tenant_modules` (`tenant_id`, `module`)
-SELECT `id`, 'INVENTORY' FROM `tenants`
+SELECT `id`, 'INVENTORY' FROM `tenants` WHERE `status` <> 'PENDING_APPROVAL'
 UNION ALL
-SELECT `id`, 'TRADE' FROM `tenants`
+SELECT `id`, 'TRADE' FROM `tenants` WHERE `status` <> 'PENDING_APPROVAL'
 UNION ALL
-SELECT `id`, 'PAYROLL' FROM `tenants`;
+SELECT `id`, 'PAYROLL' FROM `tenants` WHERE `status` <> 'PENDING_APPROVAL';

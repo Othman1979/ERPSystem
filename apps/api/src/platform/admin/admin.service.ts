@@ -222,6 +222,7 @@ export class AdminService {
           notes: 'Trial period',
         },
       });
+      await tx.tenantModule.deleteMany({ where: { tenantId: id } });
       if (modules.length) {
         await tx.tenantModule.createMany({
           data: modules.map((module) => ({ tenantId: id, module, enabledByUserId })),
