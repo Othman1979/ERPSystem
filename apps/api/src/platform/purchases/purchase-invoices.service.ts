@@ -660,20 +660,30 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         lines: dto.lines.map((line) => {
           const item = itemsById.get(line.itemId);
           if (!item) throw DomainError.notFound('Item', line.itemId);
+          const key = item.id.toString();
           const unit = line.itemUnitId
             ? item.units.find((itemUnit) => itemUnit.id.toString() === line.itemUnitId)
-            : item.units.find((itemUnit) => itemUnit.unitId === item.baseUnitId);
-          if (!unit) throw DomainError.notFound('ItemUnit', line.itemUnitId ?? item.baseUnitId.toString());
-          const key = item.id.toString();
+            : undefined;
+          if (line.itemUnitId && !unit) {
+            return {
+              itemId: key,
+              itemUnitId: line.itemUnitId,
+              lastPurchase: null,
+              lastFromSupplier: null,
+              avgCost: null,
+            };
+          }
+          const factorToBase =
+            unit && unit.unitId !== item.baseUnitId ? unit.factorToBase : new Decimal(1);
           const latest = latestByItem.get(key);
           const fromSupplier = supplierHistoryByItem.get(key);
           const avgCost = costByItem.get(key);
           return {
             itemId: key,
             itemUnitId: line.itemUnitId ?? null,
-            lastPurchase: toHistoryHint(latest, unit.factorToBase),
-            lastFromSupplier: toHistoryHint(fromSupplier, unit.factorToBase),
-            avgCost: avgCost === undefined ? null : round6(new Decimal(avgCost).mul(unit.factorToBase)).toString(),
+            lastPurchase: toHistoryHint(latest, factorToBase),
+            lastFromSupplier: toHistoryHint(fromSupplier, factorToBase),
+            avgCost: avgCost === undefined ? null : round6(new Decimal(avgCost).mul(factorToBase)).toString(),
           };
         }),
       };

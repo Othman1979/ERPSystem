@@ -26,10 +26,11 @@ interface TenantOwner {
 
 interface InvoiceFixture {
   code: string;
+  itemId?: string;
   date: string;
   supplierId: string;
   branchId: string;
-  itemUnitId: string;
+  itemUnitId: string | null;
   qty: string;
   qtyBase: string;
   unitCost: string;
@@ -171,6 +172,18 @@ describe('Purchase price hints', () => {
     expect(baseItemUnitId).toBeDefined();
     expect(packItemUnitId).toBeDefined();
 
+    const baseOnlyItemResponse = await api()
+      .post('/api/v1/items')
+      .set(auth(tenantA.token))
+      .send({ code: `PH-BASE-${RUN}`, nameAr: 'صنف بوحدة أساسية فقط', baseUnitId });
+    expect(baseOnlyItemResponse.status).toBe(201);
+    const baseOnlyItemId = baseOnlyItemResponse.body.id as string;
+    const baseOnlyItemUnits = (await db.query(
+      'SELECT id FROM item_units WHERE tenant_id = ? AND item_id = ?',
+      [tenantA.tenantId, baseOnlyItemId],
+    )) as { id: bigint }[];
+    expect(baseOnlyItemUnits).toHaveLength(0);
+
     await db.query('UPDATE companies SET prices_include_tax = 1 WHERE tenant_id = ? AND id = ?', [
       tenantA.tenantId,
       tenantA.companyId,
@@ -214,7 +227,7 @@ describe('Purchase price hints', () => {
         [
           tenantA.tenantId,
           result.insertId,
-          itemId,
+          fixture.itemId ?? itemId,
           fixture.itemUnitId,
           fixture.qty,
           fixture.qtyBase,
@@ -266,6 +279,20 @@ describe('Purchase price hints', () => {
       taxAmount: '3.200',
       lineTotal: '23.200',
       consignmentSettlement: true,
+    });
+    await insertInvoice({
+      code: 'BASE-ONLY',
+      itemId: baseOnlyItemId,
+      date: '2026-01-05',
+      supplierId: supplierOne.body.id,
+      branchId: mainBranch!.id.toString(),
+      itemUnitId: null,
+      qty: '2',
+      qtyBase: '2',
+      unitCost: '5.800000',
+      netAmount: '10.000',
+      taxAmount: '1.600',
+      lineTotal: '11.600',
     });
     await insertInvoice({
       code: 'DRAFT',
@@ -321,6 +348,32 @@ describe('Purchase price hints', () => {
       lastPurchase: { unitPrice: '10', date: '2026-02-01' },
       lastFromSupplier: { unitPrice: '4', date: '2026-01-15' },
       avgCost: '12',
+    });
+
+    const baseOnlyHints = await priceHints(tenantA.token, { lines: [{ itemId: baseOnlyItemId }] });
+    expect(baseOnlyHints.status).toBe(200);
+    expect(baseOnlyHints.body.lines[0]).toMatchObject({
+      itemId: baseOnlyItemId,
+      itemUnitId: null,
+      lastPurchase: { unitPrice: '5', date: '2026-01-05' },
+      avgCost: null,
+    });
+
+    const mixedUnitHints = await priceHints(tenantA.token, {
+      lines: [{ itemId: baseOnlyItemId, itemUnitId: packItemUnitId }, { itemId: baseOnlyItemId }],
+    });
+    expect(mixedUnitHints.status).toBe(200);
+    expect(mixedUnitHints.body.lines[0]).toMatchObject({
+      itemId: baseOnlyItemId,
+      itemUnitId: packItemUnitId,
+      lastPurchase: null,
+      lastFromSupplier: null,
+      avgCost: null,
+    });
+    expect(mixedUnitHints.body.lines[1]).toMatchObject({
+      itemId: baseOnlyItemId,
+      itemUnitId: null,
+      lastPurchase: { unitPrice: '5' },
     });
 
     const bothSupplierHints = await priceHints(tenantA.token, {
