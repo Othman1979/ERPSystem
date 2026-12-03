@@ -10346,8 +10346,8 @@ export interface DashboardChequesDueDto {
 
 export interface DashboardDraftsDto {
   journalEntries: number;
-  salesInvoices: number;
-  purchaseInvoices: number;
+  salesInvoices?: number;
+  purchaseInvoices?: number;
   receipts: number;
   payments: number;
 }

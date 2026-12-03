@@ -553,11 +553,11 @@ export class DashboardDraftsDto {
   @ApiProperty({ type: 'integer' })
   journalEntries!: number;
 
-  @ApiProperty({ type: 'integer' })
-  salesInvoices!: number;
+  @ApiPropertyOptional({ type: 'integer' })
+  salesInvoices?: number;
 
-  @ApiProperty({ type: 'integer' })
-  purchaseInvoices!: number;
+  @ApiPropertyOptional({ type: 'integer' })
+  purchaseInvoices?: number;
 
   @ApiProperty({ type: 'integer' })
   receipts!: number;

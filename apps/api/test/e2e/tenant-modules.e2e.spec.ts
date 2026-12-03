@@ -170,12 +170,19 @@ describe('tenant modules (shared tenancy)', () => {
     expect(dashboard.body).not.toHaveProperty('receivables');
     expect(dashboard.body).not.toHaveProperty('belowMinimum');
     expect(dashboard.body.monthly).toEqual([]);
+    expect(dashboard.body.drafts).not.toHaveProperty('salesInvoices');
+    expect(dashboard.body.drafts).not.toHaveProperty('purchaseInvoices');
+    expect(dashboard.body.drafts).toHaveProperty('journalEntries');
+    expect(dashboard.body.drafts).toHaveProperty('receipts');
 
     const tenantBItems = await api().get('/api/v1/items').set(auth(ownerBToken));
     const tenantBSales = await api().get('/api/v1/sales-invoices').set(auth(ownerBToken));
     const tenantBPayroll = await api().get('/api/v1/payroll/employees').set(auth(ownerBToken));
     expect([tenantBItems.status, tenantBSales.status, tenantBPayroll.status]).toEqual([200, 200, 200]);
     expect((await api().get('/api/v1/me').set(auth(ownerBToken))).body.currentTenant.modules).toEqual(DEFAULT_MODULES);
+    const enabledDashboard = await api().get('/api/v1/dashboard/summary').set(auth(ownerBToken));
+    expect(enabledDashboard.body.drafts).toHaveProperty('salesInvoices');
+    expect(enabledDashboard.body.drafts).toHaveProperty('purchaseInvoices');
 
     const trade = await api()
       .put(`/api/v1/admin/tenants/${tenantA}/modules`)

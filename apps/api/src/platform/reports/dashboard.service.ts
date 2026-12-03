@@ -70,8 +70,8 @@ export class DashboardService {
           this.cashBank(date),
           this.cheques.dueWithin(date, this.addDays(date, 7)),
           this.journal.draftCount(),
-          this.salesInvoices.draftCount(),
-          this.purchaseInvoices.draftCount(),
+          tradeEnabled ? this.salesInvoices.draftCount() : Promise.resolve(null),
+          tradeEnabled ? this.purchaseInvoices.draftCount() : Promise.resolve(null),
           this.vouchers.draftCounts(),
         ])
       : [null, null, null, null, null, null];
@@ -115,8 +115,8 @@ export class DashboardService {
           ? null
           : {
               journalEntries: journalDrafts,
-              salesInvoices: salesDrafts!,
-              purchaseInvoices: purchaseDrafts!,
+              ...(salesDrafts !== null ? { salesInvoices: salesDrafts } : {}),
+              ...(purchaseDrafts !== null ? { purchaseInvoices: purchaseDrafts } : {}),
               receipts: voucherDrafts!.receipts,
               payments: voucherDrafts!.payments,
             },
