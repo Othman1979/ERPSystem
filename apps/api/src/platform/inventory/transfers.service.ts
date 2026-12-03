@@ -3,7 +3,7 @@ import { ClsServiceManager } from 'nestjs-cls';
 import { AuditService } from '../../common/audit/audit.service.js';
 import type { RequestContext } from '../../common/cls/cls.types.js';
 import { Decimal } from '../../common/decimal/decimal.utils.js';
-import { assertWarehouseBranchAllowed, branchWhere, hasAllBranches } from '../../common/branch/branch-context.js';
+import { assertBranchAllowed, assertWarehouseBranchAllowed, branchWhere, hasAllBranches } from '../../common/branch/branch-context.js';
 import { DomainError } from '../../common/errors/domain.error.js';
 import { ErrorCode } from '../../common/errors/error-codes.js';
 import { findPage } from '../../common/paging/find-page.js';
@@ -54,6 +54,60 @@ export class TransfersService {
 
   private userId(): bigint | undefined {
     return ClsServiceManager.getClsService<RequestContext>().get('userId');
+  }
+
+  private async prepareInput(
+    db: ReturnType<PrismaService['forTenant']>,
+    tenantId: bigint,
+    companyId: bigint,
+    dto: CreateStockTransferDto,
+    expectedBranches?: { from: bigint | null; to: bigint | null },
+  ) {
+    const fromId = BigInt(dto.fromWarehouseId);
+    const toId = BigInt(dto.toWarehouseId);
+    if (fromId === toId) {
+      throw new DomainError(ErrorCode.VALIDATION, 'Source and destination warehouses must differ');
+    }
+    const warehouses = await db.warehouse.findMany({
+      where: { companyId, id: { in: [fromId, toId] }, isActive: true },
+      select: { id: true, branchId: true },
+    });
+    if (warehouses.length !== 2) {
+      throw new DomainError(ErrorCode.NOT_FOUND, 'Warehouse not found or inactive');
+    }
+    const from = warehouses.find((warehouse) => warehouse.id === fromId)!;
+    const to = warehouses.find((warehouse) => warehouse.id === toId)!;
+    assertBranchAllowed(from.branchId);
+    assertBranchAllowed(to.branchId);
+    if (expectedBranches && (from.branchId !== expectedBranches.from || to.branchId !== expectedBranches.to)) {
+      throw new DomainError(ErrorCode.VALIDATION, 'A draft transfer cannot change its warehouse branches');
+    }
+    const itemIds = dto.lines.map((line) => BigInt(line.itemId));
+    const items = await db.item.findMany({
+      where: { tenantId, companyId, id: { in: itemIds }, itemKind: stockedItemKindFilter(), isActive: true },
+      select: { id: true, code: true },
+    });
+    const found = new Set(items.map((item) => item.id));
+    for (const line of dto.lines) {
+      if (!found.has(BigInt(line.itemId))) {
+        const item = await db.item.findFirst({
+          where: { tenantId, companyId, id: BigInt(line.itemId) },
+          select: { code: true, itemKind: true },
+        });
+        if (!item) throw DomainError.notFound('Item', line.itemId);
+        assertNotRecipe(item.itemKind, item.code);
+        throw new DomainError(
+          ErrorCode.VALIDATION,
+          !isStocked(item.itemKind)
+            ? `Item ${item.code} is a service — no stock transfer allowed`
+            : `Item ${item.code} is inactive`,
+        );
+      }
+      if (new Decimal(line.qty).lte(0)) {
+        throw new DomainError(ErrorCode.VALIDATION, 'Line qty must be > 0');
+      }
+    }
+    return { fromId, toId };
   }
 
   /**
@@ -151,44 +205,7 @@ export class TransfersService {
   async create(dto: CreateStockTransferDto) {
     const { tenantId, db } = this.tenant();
     const companyId = await this.companyId(db);
-
-    const fromId = BigInt(dto.fromWarehouseId);
-    const toId = BigInt(dto.toWarehouseId);
-    if (fromId === toId) {
-      throw new DomainError(ErrorCode.VALIDATION, 'Source and destination warehouses must differ');
-    }
-    const warehouses = await db.warehouse.findMany({
-      where: { companyId, id: { in: [fromId, toId] }, isActive: true },
-    });
-    if (warehouses.length !== 2) {
-      throw new DomainError(ErrorCode.NOT_FOUND, 'Warehouse not found or inactive');
-    }
-
-    const itemIds = dto.lines.map((l) => BigInt(l.itemId));
-    const items = await db.item.findMany({
-      where: { tenantId, companyId, id: { in: itemIds }, itemKind: stockedItemKindFilter(), isActive: true },
-      select: { id: true, code: true },
-    });
-    const found = new Set(items.map((i) => i.id));
-    for (const l of dto.lines) {
-      if (!found.has(BigInt(l.itemId))) {
-        const any = await db.item.findFirst({
-          where: { tenantId, companyId, id: BigInt(l.itemId) },
-          select: { code: true, itemKind: true },
-        });
-        if (!any) throw DomainError.notFound('Item', l.itemId);
-        assertNotRecipe(any.itemKind, any.code);
-        throw new DomainError(
-          ErrorCode.VALIDATION,
-          !isStocked(any.itemKind)
-            ? `Item ${any.code} is a service — no stock transfer allowed`
-            : `Item ${any.code} is inactive`,
-        );
-      }
-      if (new Decimal(l.qty).lte(0)) {
-        throw new DomainError(ErrorCode.VALIDATION, 'Line qty must be > 0');
-      }
-    }
+    const { fromId, toId } = await this.prepareInput(db, tenantId, companyId, dto);
 
     const transfer = await db.$transaction(async (tx) => {
       const created = await tx.stockTransfer.create({
@@ -220,6 +237,65 @@ export class TransfersService {
       after: { from: fromId.toString(), to: toId.toString() },
     });
     return this.get(transfer.id);
+  }
+
+  async update(id: bigint, dto: CreateStockTransferDto) {
+    const { tenantId, db } = this.tenant();
+    const companyId = await this.companyId(db);
+    const head = await db.stockTransfer.findFirst({
+      where: { id },
+      select: {
+        status: true,
+        fromWarehouse: { select: { branchId: true } },
+        toWarehouse: { select: { branchId: true } },
+      },
+    });
+    if (!head) throw DomainError.notFound('StockTransfer', id.toString());
+    if (head.status !== 'DRAFT') throw new DomainError(ErrorCode.CONFLICT, 'Only draft transfers can be modified');
+    assertBranchAllowed(head.fromWarehouse.branchId);
+    assertBranchAllowed(head.toWarehouse.branchId);
+    const { fromId, toId } = await this.prepareInput(db, tenantId, companyId, dto, {
+      from: head.fromWarehouse.branchId,
+      to: head.toWarehouse.branchId,
+    });
+
+    await db.$transaction(async (tx) => {
+      // The row lock and DRAFT re-check are the edit guard; stock documents have no document-lock type.
+      const [locked] = await tx.$queryRaw<{ id: bigint; status: string }[]>`
+        SELECT id, status FROM stock_transfers
+        WHERE tenant_id = ${tenantId} ${currentCompanySqlFilter()} AND id = ${id} FOR UPDATE`;
+      if (!locked) throw DomainError.notFound('StockTransfer', id.toString());
+      if (locked.status !== 'DRAFT') throw new DomainError(ErrorCode.CONFLICT, 'Only draft transfers can be modified');
+      const before = await tx.stockTransfer.findFirst({ where: { id }, include: { lines: true } });
+      if (!before) throw DomainError.notFound('StockTransfer', id.toString());
+      await tx.stockTransfer.update({
+        where: { id },
+        data: {
+          transferDate: new Date(dto.transferDate),
+          fromWarehouseId: fromId,
+          toWarehouseId: toId,
+          description: dto.description ?? null,
+        },
+      });
+      await tx.stockTransferLine.deleteMany({ where: { tenantId, transferId: id } });
+      await tx.stockTransferLine.createMany({
+        data: dto.lines.map((line, index) => ({
+          tenantId,
+          transferId: id,
+          lineNo: index + 1,
+          itemId: BigInt(line.itemId),
+          qty: line.qty,
+        })),
+      });
+      await this.audit.log({
+        action: 'stock_transfer.update_draft',
+        entityType: 'stock_transfer',
+        entityId: id,
+        before: { transferDate: before.transferDate, fromWarehouseId: before.fromWarehouseId, toWarehouseId: before.toWarehouseId, lines: before.lines },
+        after: { transferDate: dto.transferDate, fromWarehouseId: fromId.toString(), toWarehouseId: toId.toString(), lines: dto.lines },
+      }, tx);
+    }, POSTING_TX_OPTIONS);
+    return this.get(id);
   }
 
   async deleteDraft(id: bigint) {
