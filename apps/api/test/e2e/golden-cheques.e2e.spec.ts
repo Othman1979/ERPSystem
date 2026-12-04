@@ -512,6 +512,37 @@ describe('voucher unposting', () => {
     ) as { status: string; receiptNo: string };
     expect(draft).toMatchObject({ status: 'DRAFT', receiptNo: receipt.receiptNo });
 
+    const [journalEntry] = (await boot.db.query(
+      'SELECT journal_entry_id AS journalEntryId FROM receipts WHERE tenant_id = ? AND id = ?',
+      [tenantId, receipt.id],
+    )) as { journalEntryId: bigint }[];
+    const journalEntryId = journalEntry!.journalEntryId.toString();
+    expect(
+      h.err(await h.act(token, `journal-entries/${journalEntryId}/post`, {})),
+    ).toEqual([409, 'REVERSE_VIA_DOCUMENT']);
+    const journalUpdate = await withDocumentEditLock(
+      boot.base,
+      token,
+      'JOURNAL_ENTRY',
+      journalEntryId,
+      (holderToken) =>
+        h.api()
+          .put(`/api/v1/journal-entries/${journalEntryId}`)
+          .set(h.auth(token))
+          .set('X-Edit-Lock', holderToken)
+          .send({
+            entryDate: '2031-05-10',
+            lines: [
+              { accountId: accounts['1103'], debit: '1.000' },
+              { accountId: accounts['4101'], credit: '1.000' },
+            ],
+          }),
+    );
+    expect(h.err(journalUpdate)).toEqual([409, 'REVERSE_VIA_DOCUMENT']);
+    expect(
+      h.err(await h.api().delete(`/api/v1/journal-entries/${journalEntryId}`).set(h.auth(token))),
+    ).toEqual([409, 'REVERSE_VIA_DOCUMENT']);
+
     expect(
       h.err(
         await h.act(token, `cheques/${cheque.id}/deposit`, {
