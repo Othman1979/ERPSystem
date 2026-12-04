@@ -246,7 +246,7 @@ function EmployeesTab() {
   const costCenterOptions = (costCenters.data ?? []).filter((row) => row.isActive && row.isPostable)
     .map((row) => ({ value: row.id, label: `${row.code} — ${i18n.language === 'en' ? row.nameEn ?? row.nameAr : row.nameAr}` }));
   const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<PayrollEmployeeDto>();
+  const [editing, setEditing] = useState<Pick<PayrollEmployeeDto, 'id' | 'code'>>();
   const [detail, setDetail] = useState<PayrollEmployeeDetailDto>();
   const [form] = Form.useForm<EmployeeForm>();
   const recurringElementId = Form.useWatch('payElementId', form);
@@ -263,6 +263,8 @@ function EmployeesTab() {
         const created = await payrollControllerCreateEmployee(card as never);
         id = created.data.id;
         createdCode = created.data.code;
+        setEditing({ id: created.data.id, code: created.data.code });
+        form.setFieldValue('code', created.data.code);
       }
       if (id && values.basicSalary && values.salaryEffectiveFrom) {
         await payrollControllerAddSalary(id, { effectiveFrom: dateOnly(values.salaryEffectiveFrom)!, basicSalary: values.basicSalary });
@@ -274,10 +276,10 @@ function EmployeesTab() {
           validFrom: dateOnly(values.recurringValidFrom)!,
         } as never);
       }
-      return { createdCode };
+      return { createdCode, generatedCode: Boolean(createdCode && !values.code?.trim()) };
     },
-    onSuccess: ({ createdCode }) => {
-      if (!editing && !form.getFieldValue('code')?.trim() && createdCode) {
+    onSuccess: ({ createdCode, generatedCode }) => {
+      if (generatedCode && createdCode) {
         message.success(t('sequences.generatedCode', { code: createdCode }));
       }
       void queryClient.invalidateQueries({ queryKey: ['payroll'] });
