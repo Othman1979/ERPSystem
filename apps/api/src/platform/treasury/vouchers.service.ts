@@ -986,6 +986,13 @@ export class VouchersService implements OnModuleInit {
         } else {
           await tx.payment.update({ where: { id }, data: { ...data, paymentDate: date, expenseAccountId } });
         }
+        const entryUpdated = await tx.journalEntry.updateMany({
+          where: { tenantId, id: v.journalEntryId, status: 'DRAFT' },
+          data: { entryDate: date },
+        });
+        if (entryUpdated.count !== 1) {
+          throw new DomainError(ErrorCode.CONFLICT, 'The voucher journal entry is not a draft');
+        }
         if (cheque) await this.cheques.amendForVoucher(tx, tenantId, kind, id, { amount, date });
         await this.audit.log({
           action: `${kind}.update`,

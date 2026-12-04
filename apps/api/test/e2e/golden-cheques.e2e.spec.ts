@@ -98,7 +98,7 @@ async function balance(code: string, partyId?: string) {
 }
 
 async function expectBalanced() {
-  const tb = await h.get(token, 'reports/trial-balance?from=2031-01-01&to=2031-12-31');
+  const tb = await h.get(token, 'reports/trial-balance?from=2031-01-01&to=2032-12-31');
   expect(tb.status).toBe(200);
   expect(tb.body.balanced).toBe(true);
 }
@@ -143,6 +143,11 @@ beforeAll(async () => {
     await h.api().post('/api/v1/fiscal-years').set(h.auth(token)).send({ code: '2031', startDate: '2031-01-01', endDate: '2031-12-31' }),
     201,
     'year 2031',
+  );
+  h.ok(
+    await h.api().post('/api/v1/fiscal-years').set(h.auth(token)).send({ code: '2032', startDate: '2032-01-01', endDate: '2032-12-31' }),
+    201,
+    'year 2032',
   );
   const chart = h.ok(await h.get(token, 'accounts'), 200, 'accounts') as { id: string; code: string }[];
   for (const account of chart) accounts[account.code] = account.id;
@@ -545,6 +550,48 @@ describe('voucher unposting', () => {
 
     expect((await updateDate('2031-05-23')).status).toBe(200);
     h.ok(await h.act(token, `receipts/${receipt.id}/post`), 201, 'repost outside reconciled coverage');
+    await expectBalanced();
+  });
+
+  it('updates the linked draft journal date when a voucher moves to another year', async () => {
+    const receipt = h.ok(
+      await h.act(token, 'receipts', {
+        receiptDate: '2031-06-11',
+        partyType: 'CUSTOMER',
+        partyId: customerId,
+        cashAccountId: accounts['1102'],
+        amount: '14.000',
+      }),
+      201,
+      'create cross-year draft receipt',
+    ) as { id: string };
+    h.ok(
+      await h.act(token, `receipts/${receipt.id}/unpost`, { reason: 'Move receipt into next year' }),
+      201,
+      'unpost receipt',
+    );
+    const update = await withDocumentEditLock(
+      boot.base,
+      token,
+      'RECEIPT',
+      receipt.id,
+      (holderToken) =>
+        h.api()
+          .put(`/api/v1/receipts/${receipt.id}`)
+          .set(h.auth(token))
+          .set('X-Edit-Lock', holderToken)
+          .send({ voucherDate: '2032-02-03', amount: '14.000' }),
+    );
+    expect(update.status).toBe(200);
+    const [entry] = (await boot.db.query(
+      `SELECT e.entry_date AS entryDate, r.receipt_date AS receiptDate
+       FROM receipts r JOIN journal_entries e
+         ON e.tenant_id = r.tenant_id AND e.id = r.journal_entry_id
+       WHERE r.tenant_id = ? AND r.id = ?`,
+      [tenantId, receipt.id],
+    )) as { entryDate: Date; receiptDate: Date }[];
+    expect(new Date(entry!.entryDate).toISOString().slice(0, 10)).toBe('2032-02-03');
+    expect(new Date(entry!.receiptDate).toISOString().slice(0, 10)).toBe('2032-02-03');
     await expectBalanced();
   });
 
