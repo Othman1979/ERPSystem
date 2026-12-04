@@ -641,6 +641,9 @@ describe('JournalPage draft edit', () => {
     expect(
       [...host.querySelectorAll<HTMLInputElement>('input')].some((input) => input.value === 'Draft entry'),
     ).toBe(true);
+    const voucherType = host.querySelector<HTMLInputElement>('.doc-field[data-field="voucherType"] input');
+    expect(voucherType).not.toBeNull();
+    await pick(voucherType!, 'Payment');
     const save = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
       button.textContent?.includes(i18n.t('journal.saveDraft')),
     );
@@ -651,7 +654,11 @@ describe('JournalPage draft edit', () => {
     expect(updateDraft).toHaveBeenCalledTimes(1);
     expect(updateDraft.mock.calls[0][0]).toBe('entry-draft');
     expect(updateDraft.mock.calls[0][1]).toEqual(
-      expect.objectContaining({ entryDate: '2031-01-01', description: 'Draft entry' }),
+      expect.objectContaining({
+        entryDate: '2031-01-01',
+        description: 'Draft entry',
+        voucherType: 'PAYMENT_VOUCHER',
+      }),
     );
     expect(updateDraft.mock.calls[0][2]).toEqual({
       headers: expect.objectContaining({ 'X-Edit-Lock': expect.any(String) }),

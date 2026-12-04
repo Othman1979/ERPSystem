@@ -161,7 +161,7 @@ describe('journal draft editing', () => {
           .put(`/api/v1/journal-entries/${draft.id}`)
           .set(h.auth(tokenA))
           .set('X-Edit-Lock', holderToken)
-          .send(editedBody(accountsA)),
+          .send({ ...editedBody(accountsA), voucherType: 'PAYMENT_VOUCHER' }),
     );
     expect(response.status).toBe(200);
     const detail = h.ok(
@@ -172,11 +172,13 @@ describe('journal draft editing', () => {
       status: string;
       entryDate: string;
       description: string;
+      voucherType: string;
       lines: { accountId: string; debit: string; credit: string }[];
     };
     expect(detail.status).toBe('DRAFT');
     expect(detail.entryDate.slice(0, 10)).toBe('2032-02-20');
     expect(detail.description).toBe('Updated draft journal');
+    expect(detail.voucherType).toBe('PAYMENT_VOUCHER');
     expect(detail.lines.map((line) => [line.accountId, line.debit, line.credit])).toEqual([
       [accountsA['5204'], '250', '0'],
       [accountsA['1101'], '0', '250'],

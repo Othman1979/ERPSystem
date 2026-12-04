@@ -977,7 +977,6 @@ export function JournalPage() {
               <GridSelect
                 value={newVoucherType}
                 onChange={setNewVoucherType}
-              disabled={!!amendTarget}
                 options={VOUCHER_TYPES.map((vt) => ({
                   value: vt,
                   label: t(VOUCHER_TYPE_LABEL[vt]),
