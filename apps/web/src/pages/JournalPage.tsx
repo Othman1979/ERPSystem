@@ -258,6 +258,7 @@ export function JournalPage() {
     staleTime: PICKER_FRESH_MS,
   });
   const voucherKinds = voucherKindsQuery.data ?? [];
+  const customVoucherKinds = voucherKinds.filter((kind) => !kind.isSystem && kind.id);
   const activeVoucherKinds = voucherKinds.filter((kind) => kind.isActive && !kind.isSystem && kind.id);
   const { data: accounts } = accountsQuery;
   const centres = useCostCenters();
@@ -690,9 +691,11 @@ export function JournalPage() {
                       value: vt,
                       label: t(VOUCHER_TYPE_LABEL[vt]),
                     })),
-                    ...activeVoucherKinds.map((kind) => ({
+                    ...customVoucherKinds.map((kind) => ({
                       value: `KIND:${kind.id!}`,
-                      label: displayName(kind),
+                      label: kind.isActive
+                        ? displayName(kind)
+                        : `${displayName(kind)} (${t('journal.voucherKinds.inactive')})`,
                     })),
                   ]}
                 />

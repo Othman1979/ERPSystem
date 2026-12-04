@@ -620,6 +620,15 @@ describe('JournalPage voucher-type filters', () => {
     expect(params.voucherKindId).toBe('77');
     expect(params.voucherType).toBeUndefined();
   });
+
+  it('includes inactive kinds in the filter with an inactive label', async () => {
+    await openPage('/journal');
+    listJournal.mockClear();
+    await selectVoucherFilter(`Inactive kind (${i18n.t('journal.voucherKinds.inactive')})`);
+
+    const params = listJournal.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(params.voucherKindId).toBe('78');
+  });
 });
 
 describe('JournalPage draft edit', () => {
@@ -751,6 +760,18 @@ describe('JournalPage draft edit', () => {
     expect(edit).not.toBeNull();
     act(() => edit!.click());
     await settle(100);
+    const voucherType = host.querySelector<HTMLInputElement>('.doc-fields .ant-select input');
+    expect(voucherType).not.toBeNull();
+    act(() => voucherType!.focus());
+    act(() => voucherType!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
+    await settle(50);
+    const dropdown = document.querySelector('.ant-select-dropdown:not(.ant-select-dropdown-hidden)');
+    const inactiveOption = [...(dropdown?.querySelectorAll<HTMLElement>('.ant-select-item-option') ?? [])]
+      .find((option) => option.textContent?.includes('Inactive kind'));
+    expect(inactiveOption).toBeDefined();
+    expect(inactiveOption?.classList.contains('ant-select-item-option-disabled')).toBe(true);
+    act(() => voucherType!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    await settle(50);
 
     const save = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
       button.textContent?.includes(i18n.t('journal.saveDraft')),
