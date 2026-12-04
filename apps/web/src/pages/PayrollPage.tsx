@@ -268,6 +268,7 @@ function EmployeesTab() {
       }
       if (id && values.basicSalary && values.salaryEffectiveFrom) {
         await payrollControllerAddSalary(id, { effectiveFrom: dateOnly(values.salaryEffectiveFrom)!, basicSalary: values.basicSalary });
+        form.setFieldsValue({ salaryEffectiveFrom: undefined, basicSalary: undefined });
       }
       if (id && values.payElementId && values.recurringValidFrom) {
         await payrollControllerCreateRecurring(id, {
@@ -275,6 +276,7 @@ function EmployeesTab() {
           amount: values.recurringAmount,
           validFrom: dateOnly(values.recurringValidFrom)!,
         } as never);
+        form.setFieldsValue({ payElementId: undefined, recurringAmount: undefined, recurringValidFrom: undefined });
       }
       return { createdCode, generatedCode: Boolean(createdCode && !values.code?.trim()) };
     },
