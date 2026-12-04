@@ -187,6 +187,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
    PATH=<مجلد node>:/usr/local/bin:/usr/bin:/bin
    30 0 * * *  cd ~/erp/apps/api && node dist/jobs/cli.js tenant-status   >> ~/erp-data/logs/jobs.log 2>&1
    * * * * *   cd ~/erp/apps/api && node dist/jobs/cli.js einvoice-send   > /dev/null 2>> ~/erp-data/logs/jobs.log
+   * * * * *   erp $J.notify.lock node dist/jobs/cli.js notify-send >> $L/notify-send.log 2>&1
    15 2 * * *  cd ~/erp/apps/api && node dist/jobs/cli.js backup          >> ~/erp-data/logs/jobs.log 2>&1
    5 * * * *   cd ~/erp/apps/api && node dist/jobs/cli.js error-digest    >> ~/erp-data/logs/jobs.log 2>&1
    15 3 * * *  cd ~/erp/apps/api && node dist/jobs/cli.js stock-verify    >> ~/erp-data/logs/jobs.log 2>&1

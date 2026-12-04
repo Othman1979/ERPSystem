@@ -414,6 +414,41 @@ model TenantDbPool {
   @@map("tenant_db_pool")
 }
 
+enum PlatformNotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model PlatformSetting {
+  id                   Int      @id @default(1)
+  signupNotifyEnabled  Boolean  @default(false) @map("signup_notify_enabled")
+  signupNotifyEmail    String?  @db.VarChar(254) @map("signup_notify_email")
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  updatedByUserId      BigInt?  @map("updated_by_user_id") @db.UnsignedBigInt
+
+  @@map("platform_settings")
+}
+
+model PlatformNotification {
+  id            BigInt                      @id @default(autoincrement()) @db.UnsignedBigInt
+  kind          String                      @db.VarChar(40)
+  tenantId      BigInt?                     @map("tenant_id") @db.UnsignedBigInt
+  recipient     String                      @db.VarChar(254)
+  subject       String                      @db.VarChar(255)
+  textBody      String                      @map("text_body") @db.Text
+  htmlBody      String                      @map("html_body") @db.Text
+  status        PlatformNotificationStatus  @default(PENDING)
+  attempts      Int                         @default(0)
+  nextAttemptAt DateTime                    @default(now()) @map("next_attempt_at") @db.DateTime(3)
+  lastError     String?                     @map("last_error") @db.Text
+  sentAt        DateTime?                   @map("sent_at") @db.DateTime(3)
+  createdAt     DateTime                    @default(now()) @map("created_at") @db.DateTime(3)
+
+  @@index([status, nextAttemptAt])
+  @@map("platform_notifications")
+}
+
 model UserTenant {
   userId    BigInt   @map("user_id") @db.UnsignedBigInt
   tenantId  BigInt   @map("tenant_id") @db.UnsignedBigInt

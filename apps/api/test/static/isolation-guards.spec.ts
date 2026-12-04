@@ -23,6 +23,7 @@ const PLATFORM_MODELS_WITH_TENANT_ID: Record<string, string> = {
   ErrorEvent: 'platform error monitor; the tenant is context of the fault (nullable)',
   TenantDatabase: 'tenant database routing metadata belongs to the control plane',
   UserTenant: 'the platform index of a user’s tenant memberships',
+  PlatformNotification: 'platform signup outbox rows are stored in the control database',
 };
 
 /** Models of schema.prisma that declare a tenantId field. */
@@ -50,9 +51,11 @@ const SYSTEM_PRISMA: Record<string, string> = {
   'src/jobs/password-reset.service.ts': 'users and refresh tokens are platform-wide (CLI reset, ADR-012)',
   'src/jobs/preflight.service.ts': 'server checks: version, migrations, plans, admins, settings',
   'src/jobs/purge-expired.service.ts': 'expired idempotency keys and refresh tokens across tenants (DB-12)',
+  'src/jobs/notification-send.service.ts': 'platform notification outbox delivery uses the control database',
   'src/jobs/tenant-purge.service.ts': "deletes one tenant's rows; every statement filters on tenant_id",
   'src/jobs/tenant-status.service.ts': 'subscription lifecycle across tenants',
   'src/platform/admin/admin.service.ts': 'platform console (platform admins only)',
+  'src/platform/admin/notification-settings.service.ts': 'platform notification settings and audit rows are control-plane data',
   'src/platform/auth/auth.service.ts': 'sign-in and registration happen before a tenant is chosen',
   'src/platform/auth/token.service.ts': 'refresh tokens belong to users, not tenants',
   'src/platform/export/tenant-export.service.ts': "reads the CLS tenant's own row of the platform tenants table",

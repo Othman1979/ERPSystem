@@ -71,7 +71,7 @@ function migrateDatabase(url: string): void {
   });
 }
 
-async function startApi(provisioner: 'create' | 'pool'): Promise<void> {
+async function startApi(provisioner: 'create' | 'pool', mailerConfigured = true): Promise<void> {
   const adminUrl = process.env.TENANT_DB_ADMIN_URL || process.env.DATABASE_URL!;
   const admin = new URL(adminUrl);
   const controlUrl = connectionUrl(adminUrl, CONTROL_DB);
@@ -92,6 +92,15 @@ async function startApi(provisioner: 'create' | 'pool'): Promise<void> {
       API_PORT: String(API_PORT),
       NODE_ENV: 'test',
       EINVOICE_WORKER: 'off',
+      BREVO_API_KEY: mailerConfigured ? 'e2e-brevo-key' : '',
+      NOTIFY_FROM_EMAIL: mailerConfigured ? 'notify@test.dev' : '',
+      NOTIFY_FROM_NAME: 'E2E ERP',
+      NODE_OPTIONS: [
+        process.env.NODE_OPTIONS,
+        `--import=${path.join(API_DIR, 'test/e2e/support/brevo-fetch-stub.mjs')}`,
+      ]
+        .filter(Boolean)
+        .join(' '),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -154,6 +163,9 @@ beforeAll(async () => {
   const controlUrl = connectionUrl(adminUrl, CONTROL_DB);
   migrateControl(controlUrl);
   control = prismaFor(controlUrl);
+  await control.client.platformSetting.create({
+    data: { id: 1, signupNotifyEnabled: true, signupNotifyEmail: `platform-${RUN}@test.dev` },
+  });
 
   await startApi('create');
 }, 180_000);
@@ -244,6 +256,20 @@ describe('isolated tenant provisioning', () => {
     }
 
     expect(tenantDbs).toHaveLength(2);
+    const notifications = await control!.client.platformNotification.findMany({
+      where: { kind: 'SIGNUP' },
+      orderBy: { tenantId: 'asc' },
+    });
+    expect(notifications).toHaveLength(2);
+    expect(notifications.map((notification) => notification.recipient)).toEqual([
+      `platform-${RUN}@test.dev`,
+      `platform-${RUN}@test.dev`,
+    ]);
+    expect(new Set(notifications.map((notification) => notification.tenantId?.toString()))).toEqual(
+      new Set(ownerTenantIds),
+    );
+    expect(notifications[0]!.subject).toContain('New sign-up');
+    expect(notifications[0]!.textBody).toContain('Asia/Amman');
     expect(await tenantDbs[0]!.client.item.count()).toBe(1);
     expect(await tenantDbs[1]!.client.item.count()).toBe(1);
     expect(await control!.client.item.count()).toBe(0);
@@ -255,6 +281,84 @@ describe('isolated tenant provisioning', () => {
     });
     expect(rowA.databaseName).not.toBe(rowB.databaseName);
   }, 180_000);
+
+  it('does not enqueue a signup notification when settings are disabled', async () => {
+    await control!.client.platformSetting.update({
+      where: { id: 1 },
+      data: { signupNotifyEnabled: false },
+    });
+    const email = `disabled-${RUN}@test.dev`;
+    const registration = await request(BASE).post('/api/v1/auth/register').send({
+      tenantName: `Disabled ${RUN}`,
+      ownerName: 'Disabled Owner',
+      email,
+      password: PASSWORD,
+    });
+    expect(registration.status).toBe(201);
+    const user = await control!.client.user.findUniqueOrThrow({ where: { email } });
+    const link = await control!.client.userTenant.findFirstOrThrow({ where: { userId: user.id } });
+    expect(await control!.client.platformNotification.count({ where: { tenantId: link.tenantId } })).toBe(0);
+  }, 180_000);
+
+  it('protects notification settings and reports provider test-send outcomes', async () => {
+    await control!.client.user.update({
+      where: { email: ownerEmails[0]! },
+      data: { isPlatformAdmin: true },
+    });
+    const adminLogin = await request(BASE).post('/api/v1/auth/login').send({
+      email: ownerEmails[0],
+      password: PASSWORD,
+      tenantId: ownerTenantIds[0],
+    });
+    expect(adminLogin.status).toBe(200);
+    const admin = { Authorization: `Bearer ${adminLogin.body.accessToken as string}` };
+    const owner = { Authorization: `Bearer ${ownerTokens[1]}` };
+
+    expect((await request(BASE).get('/api/v1/admin/notification-settings').set(admin)).status).toBe(200);
+    expect((await request(BASE).get('/api/v1/admin/notification-settings').set(owner)).status).toBe(403);
+    const invalid = await request(BASE).put('/api/v1/admin/notification-settings').set(admin).send({
+      signupNotifyEnabled: false,
+      signupNotifyEmail: 'not-an-email',
+    });
+    expect(invalid.status).toBe(400);
+    const missingEmail = await request(BASE).put('/api/v1/admin/notification-settings').set(admin).send({
+      signupNotifyEnabled: true,
+      signupNotifyEmail: null,
+    });
+    expect([missingEmail.status, missingEmail.body.error.code]).toEqual([400, 'VALIDATION']);
+    const saved = await request(BASE).put('/api/v1/admin/notification-settings').set(admin).send({
+      signupNotifyEnabled: true,
+      signupNotifyEmail: `platform-${RUN}@test.dev`,
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({ signupNotifyEnabled: true, mailerConfigured: true });
+    expect(
+      await control!.client.auditLog.count({
+        where: { action: 'platform.notification_settings.update', entityId: '1' },
+      }),
+    ).toBeGreaterThan(0);
+
+    const sent = await request(BASE).post('/api/v1/admin/notification-settings/test').set(admin).send({});
+    expect([sent.status, sent.body.sent]).toEqual([200, true]);
+    const failed = await request(BASE)
+      .post('/api/v1/admin/notification-settings/test')
+      .set(admin)
+      .send({ email: 'provider-fail@test.dev' });
+    expect([failed.status, failed.body.error.code, failed.body.error.details.providerStatus]).toEqual([
+      502,
+      'NOTIFICATION_SEND_FAILED',
+      422,
+    ]);
+    await stopApi();
+    await startApi('pool', false);
+    const unconfigured = await request(BASE)
+      .post('/api/v1/admin/notification-settings/test')
+      .set(admin)
+      .send({ email: `platform-${RUN}@test.dev` });
+    expect([unconfigured.status, unconfigured.body.error.code]).toEqual([409, 'NOTIFICATION_NOT_CONFIGURED']);
+    await stopApi();
+    await startApi('pool');
+  }, 60_000);
 
   it('invites a new user and an existing owner, accepts both invitations, and switches into tenant A', async () => {
     const inviteNew = await request(BASE)

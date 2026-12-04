@@ -16,6 +16,7 @@ import { PasswordService } from './password.service.js';
 import { hashToken, TokenService } from './token.service.js';
 import { TenantProvisioningService } from '../tenancy/tenant-provisioning.service.js';
 import { TenantMirrorService } from '../tenancy/tenant-mirror.service.js';
+import { SignupNotificationService } from '../notifications/signup-notification.service.js';
 
 interface AuthMembership {
   id: bigint;
@@ -51,6 +52,7 @@ export class AuthService {
     private readonly lockout: LoginLockoutService,
     private readonly tenantProvisioning: TenantProvisioningService,
     private readonly mirrors: TenantMirrorService,
+    private readonly signupNotifications: SignupNotificationService,
   ) {}
 
   /**
@@ -153,6 +155,16 @@ export class AuthService {
 
       // Phase 2: default chart of accounts + mappings + lookup defaults.
       await this.provisioning.provision(tx, tenant.id, company.id, user.id);
+
+      await this.signupNotifications.enqueue(tx, {
+        tenantId: tenant.id,
+        tenantName: tenant.name,
+        companyName: company.legalNameAr,
+        ownerName: user.fullName,
+        ownerEmail: user.email,
+        status: tenant.status,
+        createdAt: tenant.createdAt,
+      });
 
       return { user, tenant, company, branch };
     });

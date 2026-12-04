@@ -2,6 +2,7 @@ import { ActiveTag } from '../components/StatusTag';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   App,
+  Alert,
   Button,
   Card,
   Descriptions,
@@ -10,11 +11,13 @@ import {
   Input,
   InputNumber,
   Modal,
+  message,
   Select,
   Space,
   Switch,
   Table,
   Tabs,
+  Spin,
   Tag,
   Typography,
 } from 'antd';
@@ -23,7 +26,7 @@ import { FormSection } from '../components/FormDialog';
 import { WinPanel } from '../components/WinForm';
 import type { Dayjs } from 'dayjs';
 import { formatDate, formatDateTime } from '../format/date';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   type AdminControllerListSort,
@@ -34,6 +37,8 @@ import {
   type AdminSubscriptionDto,
   type AdminTenantListItemDto,
   type AdminTenantPlanRefDto,
+  type NotificationSettingsDto,
+  type UpdateNotificationSettingsDto,
   type UpdatePlanDto,
   adminControllerCreateSubscription,
   adminControllerExtendTrial,
@@ -46,6 +51,9 @@ import {
   adminErrorsControllerResolve,
   adminPlansControllerList,
   adminPlansControllerUpdate,
+  notificationSettingsControllerGet,
+  notificationSettingsControllerSendTest,
+  notificationSettingsControllerUpdate,
 } from '@erp/api-client';
 import { ListToolbar } from '../components/ListToolbar';
 import { PageHeader } from '../components/PageHeader';
@@ -95,11 +103,96 @@ export function PlatformAdminPage() {
           items={[
             { key: 'tenants', label: t('platform.tenants'), children: <TenantsTab /> },
             { key: 'plans', label: t('platform.plans'), children: <PlansTab /> },
+            { key: 'notifications', label: t('platform.notifications'), children: <NotificationsTab /> },
             { key: 'errors', label: t('platform.errors'), children: <ErrorsTab /> },
           ]}
         />
       </Card>
     </div>
+  );
+}
+
+function NotificationsTab() {
+  const { t } = useTranslation();
+  const [messageApi, contextHolder] = message.useMessage();
+  const queryClient = useQueryClient();
+  const [enabled, setEnabled] = useState(false);
+  const [email, setEmail] = useState('');
+  const settings = useQuery({
+    queryKey: ['platform-notification-settings'],
+    queryFn: ({ signal }) => notificationSettingsControllerGet({ signal }).then((response) => response.data),
+  });
+  useEffect(() => {
+    if (!settings.data) return;
+    setEnabled(settings.data.signupNotifyEnabled);
+    setEmail(settings.data.signupNotifyEmail ?? '');
+  }, [settings.data]);
+  useEffect(() => {
+    if (settings.error) void messageApi.error(apiErrorText(t, settings.error));
+  }, [messageApi, settings.error, t]);
+  const save = useMutation({
+    mutationFn: (body: UpdateNotificationSettingsDto) => notificationSettingsControllerUpdate(body),
+    onSuccess: (response) => {
+      queryClient.setQueryData<NotificationSettingsDto>(['platform-notification-settings'], response.data);
+      void messageApi.success(t('platform.notificationsSaved'));
+    },
+    onError: (error: unknown) => {
+      void messageApi.error(apiErrorText(t, error));
+    },
+  });
+  const test = useMutation({
+    mutationFn: () => {
+      const recipient = email.trim();
+      return notificationSettingsControllerSendTest(recipient ? { email: recipient } : {});
+    },
+    onSuccess: () => {
+      const recipient = email.trim() || settings.data?.signupNotifyEmail || '';
+      void messageApi.success(t('platform.testNotificationSent', { email: recipient }));
+    },
+    onError: (error: unknown) => {
+      void messageApi.error(apiErrorText(t, error));
+    },
+  });
+
+  return (
+    <>
+      {contextHolder}
+      {settings.isPending ? (
+        <Spin />
+      ) : (
+        <Space direction="vertical" style={{ width: '100%' }} size="middle">
+          <Typography.Title level={5}>{t('platform.signupNotifications')}</Typography.Title>
+          {!settings.data?.mailerConfigured && (
+            <Alert type="warning" showIcon message={t('platform.notificationMailerUnconfigured')} />
+          )}
+          <Space align="center" wrap>
+            <Switch checked={enabled} onChange={setEnabled} aria-label={t('platform.signupNotifyEnabled')} />
+            <Typography.Text>{t('platform.signupNotifyEnabled')}</Typography.Text>
+          </Space>
+          <Input
+            type="email"
+            maxLength={254}
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder={t('platform.signupNotifyEmail')}
+            aria-label={t('platform.signupNotifyEmail')}
+            style={{ maxWidth: 420 }}
+          />
+          <Space wrap>
+            <Button
+              type="primary"
+              loading={save.isPending}
+              onClick={() => save.mutate({ signupNotifyEnabled: enabled, signupNotifyEmail: email || null })}
+            >
+              {t('platform.saveNotifications')}
+            </Button>
+            <Button loading={test.isPending} onClick={() => test.mutate()}>
+              {t('platform.sendTestNotification')}
+            </Button>
+          </Space>
+        </Space>
+      )}
+    </>
   );
 }
 

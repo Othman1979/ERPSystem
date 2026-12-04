@@ -113,6 +113,8 @@ afterAll(async () => {
 
 describe('purge-tenant', () => {
   const nameA = `PG A ${RUN}`;
+  const notificationRecipientA = `pg-notification-a-${RUN}@test.dev`;
+  const notificationRecipientB = `pg-notification-b-${RUN}@test.dev`;
   let tokenA = '';
   let tokenB = '';
   let tenantA = '';
@@ -141,6 +143,16 @@ describe('purge-tenant', () => {
     const b = await api().post('/api/v1/auth/register').send({ tenantName: `PG B ${RUN}`, ownerName: 'Owner B', email: `pg-b-${RUN}@test.dev`, password: PASS });
     tokenB = b.body.accessToken;
     tenantB = String((await api().get('/api/v1/me').set(auth(tokenB))).body.currentTenant.tenantId);
+    await db.query(
+      `INSERT INTO platform_notifications (kind, tenant_id, recipient, subject, text_body, html_body)
+       VALUES ('SIGNUP', ?, ?, 'New sign-up', 'Sign-up', '<p>Sign-up</p>')`,
+      [tenantA, notificationRecipientA],
+    );
+    await db.query(
+      `INSERT INTO platform_notifications (kind, tenant_id, recipient, subject, text_body, html_body)
+       VALUES ('SIGNUP', ?, ?, 'New sign-up', 'Sign-up', '<p>Sign-up</p>')`,
+      [tenantB, notificationRecipientB],
+    );
 
     const entry = await seed(tokenA, 'A');
     // A reversal points at its original (a self reference inside the tenant).
@@ -263,6 +275,16 @@ describe('purge-tenant', () => {
     expect(await rowsOf(tenantA)).toEqual({});
     expect(await db.query('SELECT id FROM tenants WHERE id = ?', [tenantA])).toHaveLength(0);
     expect(existsSync(path.join(STORAGE, `t${tenantA}`))).toBe(false);
+    const [purgedNotification] = (await db.query(
+      'SELECT COUNT(*) AS n FROM platform_notifications WHERE tenant_id = ? AND recipient = ?',
+      [tenantA, notificationRecipientA],
+    )) as { n: bigint }[];
+    expect(Number(purgedNotification.n)).toBe(0);
+    const [retainedNotification] = (await db.query(
+      'SELECT COUNT(*) AS n FROM platform_notifications WHERE tenant_id = ? AND recipient = ?',
+      [tenantB, notificationRecipientB],
+    )) as { n: bigint }[];
+    expect(Number(retainedNotification.n)).toBe(1);
 
     const users = (await db.query('SELECT email FROM users WHERE email IN (?, ?, ?)', [
       `pg-a-${RUN}@test.dev`,
