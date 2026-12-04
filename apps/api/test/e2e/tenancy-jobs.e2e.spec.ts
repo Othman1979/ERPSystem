@@ -663,10 +663,32 @@ describe('isolated tenant jobs', () => {
       data: { status: 'CANCELLED', statusChangedAt: new Date(Date.now() - 91 * 86_400_000) },
     });
     await control!.tenantDatabase.update({ where: { tenantId }, data: { state: 'RETIRED' } });
+    const purgedNotification = await control!.platformNotification.create({
+      data: {
+        kind: 'SIGNUP',
+        tenantId,
+        recipient: `purge-isolated-${RUN}@test.dev`,
+        subject: 'Sign-up',
+        textBody: 'Sign-up',
+        htmlBody: '<p>Sign-up</p>',
+      },
+    });
+    const retainedNotification = await control!.platformNotification.create({
+      data: {
+        kind: 'SIGNUP',
+        tenantId: tenants[1]!.id,
+        recipient: `keep-isolated-${RUN}@test.dev`,
+        subject: 'Sign-up',
+        textBody: 'Sign-up',
+        htmlBody: '<p>Sign-up</p>',
+      },
+    });
     job(['purge-tenant', tenantId.toString(), '--confirm', tenant.name], { DB_PROVISIONER: 'pool' });
 
     expect(await control!.tenant.findUnique({ where: { id: tenantId } })).toBeNull();
     expect(await control!.tenantDatabase.findUnique({ where: { tenantId } })).toBeNull();
+    expect(await control!.platformNotification.findUnique({ where: { id: purgedNotification.id } })).toBeNull();
+    expect(await control!.platformNotification.findUnique({ where: { id: retainedNotification.id } })).not.toBeNull();
     const poolRow = await control!.tenantDbPool.findFirstOrThrow({ where: { databaseName } });
     expect(poolRow.claimedByTenantId).toBeNull();
     expect(poolRow.claimedAt).toBeNull();

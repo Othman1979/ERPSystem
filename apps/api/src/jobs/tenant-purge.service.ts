@@ -232,6 +232,7 @@ export class TenantPurgeService {
           await tx.userTenant.deleteMany({ where: { tenantId } });
           await tx.subscription.deleteMany({ where: { tenantId } });
           await tx.auditLog.deleteMany({ where: { tenantId } });
+          await tx.platformNotification.deleteMany({ where: { tenantId } });
           for (const user of users) {
             await tx.$executeRaw`UPDATE audit_logs SET user_id = NULL WHERE user_id = ${user.id} AND tenant_id IS NULL`;
             await tx.$executeRaw`UPDATE audit_logs SET entity_id = NULL
