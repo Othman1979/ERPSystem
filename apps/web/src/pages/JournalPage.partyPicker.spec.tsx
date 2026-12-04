@@ -32,6 +32,7 @@ const canManage = vi.hoisted(() => ({ value: true }));
 const canPost = vi.hoisted(() => ({ value: true }));
 const postEntry = vi.fn();
 const listMappings = vi.fn();
+const listJournal = vi.fn();
 const createAccount = vi.fn();
 const breakpoint = vi.hoisted(() => ({ md: false }));
 const costCentersEnabled = vi.hoisted(() => ({ value: false }));
@@ -88,7 +89,15 @@ vi.mock('@erp/api-client', async (original) => ({
     ok(createAccount.mock.calls.length ? [...ACCOUNTS, NEW_ACCOUNT] : ACCOUNTS),
   accountingControllerCreateAccount: (...args: unknown[]) => createAccount(...args),
   accountingControllerListMappings: () => listMappings(),
-  journalControllerList: () => ok({ items: listEntries.value, total: listEntries.value.length, page: 1, pageSize: 25 }),
+  journalControllerList: (...args: unknown[]) => {
+    listJournal(...args);
+    return ok({ items: listEntries.value, total: listEntries.value.length, page: 1, pageSize: 25 });
+  },
+  journalControllerListVoucherKinds: () => ok([
+    { id: null, code: 'JOURNAL', nameAr: 'قيد يومية', nameEn: 'Journal entry', isSystem: true, isActive: true },
+    { id: '77', code: 'ADJ', nameAr: 'تسوية', nameEn: 'Adjustment', isSystem: false, isActive: true },
+    { id: '78', code: 'OLD', nameAr: 'قديم', nameEn: 'Inactive kind', isSystem: false, isActive: false },
+  ]),
   journalControllerGet: () => ok(entryDetail.value),
   documentLocksControllerAcquire: (...args: unknown[]) => lockAcquire(...args),
   documentLocksControllerForceRelease: (...args: unknown[]) => lockForceRelease(...args),
@@ -138,6 +147,7 @@ beforeEach(() => {
   postEntry.mockReset().mockResolvedValue(ok({}));
   listMappings.mockReset();
   listMappings.mockImplementation(() => ok([]));
+  listJournal.mockReset();
 });
 afterEach(() => {
   act(() => root?.unmount());
@@ -267,6 +277,24 @@ describe('JournalPage: party picker on control-account lines (D-2)', () => {
     await settle(50);
     expect(createDraft).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain(i18n.t('journal.oneSide', { line: 1 }));
+  });
+});
+
+describe('JournalPage custom voucher kinds', () => {
+  it('offers active custom kinds and sends the selected kind with a new journal draft', async () => {
+    await openNewEntry();
+    const voucherType = host.querySelector<HTMLInputElement>('.doc-fields .ant-select input');
+    expect(voucherType).not.toBeNull();
+    await pick(voucherType!, 'Adjustment');
+    expect(document.body.textContent).not.toContain('Inactive kind');
+    await pick(field('journal.account', 0)!, '1101');
+    type(field('journal.debit', 0)!, '10');
+    await pick(field('journal.account', 1)!, '4101');
+    type(field('journal.credit', 1)!, '10');
+    clickSave();
+    await settle(50);
+    expect(createDraft).toHaveBeenCalledTimes(1);
+    expect(createDraft.mock.calls[0][0]).toMatchObject({ voucherType: 'JOURNAL', voucherKindId: '77' });
   });
 });
 
@@ -565,6 +593,53 @@ describe('JournalPage mobile list', () => {
   });
 });
 
+describe('JournalPage voucher-type filters', () => {
+  async function selectVoucherFilter(label: string) {
+    const filter = [...host.querySelectorAll<HTMLElement>('.ant-select')].find((select) =>
+      select.querySelector('.ant-select-selection-placeholder')?.textContent?.trim() === i18n.t('journal.voucherType'),
+    );
+    const selector = filter?.querySelector<HTMLElement>('.ant-select-selector');
+    if (!selector) throw new Error('no voucher-type filter');
+    act(() => selector.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
+    await settle(50);
+    const open = document.querySelector('.ant-select-dropdown:not(.ant-select-dropdown-hidden):not([class*="-leave"])');
+    const option = [...(open?.querySelectorAll<HTMLElement>('.ant-select-item-option') ?? [])]
+      .find((item) => item.textContent?.includes(label));
+    expect(option).toBeDefined();
+    act(() => option!.click());
+    await settle(50);
+  }
+
+  it('sends a system voucher type without a custom kind id', async () => {
+    await openPage('/journal');
+    listJournal.mockClear();
+    await selectVoucherFilter(i18n.t('journal.typeJournal'));
+
+    const params = listJournal.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(params.voucherType).toBe('JOURNAL');
+    expect(params.voucherKindId).toBeUndefined();
+  });
+
+  it('sends a custom voucher kind id without a system type', async () => {
+    await openPage('/journal');
+    listJournal.mockClear();
+    await selectVoucherFilter('Adjustment');
+
+    const params = listJournal.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(params.voucherKindId).toBe('77');
+    expect(params.voucherType).toBeUndefined();
+  });
+
+  it('includes inactive kinds in the filter with an inactive label', async () => {
+    await openPage('/journal');
+    listJournal.mockClear();
+    await selectVoucherFilter(`Inactive kind (${i18n.t('journal.voucherKinds.inactive')})`);
+
+    const params = listJournal.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(params.voucherKindId).toBe('78');
+  });
+});
+
 describe('JournalPage draft edit', () => {
   const draftEntry = {
     id: 'entry-draft',
@@ -630,8 +705,12 @@ describe('JournalPage draft edit', () => {
   });
 
   it('opens the prefilled editor and saves the draft with its document-lock header', async () => {
-    listEntries.value = [draftEntry];
-    entryDetail.value = draftEntry;
+    const customDraft = {
+      ...draftEntry,
+      voucherKind: { id: '77', code: 'ADJ', nameAr: 'تسوية', nameEn: 'Adjustment' },
+    };
+    listEntries.value = [customDraft];
+    entryDetail.value = customDraft;
     lockAcquire.mockResolvedValue(ok({}));
     await openPage('/journal');
     const edit = host.querySelector<HTMLButtonElement>('button[aria-label="Edit"]');
@@ -670,11 +749,48 @@ describe('JournalPage draft edit', () => {
         entryDate: '2031-01-01',
         description: 'Draft entry',
         voucherType: 'PAYMENT_VOUCHER',
+        voucherKindId: null,
       }),
     );
     expect(updateDraft.mock.calls[0][2]).toEqual({
       headers: expect.objectContaining({ 'X-Edit-Lock': expect.any(String) }),
     });
+  });
+
+  it('does not resend an unchanged inactive voucher kind when editing a draft', async () => {
+    const inactiveDraft = {
+      ...draftEntry,
+      voucherKind: { id: '78', code: 'OLD', nameAr: 'قديم', nameEn: 'Inactive kind' },
+    };
+    listEntries.value = [inactiveDraft];
+    entryDetail.value = inactiveDraft;
+    await openPage('/journal');
+    const edit = host.querySelector<HTMLButtonElement>('button[aria-label="Edit"]');
+    expect(edit).not.toBeNull();
+    act(() => edit!.click());
+    await settle(100);
+    const voucherType = host.querySelector<HTMLInputElement>('.doc-fields .ant-select input');
+    expect(voucherType).not.toBeNull();
+    act(() => voucherType!.focus());
+    act(() => voucherType!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
+    await settle(50);
+    const dropdown = document.querySelector('.ant-select-dropdown:not(.ant-select-dropdown-hidden)');
+    const inactiveOption = [...(dropdown?.querySelectorAll<HTMLElement>('.ant-select-item-option') ?? [])]
+      .find((option) => option.textContent?.includes('Inactive kind'));
+    expect(inactiveOption).toBeDefined();
+    expect(inactiveOption?.classList.contains('ant-select-item-option-disabled')).toBe(true);
+    act(() => voucherType!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    await settle(50);
+
+    const save = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      button.textContent?.includes(i18n.t('journal.saveDraft')),
+    );
+    expect(save).toBeDefined();
+    act(() => save!.click());
+    await settle(100);
+
+    expect(updateDraft).toHaveBeenCalledTimes(1);
+    expect(updateDraft.mock.calls[0][1]).not.toHaveProperty('voucherKindId');
   });
 
   it('refreshes the draft after acquiring its lock before enabling save', async () => {

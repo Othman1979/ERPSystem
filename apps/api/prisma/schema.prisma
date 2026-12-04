@@ -509,6 +509,7 @@ model Tenant {
   accounts                Account[]
   documentSequences       DocumentSequence[]
   journalEntries          JournalEntry[]
+  journalVoucherKinds     JournalVoucherKind[]
   journalLines            JournalLine[]
   itemGroups              ItemGroup[]
   items                   Item[]
@@ -668,6 +669,7 @@ model Company {
   accountMappings     AccountMapping[]
   documentSequences   DocumentSequence[]
   journalEntries      JournalEntry[]
+  journalVoucherKinds JournalVoucherKind[]
   items               Item[]
   warehouses          Warehouse[]
   stockMovements      StockMovement[]
@@ -1214,7 +1216,7 @@ model DocumentSequence {
   companyId    BigInt   @map("company_id") @db.UnsignedBigInt
   documentType String   @map("document_type") @db.VarChar(50)
   fiscalYearId BigInt   @map("fiscal_year_id") @db.UnsignedBigInt
-  prefix       String   @db.VarChar(20)
+  prefix       String   @db.VarChar(40)
   nextNumber   Int      @default(1) @map("next_number")
   padding      Int      @default(6)
   createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(3)
@@ -1227,6 +1229,31 @@ model DocumentSequence {
   @@unique([tenantId, id])
   @@unique([tenantId, companyId, documentType, fiscalYearId])
   @@map("document_sequences")
+}
+
+model JournalVoucherKind {
+  id          BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  tenantId    BigInt   @map("tenant_id") @db.UnsignedBigInt
+  companyId   BigInt   @map("company_id") @db.UnsignedBigInt
+  code        String   @db.VarChar(20)
+  nameAr      String   @map("name_ar") @db.VarChar(100)
+  nameEn      String?  @map("name_en") @db.VarChar(100)
+  prefix      String   @db.VarChar(10)
+  startNumber Int      @default(1) @map("start_number")
+  padding     Int      @default(4)
+  isActive    Boolean  @default(true) @map("is_active")
+  createdBy   BigInt?  @map("created_by") @db.UnsignedBigInt
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  company       Company       @relation(fields: [tenantId, companyId], references: [tenantId, id])
+  journalEntries JournalEntry[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, companyId, code])
+  @@unique([tenantId, companyId, prefix], map: "journal_voucher_kinds_tenant_company_prefix_key")
+  @@map("journal_voucher_kinds")
 }
 
 // ---------------------------------------------------------------------------
@@ -1245,6 +1272,7 @@ model JournalEntry {
   sourceId       BigInt?            @map("source_id") @db.UnsignedBigInt
   postingKind    JournalPostingKind @default(POST) @map("posting_kind")
   voucherType    JournalVoucherType @default(JOURNAL) @map("voucher_type")
+  voucherKindId  BigInt?            @map("voucher_kind_id") @db.UnsignedBigInt
   status         JournalEntryStatus @default(DRAFT)
   description    String?            @db.VarChar(500)
   descriptionKey String?            @map("description_key") @db.VarChar(100)
@@ -1264,6 +1292,7 @@ model JournalEntry {
 
   tenant                     Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   company                    Company             @relation(fields: [tenantId, companyId], references: [tenantId, id])
+  voucherKind                JournalVoucherKind? @relation(fields: [tenantId, voucherKindId], references: [tenantId, id])
   branch                     Branch?             @relation(fields: [tenantId, branchId], references: [tenantId, id])
   fiscalPeriod               FiscalPeriod?       @relation(fields: [tenantId, fiscalPeriodId], references: [tenantId, id])
   reversalOf                 JournalEntry?       @relation("EntryReversal", fields: [tenantId, reversalOfId], references: [tenantId, id])
@@ -1304,6 +1333,7 @@ model JournalEntry {
   @@unique([tenantId, reversalOfId])
   @@index([tenantId, companyId, entryDate])
   @@index([tenantId, companyId, entryDate, isClosing], map: "journal_entries_closing_idx")
+  @@index([tenantId, voucherKindId])
   // Reports read posted entries of a company by date (DB-10).
   @@index([tenantId, companyId, status, entryDate])
   @@map("journal_entries")

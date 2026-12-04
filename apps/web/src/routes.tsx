@@ -66,6 +66,7 @@ export const PAGE_LOADERS = {
   users: () => import('./pages/UsersPage').then((m) => m.UsersPage),
   branches: () => import('./pages/BranchesPage').then((m) => m.BranchesPage),
   settings: () => import('./pages/SettingsPage').then((m) => m.SettingsPage),
+  voucherTypes: () => import('./pages/SettingsPage').then((m) => m.SettingsPage),
   health: () => import('./pages/HealthPage').then((m) => m.HealthPage),
   invitations: () => import('./pages/InvitationsPage').then((m) => m.InvitationsPage),
   boms: () => import('./pages/manufacturing/BomsPage').then((m) => m.BomsPage),
@@ -99,6 +100,7 @@ const StockPage = lazyPage(PAGE_LOADERS.stock);
 const UsersPage = lazyPage(PAGE_LOADERS.users);
 const BranchesPage = lazyPage(PAGE_LOADERS.branches);
 const SettingsPage = lazyPage(PAGE_LOADERS.settings);
+const VoucherTypesPage = lazyPage(PAGE_LOADERS.voucherTypes);
 const HealthPage = lazyPage(PAGE_LOADERS.health);
 const InvitationsPage = lazyPage(PAGE_LOADERS.invitations);
 const BomsPage = lazyPage(PAGE_LOADERS.boms);
@@ -512,6 +514,7 @@ export const APP_GROUPS: AppGroup[] = [
       { key: 'users', path: '/users', label: 'nav.users', icon: <TeamOutlined />, element: <UsersPage />, permission: PERMISSIONS.USER_MANAGE, section: 'nav.sectionPeople' },
       { key: 'branches', path: '/branches', label: 'nav.branches', icon: <ShopOutlined />, element: <BranchesPage />, permission: PERMISSIONS.TENANT_READ, section: 'nav.sectionCompany' },
       { key: 'settings', path: '/settings', label: 'nav.settings', icon: <SettingOutlined />, element: <SettingsPage />, permission: PERMISSIONS.SETTINGS_MANAGE, section: 'nav.sectionCompany' },
+      { key: 'voucherTypes', path: '/settings/voucher-types', label: 'nav.voucherTypes', icon: <SettingOutlined />, element: <VoucherTypesPage />, permission: PERMISSIONS.SETTINGS_MANAGE, section: 'nav.sectionCompany' },
       { key: 'health', path: '/health', label: 'nav.health', icon: <DashboardOutlined />, element: <HealthPage />, section: 'nav.sectionSystem' },
     ],
   },

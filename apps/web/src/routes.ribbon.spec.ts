@@ -5,6 +5,14 @@ const reportsGroup = () => APP_GROUPS.find((group) => group.label === 'nav.group
 const routeOf = (key: string) => ALL_ROUTES.find((route) => route.key === key)!;
 
 describe('system reports in one ribbon group', () => {
+  it('places voucher type settings in the company settings section', () => {
+    const route = routeOf('voucherTypes');
+    expect(route.path).toBe('/settings/voucher-types');
+    expect(route.permission).toBe('settings.manage');
+    expect(route.section).toBe('nav.sectionCompany');
+    expect(APP_GROUPS.find((group) => group.routes.includes(route))?.label).toBe('nav.groupAdmin');
+  });
+
   it('places report routes and route buttons in the Reports group after Inventory', () => {
     const labels = APP_GROUPS.map((group) => group.label);
     const inventoryIndex = labels.indexOf('nav.groupInventory');

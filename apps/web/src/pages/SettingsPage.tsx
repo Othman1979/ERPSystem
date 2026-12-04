@@ -17,7 +17,7 @@ import {
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CompaniesTab } from './settings/CompaniesTab';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { CompanyProfileForm } from '../components/CompanyProfileForm';
 import { ActiveTag } from '../components/StatusTag';
 import { SalesSettingsForm } from '../components/SalesSettingsForm';
@@ -46,6 +46,7 @@ import { Num } from '../components/Num';
 import { formatPercent } from '../format/number';
 import { EInvoiceSettingsTab } from './einvoice/EInvoiceSettingsTab';
 import { CostCentersTab } from './settings/CostCentersTab';
+import { JournalVoucherKindsTab } from './settings/JournalVoucherKindsTab';
 import { useAuth } from '../auth/AuthContext';
 import { PERMISSIONS } from '../auth/permissions';
 import { apiErrorText } from '../api/errors';
@@ -326,12 +327,27 @@ function LookupTable({ kind, title }: { kind: LookupKind; title: string }) {
 export function SettingsPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const activeTab =
+    location.pathname === '/settings/voucher-types' ? 'voucherKinds' : searchParams.get('tab') ?? 'company';
   const { can, me } = useAuth();
   return (
     <div>
       <PageHeader title={t('settings.title')} />
       <Card>
       <Tabs
+        activeKey={activeTab}
+        onChange={(key) =>
+          navigate(
+            key === 'voucherKinds'
+              ? '/settings/voucher-types'
+              : key === 'company'
+                ? '/settings'
+                : `/settings?tab=${key}`,
+            { replace: true },
+          )
+        }
         items={[
           {
             key: 'company',
@@ -362,6 +378,7 @@ export function SettingsPage() {
             children: <LookupTable kind="taxCategory" title={t('settings.taxCategories')} />,
           },
           { key: 'costCenters', label: t('costCenters.title'), children: <CostCentersTab /> },
+          { key: 'voucherKinds', label: t('nav.voucherTypes'), children: <JournalVoucherKindsTab /> },
           {
             key: 'payments',
             label: t('settings.paymentMethods'),
