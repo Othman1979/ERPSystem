@@ -34,6 +34,7 @@ import { CostCenterUsageRegistry } from '../cost-centers/cost-center-usage.regis
 import { YearClosingDraftRegistry, yearClosingDraft, yearClosingDraftText } from '../accounting/year-closing-draft.registry.js';
 import { currentCompanyFilter, currentCompanySqlFilter } from '../../common/cls/current-company.js';
 import { DocumentLocksService } from '../document-locks/document-locks.service.js';
+import { DOCUMENT_TYPE_PREFIXES } from '../accounting/chart-template.js';
 
 const MANUAL_SOURCE = 'MANUAL_JOURNAL';
 const OPENING_SOURCE = 'OPENING_ENTRY';
@@ -47,6 +48,7 @@ const RESERVED_VOUCHER_KIND_CODES = new Set([
   'OPENING',
   'CLOSING',
 ]);
+const RESERVED_DOCUMENT_PREFIXES = new Set(Object.values(DOCUMENT_TYPE_PREFIXES));
 
 function isRetryable(err: unknown): boolean {
   const code = (err as { code?: string }).code;
@@ -166,6 +168,7 @@ export class JournalService implements OnModuleInit {
     }
     try {
       return await db.$transaction(async (tx) => {
+        await this.assertVoucherKindPrefixAvailable(tx, tenantId, companyId, dto.prefix);
         const kind = await tx.journalVoucherKind.create({
           data: {
             tenantId,
@@ -208,6 +211,13 @@ export class JournalService implements OnModuleInit {
       }, POSTING_TX_OPTIONS);
     } catch (error) {
       if ((error as { code?: string }).code === 'P2002') {
+        const duplicatePrefix = await db.journalVoucherKind.findFirst({
+          where: { tenantId, companyId, prefix: dto.prefix, code: { not: dto.code } },
+          select: { id: true },
+        });
+        if (duplicatePrefix) {
+          throw new DomainError(ErrorCode.CONFLICT, 'Voucher kind prefix is already used', { field: 'prefix' });
+        }
         throw new DomainError(ErrorCode.DUPLICATE_CODE, 'Voucher kind code already exists', {
           field: 'code',
           code: dto.code,
@@ -220,7 +230,8 @@ export class JournalService implements OnModuleInit {
   async updateVoucherKind(id: bigint, dto: UpdateJournalVoucherKindDto) {
     const { tenantId, db } = this.tenant();
     const companyId = await this.companyId(db);
-    const result = await db.$transaction(async (tx) => {
+    try {
+      const result = await db.$transaction(async (tx) => {
       const locked = (await tx.$queryRaw`
         SELECT id FROM journal_voucher_kinds
         WHERE tenant_id = ${tenantId} AND company_id = ${companyId} AND id = ${id}
@@ -238,6 +249,9 @@ export class JournalService implements OnModuleInit {
         throw new DomainError(ErrorCode.CONFLICT, 'A used voucher kind prefix cannot be changed', {
           field: 'prefix',
         });
+      }
+      if (dto.prefix !== undefined && dto.prefix !== before.prefix) {
+        await this.assertVoucherKindPrefixAvailable(tx, tenantId, companyId, dto.prefix, id);
       }
       if (usedCount > 0 && dto.startNumber !== undefined && dto.startNumber !== before.startNumber) {
         throw new DomainError(ErrorCode.CONFLICT, 'A used voucher kind start number cannot be changed', {
@@ -282,19 +296,25 @@ export class JournalService implements OnModuleInit {
         },
       }, tx);
       return { updated, usedCount };
-    }, POSTING_TX_OPTIONS);
-    return {
-      id: result.updated.id,
-      code: result.updated.code,
-      nameAr: result.updated.nameAr,
-      nameEn: result.updated.nameEn,
-      prefix: result.updated.prefix,
-      startNumber: result.updated.startNumber,
-      padding: result.updated.padding,
-      isActive: result.updated.isActive,
-      isSystem: false,
-      usedCount: result.usedCount,
-    };
+      }, POSTING_TX_OPTIONS);
+      return {
+        id: result.updated.id,
+        code: result.updated.code,
+        nameAr: result.updated.nameAr,
+        nameEn: result.updated.nameEn,
+        prefix: result.updated.prefix,
+        startNumber: result.updated.startNumber,
+        padding: result.updated.padding,
+        isActive: result.updated.isActive,
+        isSystem: false,
+        usedCount: result.usedCount,
+      };
+    } catch (error) {
+      if ((error as { code?: string }).code === 'P2002') {
+        throw new DomainError(ErrorCode.CONFLICT, 'Voucher kind prefix is already used', { field: 'prefix' });
+      }
+      throw error;
+    }
   }
 
   /**
@@ -437,6 +457,30 @@ export class JournalService implements OnModuleInit {
       select: { id: true },
     });
     if (!kind) throw DomainError.notFound('JournalVoucherKind', id.toString());
+  }
+
+  private async assertVoucherKindPrefixAvailable(
+    tx: Prisma.TransactionClient,
+    tenantId: bigint,
+    companyId: bigint,
+    prefix: string,
+    excludingId?: bigint,
+  ): Promise<void> {
+    if (RESERVED_DOCUMENT_PREFIXES.has(prefix)) {
+      throw new DomainError(ErrorCode.CONFLICT, 'Voucher kind prefix is reserved', { field: 'prefix' });
+    }
+    const existing = await tx.journalVoucherKind.findFirst({
+      where: {
+        tenantId,
+        companyId,
+        prefix,
+        ...(excludingId === undefined ? {} : { id: { not: excludingId } }),
+      },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new DomainError(ErrorCode.CONFLICT, 'Voucher kind prefix is already used', { field: 'prefix' });
+    }
   }
 
   /**

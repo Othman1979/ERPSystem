@@ -776,6 +776,28 @@ describe('journal unpost refusal guards', () => {
       .send({ code: 'ADJ', nameAr: 'مكرر', prefix: 'AD2', startNumber: 1, padding: 4 });
     expect(duplicate.status).toBe(409);
     expect(duplicate.body.error.details).toMatchObject({ field: 'code' });
+    const reservedPrefix = await h.api().post('/api/v1/journal-voucher-kinds').set(h.auth(tokenA))
+      .send({ code: 'JVPREFIX', nameAr: 'بادئة محجوزة', prefix: 'JV', startNumber: 1, padding: 4 });
+    expect(reservedPrefix.status).toBe(409);
+    expect(reservedPrefix.body.error.details).toMatchObject({ field: 'prefix' });
+    const duplicatePrefix = await h.api().post('/api/v1/journal-voucher-kinds').set(h.auth(tokenA))
+      .send({ code: 'ADJ2', nameAr: 'بادئة مكررة', prefix: 'ADJ', startNumber: 1, padding: 4 });
+    expect(duplicatePrefix.status).toBe(409);
+    expect(duplicatePrefix.body.error.details).toMatchObject({ field: 'prefix' });
+    const editable = h.ok(
+      await h.api().post('/api/v1/journal-voucher-kinds').set(h.auth(tokenA))
+        .send({ code: 'UPDPREF', nameAr: 'تعديل البادئة', prefix: 'UP', startNumber: 1, padding: 4 }),
+      201,
+      'create editable prefix kind',
+    ) as { id: string };
+    const updateDuplicatePrefix = await h.api().put(`/api/v1/journal-voucher-kinds/${editable.id}`).set(h.auth(tokenA))
+      .send({ prefix: 'ADJ' });
+    expect(updateDuplicatePrefix.status).toBe(409);
+    expect(updateDuplicatePrefix.body.error.details).toMatchObject({ field: 'prefix' });
+    const updateReservedPrefix = await h.api().put(`/api/v1/journal-voucher-kinds/${editable.id}`).set(h.auth(tokenA))
+      .send({ prefix: 'JV' });
+    expect(updateReservedPrefix.status).toBe(409);
+    expect(updateReservedPrefix.body.error.details).toMatchObject({ field: 'prefix' });
     const forbidden = await h.api().post('/api/v1/journal-voucher-kinds').set(h.auth(viewerToken))
       .send({ code: 'VIEW', nameAr: 'عرض', prefix: 'VW', startNumber: 1, padding: 4 });
     expect(forbidden.status).toBe(403);

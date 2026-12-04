@@ -1252,6 +1252,7 @@ model JournalVoucherKind {
 
   @@unique([tenantId, id])
   @@unique([tenantId, companyId, code])
+  @@unique([tenantId, companyId, prefix], map: "journal_voucher_kinds_tenant_company_prefix_key")
   @@map("journal_voucher_kinds")
 }
 
