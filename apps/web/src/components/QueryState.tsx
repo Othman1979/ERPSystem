@@ -21,7 +21,7 @@ export function queryErrorMessage(error: unknown, t: TFunction): string {
   const unreachable =
     isConnectionError(error) || (error instanceof ApiError && error.status >= 502 && error.status <= 504);
   if (error instanceof ApiError && !unreachable) {
-    return error.message ? apiErrorText(t, error) : t('errors.INTERNAL');
+    return apiErrorText(t, error) || t('errors.INTERNAL');
   }
   return t('common.networkError');
 }
