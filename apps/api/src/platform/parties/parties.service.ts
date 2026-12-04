@@ -5,6 +5,7 @@ import { DomainError } from '../../common/errors/domain.error.js';
 import { ErrorCode } from '../../common/errors/error-codes.js';
 import { isForeignKeyViolation } from '../../common/errors/db-errors.js';
 import { AuditService } from '../../common/audit/audit.service.js';
+import { CodeSequenceService } from '../shared/code-sequence.service.js';
 import { DocumentSupportService } from '../shared/document-support.service.js';
 import { findPage } from '../../common/paging/find-page.js';
 import { orderByOf, pageWindow } from '../../common/paging/page-query.dto.js';
@@ -28,6 +29,7 @@ import { assertSupplierTaxPartyType } from '../shared/supplier-tax.js';
 export class PartiesService {
   constructor(
     private readonly support: DocumentSupportService,
+    private readonly codeSequences: CodeSequenceService,
     private readonly audit: AuditService,
     private readonly usage: PartyUsageRegistry,
   ) {}
@@ -166,30 +168,35 @@ export class PartiesService {
       taxExemptionRef: dto.taxExemptionRef,
       taxExemptionExpiresAt: dto.taxExemptionExpiresAt,
     });
-    const created = await db.party.create({
-      data: {
-        tenantId,
-        companyId,
-        code: dto.code,
-        nameAr: dto.nameAr,
-        nameEn: dto.nameEn ?? null,
-        partyType: dto.partyType,
-        taxNumber: dto.taxNumber ?? null,
-        taxTreatment,
-        supplierTaxTreatment,
-        taxExemptionRef: dto.taxExemptionRef ?? null,
-        taxExemptionExpiresAt: dto.taxExemptionExpiresAt ? new Date(dto.taxExemptionExpiresAt) : null,
-        nationalId: dto.nationalId ?? null,
-        nationalIdKind: dto.nationalIdKind ?? 'NIN',
-        phone: dto.phone ?? null,
-        address: dto.address ?? null,
-        city: dto.city ?? null,
-        creditLimit: dto.creditLimit ?? null,
-        paymentTermsDays: dto.paymentTermsDays ?? null,
-        isCashCustomer: dto.isCashCustomer ?? false,
-        isActive: dto.isActive ?? true,
-        createdBy: this.support.userId() ?? null,
-      },
+    const created = await db.$transaction(async (tx) => {
+      const code = dto.code?.trim()
+        ? dto.code
+        : await this.codeSequences.next(tx, dto.partyType === 'SUPPLIER' ? 'SUPPLIER' : 'CUSTOMER');
+      return tx.party.create({
+        data: {
+          tenantId,
+          companyId,
+          code,
+          nameAr: dto.nameAr,
+          nameEn: dto.nameEn ?? null,
+          partyType: dto.partyType,
+          taxNumber: dto.taxNumber ?? null,
+          taxTreatment,
+          supplierTaxTreatment,
+          taxExemptionRef: dto.taxExemptionRef ?? null,
+          taxExemptionExpiresAt: dto.taxExemptionExpiresAt ? new Date(dto.taxExemptionExpiresAt) : null,
+          nationalId: dto.nationalId ?? null,
+          nationalIdKind: dto.nationalIdKind ?? 'NIN',
+          phone: dto.phone ?? null,
+          address: dto.address ?? null,
+          city: dto.city ?? null,
+          creditLimit: dto.creditLimit ?? null,
+          paymentTermsDays: dto.paymentTermsDays ?? null,
+          isCashCustomer: dto.isCashCustomer ?? false,
+          isActive: dto.isActive ?? true,
+          createdBy: this.support.userId() ?? null,
+        },
+      });
     });
     await this.audit.log({
       action: 'party.create',

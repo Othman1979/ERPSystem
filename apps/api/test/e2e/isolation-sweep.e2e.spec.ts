@@ -34,7 +34,7 @@ const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
 const idem = () => ({ 'Idempotency-Key': `sweep-${RUN}-${Math.random().toString(36).slice(2)}` });
 
 /**
- * Routes with an id the sweep cannot exercise, and why (reviewed 2026-11-13).
+ * Routes with a path parameter the sweep cannot exercise, and why (reviewed 2026-11-13).
  * Each still has the tenant-scoped client and the static guards.
  */
 const UNCOVERED: Record<string, string> = {
@@ -47,6 +47,7 @@ const UNCOVERED: Record<string, string> = {
   'POST /api/v1/einvoice/submissions/{id}/resend': 'needs JoFotara settings (covered by einvoice.e2e isolation)',
   'POST /api/v1/bank-statements/{id}/import': 'multipart upload: the file check runs before the lookup, the sweep sends JSON',
   'DELETE /api/v1/document-locks/{docType}/{id}': 'release is intentionally idempotent and only deletes the caller’s own lock (covered by golden-posted-edit lock isolation/lifecycle tests)',
+  'PUT /api/v1/code-sequences/{entityType}': 'keyed by entity type rather than a tenant record id; code-sequences.e2e verifies tenant-specific settings',
 };
 
 type Op = { method: string; path: string; query: string[] };
@@ -127,6 +128,19 @@ describe('Tenant isolation sweep (ADR-010 §10.4)', () => {
     id.tenant = String((await asA('get', '/me')).body.currentTenant.tenantId);
 
     await create('/fiscal-years', { code: '2026', startDate: '2026-01-01', endDate: '2026-12-31' }, 'fiscalYear');
+    const documentSequences = (await asA('get', `/document-sequences?fiscalYearId=${id.fiscalYear}`)).body as {
+      id: string;
+      prefix: string;
+      nextNumber: number;
+      padding: number;
+    }[];
+    if (!documentSequences.length) throw new Error('setup: the fiscal year has no document sequences');
+    id.documentSequence = documentSequences[0]!.id;
+    bodies.documentSequence = {
+      prefix: documentSequences[0]!.prefix,
+      nextNumber: documentSequences[0]!.nextNumber + 1,
+      padding: documentSequences[0]!.padding,
+    };
     const year = (await asA('get', `/fiscal-years/${id.fiscalYear}`)).body as { periods: { id: string }[] };
     id.fiscalPeriod = String(year.periods[0].id);
 
@@ -364,6 +378,7 @@ describe('Tenant isolation sweep (ADR-010 §10.4)', () => {
       accounts: id.account,
       'fiscal-years': id.fiscalYear,
       'fiscal-periods': id.fiscalPeriod,
+      'document-sequences': id.documentSequence,
       units: id.unit,
       'tax-categories': id.taxCategory,
       'payment-methods': id.paymentMethod,
@@ -427,6 +442,7 @@ describe('Tenant isolation sweep (ADR-010 §10.4)', () => {
 
   /** A valid body for each change, so the request reaches the tenant lookup. */
   function bodyFor(p: string): object {
+    if (p === '/api/v1/document-sequences/{id}') return bodies.documentSequence;
     if (p === '/api/v1/journal-entries/{id}') {
       return { entryDate: '2026-04-01', lines: [{ accountId: id.account, debit: '1' }, { accountId: id.bankAccountGl, credit: '1' }] };
     }

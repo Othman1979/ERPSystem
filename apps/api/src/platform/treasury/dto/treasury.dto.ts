@@ -23,10 +23,10 @@ const PARTY_TYPES = ['CUSTOMER', 'SUPPLIER'] as const;
 const DOC_TYPES = ['SALES_INVOICE', 'PURCHASE_INVOICE'] as const;
 
 export class CreateCashBoxDto {
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(50)
-  code!: string;
+  code?: string;
 
   @IsString()
   @MinLength(1)

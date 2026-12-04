@@ -4,6 +4,7 @@ import { DomainError } from '../../common/errors/domain.error.js';
 import { ErrorCode } from '../../common/errors/error-codes.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { DocumentSupportService, retryOnLockConflict } from '../shared/document-support.service.js';
+import { CodeSequenceService } from '../shared/code-sequence.service.js';
 import {
   assertCanDeactivate,
   assertCanDelete,
@@ -28,6 +29,7 @@ import type { CreateCostCenterDto, UpdateCostCenterDto } from './dto/cost-center
 export class CostCentersService {
   constructor(
     private readonly support: DocumentSupportService,
+    private readonly codeSequences: CodeSequenceService,
     private readonly usageRegistry: CostCenterUsageRegistry,
     private readonly audit: AuditService,
   ) {}
@@ -51,11 +53,12 @@ export class CostCentersService {
             const parent = await this.lockRow(tx, tenantId, companyId, parentId);
             assertCanTakeChild(parent, await this.usageRegistry.usage(tx, parentId));
           }
+          const code = dto.code?.trim() ? dto.code : await this.codeSequences.next(tx, 'COST_CENTER');
           const row = await tx.costCenter.create({
             data: {
               tenantId,
               companyId,
-              code: dto.code,
+              code,
               nameAr: dto.nameAr,
               nameEn: dto.nameEn ?? null,
               parentId,

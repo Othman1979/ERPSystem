@@ -286,4 +286,52 @@ export class FiscalService {
       orderBy: [{ documentType: 'asc' }],
     });
   }
+
+  async updateSequence(id: bigint, dto: { prefix: string; nextNumber: number; padding: number }) {
+    const { tenantId, db } = this.tenant();
+    const companyId = await this.companyId(db);
+    const result = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id
+        FROM document_sequences
+        WHERE tenant_id = ${tenantId} AND company_id = ${companyId} AND id = ${id}
+        FOR UPDATE
+      `;
+      const sequence = await tx.documentSequence.findFirst({ where: { tenantId, companyId, id } });
+      if (!sequence) throw DomainError.notFound('DocumentSequence', id.toString());
+      if (dto.nextNumber < sequence.nextNumber) {
+        throw new DomainError(
+          ErrorCode.CONFLICT,
+          'nextNumber cannot be lower than the current document sequence',
+          { field: 'nextNumber', currentNextNumber: sequence.nextNumber },
+        );
+      }
+      const updated = await tx.documentSequence.update({
+        where: { tenantId_id: { tenantId, id } },
+        data: dto,
+      });
+      return { sequence, updated };
+    });
+
+    await this.audit.log({
+      action: 'document_sequence.update',
+      entityType: 'document_sequence',
+      entityId: id,
+      before: {
+        documentType: result.sequence.documentType,
+        fiscalYearId: result.sequence.fiscalYearId.toString(),
+        prefix: result.sequence.prefix,
+        nextNumber: result.sequence.nextNumber,
+        padding: result.sequence.padding,
+      },
+      after: {
+        documentType: result.updated.documentType,
+        fiscalYearId: result.updated.fiscalYearId.toString(),
+        prefix: result.updated.prefix,
+        nextNumber: result.updated.nextNumber,
+        padding: result.updated.padding,
+      },
+    });
+    return result.updated;
+  }
 }

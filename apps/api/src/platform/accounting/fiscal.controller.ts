@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { RequirePermission } from '../../common/decorators/auth.decorators.js';
 import { RequiresIdempotencyKey } from '../../common/idempotency/requires-idempotency-key.decorator.js';
@@ -7,6 +7,7 @@ import { ErrorCode } from '../../common/errors/error-codes.js';
 import { ID_PATTERN, ParseIdPipe } from '../../common/pipes/parse-id.pipe.js';
 import { PERMISSIONS } from '../../common/permissions/permissions.js';
 import { CreateFiscalYearDto } from './dto/accounting.dto.js';
+import { UpdateDocumentSequenceDto } from './dto/code-sequences.dto.js';
 import {
   DocumentSequenceDto,
   FiscalPeriodDto,
@@ -93,5 +94,12 @@ export class FiscalController {
       throw new DomainError(ErrorCode.VALIDATION, 'fiscalYearId must be a positive integer id');
     }
     return this.fiscal.listSequences(fiscalYearId ? BigInt(fiscalYearId) : undefined);
+  }
+
+  @Put('document-sequences/:id')
+  @RequirePermission(PERMISSIONS.SETTINGS_MANAGE)
+  @ApiOkResponse({ type: DocumentSequenceDto })
+  updateSequence(@Param('id', ParseIdPipe) id: string, @Body() dto: UpdateDocumentSequenceDto) {
+    return this.fiscal.updateSequence(BigInt(id), dto);
   }
 }

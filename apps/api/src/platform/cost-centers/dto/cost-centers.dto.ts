@@ -3,10 +3,10 @@ import { ID_PATTERN } from '../../../common/pipes/parse-id.pipe.js';
 
 /** POST /cost-centers: a root centre, or a child of `parentId` (which becomes a group). */
 export class CreateCostCenterDto {
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(50)
-  code!: string;
+  code?: string;
 
   @IsString()
   @MinLength(1)

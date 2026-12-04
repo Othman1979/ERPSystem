@@ -20,6 +20,7 @@ import {
 import type { ListItemsQueryDto } from './dto/list-queries.dto.js';
 import { isStocked, stockedItemKindFilter, type ItemKindValue } from '../../common/inventory/item-kind.js';
 import { currentCompanyFilter, withAllCompanies } from '../../common/cls/current-company.js';
+import { CodeSequenceService } from '../shared/code-sequence.service.js';
 
 /**
  * Item catalog: groups, items, item units and barcodes (§7.4).
@@ -30,6 +31,7 @@ export class CatalogService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly codeSequences: CodeSequenceService,
   ) {}
 
   private tenant() {
@@ -227,11 +229,12 @@ export class CatalogService {
 
     try {
       const item = await db.$transaction(async (tx) => {
+        const code = dto.code?.trim() ? dto.code : await this.codeSequences.next(tx, 'ITEM');
         const created = await tx.item.create({
           data: {
             tenantId,
             companyId,
-            code: dto.code,
+            code,
             nameAr: dto.nameAr,
             nameEn: dto.nameEn ?? null,
             description: dto.description ?? null,
@@ -258,7 +261,7 @@ export class CatalogService {
         action: 'item.create',
         entityType: 'item',
         entityId: item.id,
-        after: { code: dto.code, nameAr: dto.nameAr },
+        after: { code: item.code, nameAr: dto.nameAr },
       });
       return this.getItem(item.id);
     } catch (err) {

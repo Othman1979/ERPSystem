@@ -15,6 +15,7 @@ import { lineDescription } from '../journal/line-description.js';
 import { YearClosingDraftRegistry, yearClosingDraft } from '../accounting/year-closing-draft.registry.js';
 import { CostCenterUsageRegistry } from '../cost-centers/cost-center-usage.registry.js';
 import { isIncomeStatement } from '../cost-centers/cost-center-rules.js';
+import { CodeSequenceService } from '../shared/code-sequence.service.js';
 import { allocateDocumentNo } from '../shared/document-numbering.js';
 import {
   calculateMovementPrice,
@@ -83,6 +84,7 @@ export class PayrollService {
     private readonly prisma: PrismaService,
     private readonly posting: PostingService,
     private readonly audit: AuditService,
+    private readonly codeSequences: CodeSequenceService,
     yearClosingDrafts: YearClosingDraftRegistry,
     costCenterUsage: CostCenterUsageRegistry,
   ) {
@@ -174,27 +176,30 @@ export class PayrollService {
   async createEmployee(dto: CreateEmployeeDto) {
     this.canManage();
     const { tenantId, companyId, db } = this.context();
-    return db.employee.create({
-      data: {
-        tenantId,
-        companyId,
-        code: dto.code,
-        nameAr: dto.nameAr,
-        nameEn: dto.nameEn ?? null,
-        nationalId: dto.nationalId ?? null,
-        sscNumber: dto.sscNumber ?? null,
-        hireDate: date(dto.hireDate),
-        leaveDate: dto.leaveDate ? date(dto.leaveDate) : null,
-        branchId: dto.branchId ? BigInt(dto.branchId) : null,
-        costCenterId: dto.costCenterId ? BigInt(dto.costCenterId) : null,
-        payMethod: dto.payMethod,
-        iban: dto.iban ?? null,
-        sscCovered: dto.sscCovered ?? true,
-        sscHazardous: dto.sscHazardous ?? false,
-        taxSubject: dto.taxSubject ?? true,
-        taxDependants: dto.taxDependants ?? false,
-        taxOtherExemption: dto.taxOtherExemption ?? '0.000',
-      },
+    return db.$transaction(async (tx) => {
+      const code = dto.code?.trim() ? dto.code : await this.codeSequences.next(tx, 'EMPLOYEE');
+      return tx.employee.create({
+        data: {
+          tenantId,
+          companyId,
+          code,
+          nameAr: dto.nameAr,
+          nameEn: dto.nameEn ?? null,
+          nationalId: dto.nationalId ?? null,
+          sscNumber: dto.sscNumber ?? null,
+          hireDate: date(dto.hireDate),
+          leaveDate: dto.leaveDate ? date(dto.leaveDate) : null,
+          branchId: dto.branchId ? BigInt(dto.branchId) : null,
+          costCenterId: dto.costCenterId ? BigInt(dto.costCenterId) : null,
+          payMethod: dto.payMethod,
+          iban: dto.iban ?? null,
+          sscCovered: dto.sscCovered ?? true,
+          sscHazardous: dto.sscHazardous ?? false,
+          taxSubject: dto.taxSubject ?? true,
+          taxDependants: dto.taxDependants ?? false,
+          taxOtherExemption: dto.taxOtherExemption ?? '0.000',
+        },
+      });
     });
   }
 
