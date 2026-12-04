@@ -67,7 +67,7 @@ let root: Root | undefined;
 let host: HTMLDivElement | undefined;
 let queryClient: QueryClient;
 
-function Harness({ editing }: { editing?: PartyDto }) {
+function Harness({ editing, includeCode = true }: { editing?: PartyDto; includeCode?: boolean }) {
   const [open, setOpen] = useState(true);
   return (
     <>
@@ -79,7 +79,7 @@ function Harness({ editing }: { editing?: PartyDto }) {
           editing
             ? undefined
             : {
-                code: 'SUP-NEW',
+                code: includeCode ? 'SUP-NEW' : undefined,
                 nameAr: 'المورد الجديد',
                 nameEn: 'New supplier',
                 partyType: 'SUPPLIER',
@@ -100,7 +100,7 @@ function Harness({ editing }: { editing?: PartyDto }) {
   );
 }
 
-async function renderDialog(editing?: PartyDto) {
+async function renderDialog(editing?: PartyDto, includeCode = true) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -111,7 +111,7 @@ async function renderDialog(editing?: PartyDto) {
       <QueryClientProvider client={queryClient}>
         <AntApp>
           <MemoryRouter>
-            <Harness editing={editing} />
+            <Harness editing={editing} includeCode={includeCode} />
           </MemoryRouter>
         </AntApp>
       </QueryClientProvider>,
@@ -184,6 +184,15 @@ describe('PartyFormDialog persistence', () => {
     });
     await until(() => expect(host?.querySelector('[data-testid="dialog-state"]')?.textContent).toBe('closed'));
     expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['parties'] });
+  });
+
+  it('creates without a code and displays the generated code', async () => {
+    await renderDialog(undefined, false);
+    expect(document.querySelector('input[placeholder="Automatic"]')).not.toBeNull();
+    await act(async () => saveButton().click());
+    await until(() => expect(api.create).toHaveBeenCalledTimes(1));
+    expect(api.create.mock.calls[0][0]).toMatchObject({ code: undefined });
+    await until(() => expect(document.body.textContent).toContain('Generated code: SUP-NEW'));
   });
 
   it('sends all edit fields, closes, and invalidates the parties list', async () => {

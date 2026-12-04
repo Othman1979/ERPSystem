@@ -8,7 +8,7 @@ import { holdsStock } from './itemKinds';
  * number `null`, a cleared select `undefined`.
  */
 export interface ItemFormValues {
-  code: string;
+  code?: string;
   itemKind: CreateItemDtoItemKind;
   nameAr: string;
   nameEn?: string | null;
@@ -58,7 +58,7 @@ export function itemUpdateBody(v: ItemFormValues): UpdateItemDto {
 /** The body of POST /items: empty optional fields absent, plus code, kind and base unit, fixed after creation. */
 export function itemCreateBody(v: ItemFormValues): CreateItemDto {
   const body: CreateItemDto = {
-    code: v.code,
+    code: absent(v.code),
     itemKind: v.itemKind,
     baseUnitId: v.baseUnitId,
     nameAr: v.nameAr,

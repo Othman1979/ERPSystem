@@ -31,7 +31,7 @@ const DECIMAL_PATTERN = /^\d+(?:\.\d{1,6})?$/;
 const DATE_MESSAGE = { message: '$property must be a yyyy-mm-dd date' };
 
 export class CreateEmployeeDto {
-  @IsString() @MaxLength(50) code!: string;
+  @IsOptional() @IsString() @MaxLength(50) code?: string;
   @IsString() @MaxLength(191) nameAr!: string;
   @IsOptional() @IsString() @MaxLength(191) nameEn?: string;
   @IsOptional() @IsString() @MaxLength(50) nationalId?: string;

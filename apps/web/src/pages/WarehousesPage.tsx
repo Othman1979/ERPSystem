@@ -58,7 +58,7 @@ export function WarehousesPage() {
       branchId?: string;
       address?: string;
       consignmentSupplierId?: string;
-    }): Promise<unknown> => {
+    }) => {
       // Update accepts null to clear optional fields; create takes them as omitted (optional, non-null).
       if (editing) {
         const payload: UpdateWarehouseDto = {
@@ -68,10 +68,10 @@ export function WarehousesPage() {
           address: v.address || null,
           ...(consignmentEnabled ? { consignmentSupplierId: v.consignmentSupplierId || null } : {}),
         };
-        return warehousesControllerUpdate(editing.id, payload);
+        return (await warehousesControllerUpdate(editing.id, payload)).data;
       }
-      return warehousesControllerCreate({
-        code: v.code!,
+      return (await warehousesControllerCreate({
+        code: v.code?.trim() ? v.code : undefined,
         nameAr: v.nameAr,
         nameEn: v.nameEn || undefined,
         branchId: v.branchId || undefined,
@@ -79,10 +79,13 @@ export function WarehousesPage() {
         ...(consignmentEnabled && v.consignmentSupplierId
           ? { consignmentSupplierId: v.consignmentSupplierId }
           : {}),
-      });
+      })).data;
     },
-    onSuccess: () => {
-      apiMessage.success(t('common.saved'));
+    onSuccess: (saved) => {
+      const generatedCode = !editing && !form.getFieldValue('code')?.trim();
+      apiMessage.success(
+        generatedCode ? t('sequences.generatedCode', { code: saved.code }) : t('common.saved'),
+      );
       invalidate();
       setModalOpen(false);
       setEditing(null);
@@ -203,8 +206,8 @@ export function WarehousesPage() {
         <Form form={form} layout="vertical" onFinish={(v) => save.mutate(v)}>
           <FormSection title={t('warehouses.details')} icon={<ContainerOutlined />}>
             {!editing && (
-              <Form.Item name="code" label={t('warehouses.code')} rules={[{ required: true }]}>
-                <Input maxLength={50} />
+              <Form.Item name="code" label={t('warehouses.code')}>
+                <Input maxLength={50} placeholder={t('sequences.automatic')} />
               </Form.Item>
             )}
             <Form.Item name="nameAr" label={t('warehouses.nameAr')} rules={[{ required: true }]}>

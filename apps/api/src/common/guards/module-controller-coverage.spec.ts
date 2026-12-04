@@ -34,6 +34,7 @@ const CORE_CONTROLLERS = new Set([
   'platform/accounting/accounting.controller.ts',
   'platform/accounting/companies.controller.ts',
   'platform/accounting/company.controller.ts',
+  'platform/accounting/code-sequences.controller.ts',
   'platform/accounting/fiscal.controller.ts',
   'platform/accounting/settings.controller.ts',
   'platform/admin/admin-plans.controller.ts',

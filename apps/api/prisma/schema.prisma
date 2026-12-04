@@ -508,6 +508,7 @@ model Tenant {
   bankStatementMatches    BankStatementMatch[]
   accounts                Account[]
   documentSequences       DocumentSequence[]
+  codeSequences           CodeSequence[]
   journalEntries          JournalEntry[]
   journalLines            JournalLine[]
   itemGroups              ItemGroup[]
@@ -667,6 +668,7 @@ model Company {
   accounts            Account[]
   accountMappings     AccountMapping[]
   documentSequences   DocumentSequence[]
+  codeSequences       CodeSequence[]
   journalEntries      JournalEntry[]
   items               Item[]
   warehouses          Warehouse[]
@@ -1227,6 +1229,25 @@ model DocumentSequence {
   @@unique([tenantId, id])
   @@unique([tenantId, companyId, documentType, fiscalYearId])
   @@map("document_sequences")
+}
+
+model CodeSequence {
+  id         BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  tenantId   BigInt   @map("tenant_id") @db.UnsignedBigInt
+  companyId  BigInt   @map("company_id") @db.UnsignedBigInt
+  entityType String   @map("entity_type") @db.VarChar(30)
+  prefix     String   @db.VarChar(20)
+  nextNumber Int      @default(1) @map("next_number")
+  padding    Int      @default(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  company Company @relation(fields: [tenantId, companyId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, companyId, entityType])
+  @@map("code_sequences")
 }
 
 // ---------------------------------------------------------------------------

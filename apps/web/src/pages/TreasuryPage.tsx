@@ -284,28 +284,29 @@ function CashBoxesTab() {
   };
 
   const save = useMutation({
-    // Create and update answer different statuses (201, 200): the result is not read, so it is unknown.
-    mutationFn: (values: CashBoxForm): Promise<unknown> => {
+    mutationFn: async (values: CashBoxForm) => {
       if (editing) {
         // An emptied branch is null: the box goes back to every branch.
-        return treasuryControllerUpdateCashBox(editing.id, {
+        return (await treasuryControllerUpdateCashBox(editing.id, {
           name: values.name,
           accountId: values.accountId,
           isActive: values.isActive,
           branchId: values.branchId ?? null,
-        });
+        })).data;
       }
-      // The form requires `code` when creating, so it is set here.
-      return treasuryControllerCreateCashBox({
-        code: values.code!,
+      return (await treasuryControllerCreateCashBox({
+        code: values.code?.trim() ? values.code : undefined,
         name: values.name,
         accountId: values.accountId,
         branchId: values.branchId,
         isActive: values.isActive,
-      });
+      })).data;
     },
-    onSuccess: () => {
-      apiMessage.success(t('common.saved'));
+    onSuccess: (saved) => {
+      const generatedCode = !editing && !form.getFieldValue('code')?.trim();
+      apiMessage.success(
+        generatedCode ? t('sequences.generatedCode', { code: saved.code }) : t('common.saved'),
+      );
       setModalOpen(false);
       invalidate();
     },
@@ -377,8 +378,8 @@ function CashBoxesTab() {
             }
           >
           {!editing && (
-            <Form.Item name="code" label={t('treasury.code')} rules={[{ required: true }]}>
-              <Input maxLength={50} />
+            <Form.Item name="code" label={t('treasury.code')}>
+              <Input maxLength={50} placeholder={t('sequences.automatic')} />
             </Form.Item>
           )}
           <Form.Item name="name" label={t('treasury.name')} rules={[{ required: true }]} className="span-2">
