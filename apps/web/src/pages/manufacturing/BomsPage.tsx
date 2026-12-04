@@ -248,7 +248,7 @@ function BomView({ bom, onBack, onOpen }: { bom: BomDetailDto; onBack: () => voi
   const queryClient = useQueryClient();
   const [apiMessage, contextHolder] = message.useMessage();
   const canManage = can(PERMISSIONS.ITEM_MANAGE);
-  const onError = (err: unknown) => apiMessage.error(apiErrorText(t, err));
+  const onError = (err: unknown) => void apiMessage.error(apiErrorText(t, err));
 
   const activate = useMutation({
     mutationFn: () => bomsControllerActivate(bom.id, { headers: idemHeaders() }),

@@ -4,7 +4,6 @@ import { Button, Card, Form, Input, Select, Space, Table, Tag, message } from 'a
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   branchesControllerList,
   partiesControllerList,
   warehousesControllerCreate,
@@ -20,6 +19,7 @@ import { tableLocale } from '../components/QueryState';
 import { RemoteSelect, PICKER_PAGE_SIZE } from '../components/RemoteSelect';
 import { useCompany } from '../components/CompanyProfileForm';
 import { codeAndName, displayName } from '../i18n/displayName';
+import { apiErrorText } from '../api/errors';
 
 type Warehouse = WarehouseListItemDto;
 
@@ -45,10 +45,8 @@ export function WarehousesPage() {
   });
 
   const showError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['warehouses'] });
 

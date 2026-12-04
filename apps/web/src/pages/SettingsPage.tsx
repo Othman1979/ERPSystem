@@ -23,7 +23,6 @@ import { ActiveTag } from '../components/StatusTag';
 import { SalesSettingsForm } from '../components/SalesSettingsForm';
 import { DataExportCard } from '../components/DataExportCard';
 import {
-  ApiError,
   type CreateTaxCategoryDtoEinvoiceCode,
   type CreateUnitDto,
   type PaymentMethodDto,
@@ -49,6 +48,7 @@ import { EInvoiceSettingsTab } from './einvoice/EInvoiceSettingsTab';
 import { CostCentersTab } from './settings/CostCentersTab';
 import { useAuth } from '../auth/AuthContext';
 import { PERMISSIONS } from '../auth/permissions';
+import { apiErrorText } from '../api/errors';
 
 /** JoFotara tax category codes (0005 §6), from the generated enum. */
 type EInvoiceCode = CreateTaxCategoryDtoEinvoiceCode;
@@ -150,10 +150,8 @@ function LookupTable({ kind, title }: { kind: LookupKind; title: string }) {
   const { data, isLoading } = lookupQuery;
 
   const showError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
 
   const save = useMutation({

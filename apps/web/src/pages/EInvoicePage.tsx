@@ -22,7 +22,6 @@ import { formatDateTime } from '../format/date';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   type EInvoiceControllerListSubmissionsSort,
   type EInvoiceAttemptOutcome,
   type EInvoiceSubmissionListItemDto,
@@ -44,6 +43,7 @@ import {
   type EInvoiceError,
   type EInvoiceStatus,
 } from './einvoice/EInvoiceStatus';
+import { apiErrorText } from '../api/errors';
 
 type DocumentType = 'SALES_INVOICE' | 'SALES_RETURN';
 
@@ -223,9 +223,7 @@ export function EInvoicePage() {
           type="error"
           showIcon
           message={
-            error instanceof ApiError
-              ? t(`errors.${error.code}`, { defaultValue: error.message })
-              : t('errors.INTERNAL')
+            apiErrorText(t, error)
           }
         />
       )}
@@ -282,8 +280,8 @@ function SubmissionDrawer({ id, open, onClose }: { id: string | null; open: bool
       void queryClient.invalidateQueries({ queryKey: ['sales-return'] });
     },
     onError: (err) =>
-      apiMessage.error(
-        err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'),
+      void apiMessage.error(
+        apiErrorText(t, err),
       ),
   });
 

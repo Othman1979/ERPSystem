@@ -26,7 +26,6 @@ import { formatDate, formatDateTime } from '../format/date';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   type AdminControllerListSort,
   type AdminControllerListStatus,
   type AdminErrorDetailDto,
@@ -55,6 +54,7 @@ import { tableLocale } from '../components/QueryState';
 import { amountCell } from '../format/cells';
 import { displayName } from '../i18n/displayName';
 import { EnterNav } from '../components/EnterNav';
+import { apiErrorText } from '../api/errors';
 
 const STATUSES = ['TRIAL', 'ACTIVE', 'PAST_DUE', 'SUSPENDED', 'CANCELLED'] as const;
 type Status = (typeof STATUSES)[number];
@@ -107,8 +107,8 @@ function useApiError() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   return (err: unknown) =>
-    message.error(
-      err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'),
+    void message.error(
+      apiErrorText(t, err),
     );
 }
 

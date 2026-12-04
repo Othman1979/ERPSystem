@@ -434,7 +434,7 @@ function QuoteEditor({
     return res.data.id;
   };
 
-  const onError = (err: unknown) => apiMessage.error(errorText(t, err));
+  const onError = (err: unknown) => void apiMessage.error(errorText(t, err));
   const save = useMutation({
     mutationFn: persist,
     onSuccess: (id) => {
@@ -652,7 +652,7 @@ function QuoteView({ quote, onBack, onOpen }: { quote: SalesCycleQuoteDetailDto;
     enabled: convertOpen,
   });
 
-  const onError = (err: unknown) => apiMessage.error(errorText(t, err));
+  const onError = (err: unknown) => void apiMessage.error(errorText(t, err));
   const refresh = () => void invalidateSalesCycle(queryClient);
 
   const accept = useMutation({

@@ -5,7 +5,6 @@ import { formatDate } from '../../format/date';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   chequesControllerClear,
   chequesControllerCollect,
   chequesControllerDeposit,
@@ -24,6 +23,7 @@ import { tableLocale } from '../../components/QueryState';
 import { amountCell } from '../../format/cells';
 import { formatAmount } from '../../format/number';
 import { idemHeaders } from '../../idempotency';
+import { apiErrorText } from '../../api/errors';
 
 const DAY = 'YYYY-MM-DD';
 type Step = 'deposit' | 'collect' | 'clear' | 'return' | 'undo';
@@ -232,7 +232,7 @@ export function ChequesTab({ bankAccounts }: { bankAccounts: { value: string; la
             void qc.invalidateQueries({ queryKey: ['cheques'] });
           }}
           onError={(err) =>
-            api.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'))
+            void api.error(apiErrorText(t, err))
           }
         />
       )}

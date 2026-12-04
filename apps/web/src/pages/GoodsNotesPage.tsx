@@ -25,7 +25,6 @@ import {
   type ItemLineDraft,
 } from '../components/ItemLinesGrid';
 import {
-  ApiError,
   catalogControllerListItems,
   goodsNotesControllerCreate,
   goodsNotesControllerDelete,
@@ -66,6 +65,7 @@ import { qtyCell, unitCostCell } from '../format/cells';
 import { invalidateStockDocument } from '../stockQueries';
 import { useCompany } from '../components/CompanyProfileForm';
 import { goodsNoteWarehouses, isConsignmentNoteType } from './goods/goodsNoteWarehouses';
+import { apiErrorText } from '../api/errors';
 
 type GoodsNote = GoodsNoteListItemDto;
 type Item = ItemListItemDto;
@@ -252,10 +252,8 @@ export function GoodsNotesSection({
 
   const invalidate = () => invalidateStockDocument(queryClient, 'goodsNote');
   const onError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
 
   const openNew = (type: NoteType) => {

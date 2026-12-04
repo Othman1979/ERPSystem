@@ -97,6 +97,7 @@ import { formatDate } from '../format/date';
 import { Num } from '../components/Num';
 import { amountCell, amountOrBlankCell } from '../format/cells';
 import { formatMoney } from '../format/number';
+import { apiErrorText } from '../api/errors';
 
 type JournalEntry = JournalEntryDetailDto;
 
@@ -302,14 +303,11 @@ export function JournalPage() {
   // the party checks): say which one. `rowOf` maps it to the row on screen.
   const errorText = (err: unknown, rowOf?: (line: number) => number | undefined): string => {
     if (!(err instanceof ApiError)) return t('errors.INTERNAL');
-    const text = t(`errors.${err.code}`, {
-      userName: String(err.details?.userName ?? ''),
-      defaultValue: err.message,
-    });
+    const text = apiErrorText(t, err);
     const line = err.details?.line;
     return typeof line === 'number' ? t('journal.lineError', { line: rowOf?.(line) ?? line, error: text }) : text;
   };
-  const onError = (err: unknown) => apiMessage.error(errorText(err));
+  const onError = (err: unknown) => void apiMessage.error(errorText(err));
 
   const openNew = (voucherType: VoucherType = 'JOURNAL') => {
     const date = dayjs();
@@ -398,7 +396,7 @@ export function JournalPage() {
     },
     // The API counts only the rows sent (those with an account); name the row on screen.
     onError: (err) =>
-      apiMessage.error(
+      void apiMessage.error(
         errorText(err, (line) => {
           const sent = filledLines(lines)[line - 1];
           return sent ? lines.indexOf(sent) + 1 : undefined;
@@ -424,7 +422,7 @@ export function JournalPage() {
       setEntryId(res.data.id);
     },
     onError: (err) =>
-      apiMessage.error(
+      void apiMessage.error(
         errorText(err, (line) => {
           const sent = filledLines(lines)[line - 1];
           return sent ? lines.indexOf(sent) + 1 : undefined;
@@ -461,7 +459,7 @@ export function JournalPage() {
     },
     // A refused line of a saved draft can only be fixed by entering the entry again.
     onError: (err) =>
-      apiMessage.error(
+      void apiMessage.error(
         err instanceof ApiError && typeof err.details?.line === 'number'
           ? `${errorText(err)} ${t('journal.fixDraftHint')}`
           : errorText(err),

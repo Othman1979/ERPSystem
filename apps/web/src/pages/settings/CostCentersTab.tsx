@@ -18,6 +18,7 @@ import { PERMISSIONS } from '../../auth/permissions';
 import { COST_CENTERS_QUERY_KEY, useCostCenters } from '../../hooks/useCostCenters';
 import { codeAndName, displayName } from '../../i18n/displayName';
 import { costCenterTree, type CostCenterNode } from './costCenterTree';
+import { apiErrorText } from '../../api/errors';
 
 interface CentreForm {
   code?: string;
@@ -55,8 +56,8 @@ export function CostCentersTab() {
   const expandedKeys = groupIds.filter((id) => !collapsed.has(id));
 
   const showError = (err: unknown) =>
-    message.error(
-      err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'),
+    void message.error(
+      apiErrorText(t, err),
     );
   const refresh = () => void queryClient.invalidateQueries({ queryKey: COST_CENTERS_QUERY_KEY });
 

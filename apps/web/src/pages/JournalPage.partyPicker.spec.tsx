@@ -27,6 +27,7 @@ window.requestAnimationFrame ??= (callback) => window.setTimeout(() => callback(
 window.cancelAnimationFrame ??= (handle) => window.clearTimeout(handle);
 
 const createDraft = vi.fn();
+const postEntry = vi.fn();
 const listMappings = vi.fn();
 const createAccount = vi.fn();
 const breakpoint = vi.hoisted(() => ({ md: false }));
@@ -95,6 +96,7 @@ vi.mock('@erp/api-client', async (original) => ({
     ok({ items: params.partyType === 'CUSTOMER' ? [CUSTOMER] : [], total: 0, page: 1, pageSize: 20 }),
   partiesControllerGet: () => ok(CUSTOMER),
   journalControllerCreateDraft: (...args: unknown[]) => createDraft(...args),
+  journalControllerPost: (...args: unknown[]) => postEntry(...args),
   // The page asks whether cost centres are on (ADR-024 §1): off here, no real request.
   companyControllerGet: () => ok({ costCentersEnabled: costCentersEnabled.value }),
 }));
@@ -126,6 +128,7 @@ beforeEach(() => {
   createAccount.mockImplementation(() => ok(NEW_ACCOUNT));
   createDraft.mockReset();
   createDraft.mockReturnValue(new Promise(() => {})); // the save itself is not under test
+  postEntry.mockReset().mockResolvedValue(ok({}));
   listMappings.mockReset();
   listMappings.mockImplementation(() => ok([]));
 });
@@ -257,6 +260,56 @@ describe('JournalPage: party picker on control-account lines (D-2)', () => {
     await settle(50);
     expect(createDraft).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain(i18n.t('journal.oneSide', { line: 1 }));
+  });
+});
+
+describe('JournalPage posting errors', () => {
+  it('interpolates fiscal-period details returned by a failed post', async () => {
+    const draft = {
+      id: 'entry-missing-period',
+      entryNo: 'JV-DRAFT',
+      entryDate: '2026-12-04',
+      description: 'Missing period',
+      status: 'DRAFT',
+      voucherType: 'JOURNAL',
+      sourceType: 'MANUAL_JOURNAL',
+      totalDebit: '10.000',
+      totalCredit: '10.000',
+      reversals: [],
+      reversalOf: null,
+      lines: [],
+    };
+    listEntries.value = [draft];
+    entryDetail.value = draft;
+    postEntry.mockRejectedValue(
+      new ApiError(409, 'FISCAL_PERIOD_MISSING', 'No fiscal period covers 2026-12-04', {
+        date: '2026-12-04',
+      }),
+    );
+    await openPage('/journal');
+
+    const row = [...host.querySelectorAll('tr')].find((item) => item.textContent?.includes('JV-DRAFT'));
+    expect(row).toBeDefined();
+    act(() => row!.click());
+    await settle(100);
+
+    const post = [...host.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes(i18n.t('journal.post')),
+    );
+    expect(post).toBeDefined();
+    act(() => post!.click());
+    await settle(50);
+    const confirm = document.body.querySelector<HTMLElement>('.ant-popconfirm .ant-btn-primary');
+    expect(confirm).not.toBeNull();
+    act(() => confirm!.click());
+    await settle(100);
+
+    expect(postEntry).toHaveBeenCalledOnce();
+    expect(document.body.textContent).toContain(
+      'Fiscal year 2026 is not defined for the document date 04/12/2026. Create it from Accounting → Fiscal years',
+    );
+    expect(document.body.textContent).not.toContain('{{year}}');
+    expect(document.body.textContent).not.toContain('{{date}}');
   });
 });
 

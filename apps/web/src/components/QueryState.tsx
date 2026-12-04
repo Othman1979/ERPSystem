@@ -4,6 +4,7 @@ import type { TFunction } from 'i18next';
 import { App, Button, Empty, Typography } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { ApiError, isConnectionError } from '@erp/api-client';
+import { apiErrorText } from '../api/errors';
 
 /** The part of a TanStack query result needed to tell "failed" from "empty". */
 export interface ListQueryState {
@@ -20,7 +21,7 @@ export function queryErrorMessage(error: unknown, t: TFunction): string {
   const unreachable =
     isConnectionError(error) || (error instanceof ApiError && error.status >= 502 && error.status <= 504);
   if (error instanceof ApiError && !unreachable) {
-    return t(`errors.${error.code}`, { defaultValue: error.message || t('errors.INTERNAL') });
+    return apiErrorText(t, error) || t('errors.INTERNAL');
   }
   return t('common.networkError');
 }

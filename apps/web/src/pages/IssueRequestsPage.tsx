@@ -17,7 +17,6 @@ import { formatDate } from '../format/date';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   catalogControllerListItems,
   goodsNotesControllerPost,
   issueRequestsControllerApprove,
@@ -72,6 +71,7 @@ import {
   type IssueRequestLineInput,
   type IssueRowInput,
 } from './procurement/issueRequestPayload';
+import { apiErrorText } from '../api/errors';
 
 // ------------------------------------------------------------------ helpers
 
@@ -172,10 +172,8 @@ export function IssueRequestsPage() {
   const request = detail.data;
 
   const onError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
 
   // One mutation for the state changes on a submitted or approved request. Each user action
@@ -436,10 +434,8 @@ function IssueRequestEditor({
   }
 
   const onError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
 
   const form = () => ({
@@ -480,7 +476,7 @@ function IssueRequestEditor({
       const id = await persist();
       await issueRequestsControllerSubmit(id, { headers: idemHeaders() });
     },
-    onSuccess: () => apiMessage.success(t('procurement.submitted')),
+    onSuccess: () => void apiMessage.success(t('procurement.submitted')),
     onError,
     onSettled: () => invalidateIssueRequests(queryClient),
   });
@@ -816,10 +812,8 @@ function IssueDialog({ request, onClose }: { request: IssueRequestDetailDto; onC
   const body = issueFromRequestBody(noteDate.format('YYYY-MM-DD'), rows);
 
   const onError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
 
   const create = useMutation({

@@ -14,6 +14,7 @@ import {
 import { fieldPanelTheme } from '../../components/DocLayout';
 import { FormSection } from '../../components/FormDialog';
 import { Num } from '../../components/Num';
+import { apiErrorText } from '../../api/errors';
 
 type EInvoiceSettings = EInvoiceSettingsViewDto;
 
@@ -105,7 +106,7 @@ export function EInvoiceSettingsTab() {
         err instanceof ApiError
           ? err.code === 'FORBIDDEN' && v.environment === 'PRODUCTION'
             ? t('einvoice.ownerOnly')
-            : t(`errors.${err.code}`, { defaultValue: err.message })
+            : apiErrorText(t, err)
           : t('errors.INTERNAL'),
       );
     },
@@ -135,9 +136,7 @@ export function EInvoiceSettingsTab() {
         message={
           error instanceof ApiError && error.status === 403
             ? t('einvoice.noPermission')
-            : error instanceof ApiError
-              ? t(`errors.${error.code}`, { defaultValue: error.message })
-              : t('errors.INTERNAL')
+            : apiErrorText(t, error)
         }
       />
     );

@@ -6,7 +6,6 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   consignmentControllerAging,
   consignmentControllerOpenSales,
   consignmentControllerStatement,
@@ -29,6 +28,7 @@ import { formatDate } from '../format/date';
 import { dec, formatQty, sum } from '../format/number';
 import { codeAndName, displayName } from '../i18n/displayName';
 import { consignmentSettlementBody, updateConsignmentSelection } from './consignmentPayload';
+import { apiErrorText } from '../api/errors';
 
 type Supplier = { id: string; code: string; nameAr: string; nameEn: string | null };
 
@@ -149,7 +149,7 @@ function OpenSalesTab() {
     },
     onError: (err) =>
       apiError.error(
-        err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       ),
   });
   const columns: TableColumnsType<ConsignmentOpenSaleResponseDto> = [

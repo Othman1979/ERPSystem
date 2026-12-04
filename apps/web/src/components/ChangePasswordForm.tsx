@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ApiError, authControllerChangePassword } from '@erp/api-client';
 import { EnterNav } from './EnterNav';
 import { WinGroup, WinPanel } from './WinForm';
+import { apiErrorText } from '../api/errors';
 
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
@@ -49,9 +50,7 @@ export function ChangePasswordForm({
         return;
       }
       message.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       );
     },
   });
