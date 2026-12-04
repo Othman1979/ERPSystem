@@ -276,17 +276,11 @@ export class CatalogService {
     const existing = await db.item.findFirst({ where: { id } });
     if (!existing) throw DomainError.notFound('Item', id.toString());
     const itemKind = dto.itemKind ?? existing.itemKind;
-    const baseUnitId = dto.baseUnitId ?? existing.baseUnitId.toString();
     const itemGroupChanged = dto.itemGroupId !== undefined
       && (dto.itemGroupId ?? null) !== (existing.itemGroupId?.toString() ?? null);
     const baseUnitChanged = dto.baseUnitId !== undefined && BigInt(dto.baseUnitId) !== existing.baseUnitId;
     const taxCategoryChanged = dto.taxCategoryId !== undefined
       && (dto.taxCategoryId ?? null) !== (existing.taxCategoryId?.toString() ?? null);
-    const defaultWarehouseId = !isStocked(itemKind)
-      ? null
-      : dto.defaultWarehouseId === undefined
-        ? existing.defaultWarehouseId?.toString() ?? null
-        : dto.defaultWarehouseId;
     const defaultWarehouseChanged = dto.defaultWarehouseId !== undefined
       && (dto.defaultWarehouseId ?? null) !== (existing.defaultWarehouseId?.toString() ?? null);
 
@@ -302,14 +296,37 @@ export class CatalogService {
       ...(defaultWarehouseChanged ? { defaultWarehouseId: dto.defaultWarehouseId ?? undefined } : {}),
     });
 
-    const kindChanged = itemKind !== existing.itemKind;
     const code = dto.code?.trim();
     try {
       return await db.$transaction(async (tx) => {
+        if (dto.itemKind !== undefined || dto.baseUnitId !== undefined) {
+          await tx.$queryRaw<Array<{ id: bigint }>>`
+            SELECT id
+            FROM items
+            WHERE tenant_id = ${tenantId} AND id = ${id}
+            FOR UPDATE
+          `;
+        }
         const current = await tx.item.findFirst({ where: { tenantId, id } });
         if (!current) throw DomainError.notFound('Item', id.toString());
 
-        if (kindChanged || baseUnitChanged) {
+        const currentItemKind = dto.itemKind ?? current.itemKind;
+        const currentBaseUnitId = dto.baseUnitId ?? current.baseUnitId.toString();
+        const kindChanged = currentItemKind !== current.itemKind;
+        const baseUnitChangedInTx = BigInt(currentBaseUnitId) !== current.baseUnitId;
+        const defaultWarehouseId = !isStocked(currentItemKind)
+          ? null
+          : dto.defaultWarehouseId === undefined
+            ? current.defaultWarehouseId?.toString() ?? null
+            : dto.defaultWarehouseId;
+
+        if (!isStocked(currentItemKind) && dto.defaultWarehouseId) {
+          throw new DomainError(ErrorCode.VALIDATION, 'Only stocked items can have a default warehouse', {
+            field: 'defaultWarehouseId',
+          });
+        }
+
+        if (kindChanged || baseUnitChangedInTx) {
           const used = await tx.item.findFirst({
             where: { tenantId, id },
             select: {
@@ -367,9 +384,9 @@ export class CatalogService {
           }
         }
 
-        if (baseUnitChanged) {
+        if (baseUnitChangedInTx) {
           const alternative = await tx.itemUnit.findFirst({
-            where: { tenantId, itemId: id, unitId: BigInt(baseUnitId) },
+            where: { tenantId, itemId: id, unitId: BigInt(currentBaseUnitId) },
             select: { id: true },
           });
           if (alternative) {
@@ -408,13 +425,13 @@ export class CatalogService {
           data: {
             ...rest,
             ...(code !== undefined ? { code } : {}),
-            ...(dto.itemKind !== undefined ? { itemKind } : {}),
-            ...(dto.baseUnitId !== undefined ? { baseUnitId: BigInt(baseUnitId) } : {}),
+            ...(dto.itemKind !== undefined ? { itemKind: currentItemKind } : {}),
+            ...(dto.baseUnitId !== undefined ? { baseUnitId: BigInt(currentBaseUnitId) } : {}),
             ...(dtoGroupId !== undefined ? { itemGroupId: dtoGroupId ? BigInt(dtoGroupId) : null } : {}),
             ...(dtoTaxCategoryId !== undefined
               ? { taxCategoryId: dtoTaxCategoryId ? BigInt(dtoTaxCategoryId) : null }
               : {}),
-            ...(dtoWarehouseId !== undefined || !isStocked(itemKind)
+            ...(dtoWarehouseId !== undefined || !isStocked(currentItemKind)
               ? { defaultWarehouseId: defaultWarehouseId ? BigInt(defaultWarehouseId) : null }
               : {}),
             updatedBy: cls.get('userId') ?? null,
