@@ -285,7 +285,10 @@ function EmployeesTab() {
       void queryClient.invalidateQueries({ queryKey: ['payroll'] });
       setOpen(false);
     },
-    onError: () => { message.error(t('payroll.saveError')); },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: ['payroll'] });
+      message.error(t('payroll.saveError'));
+    },
   });
   const start = async (employee?: PayrollEmployeeDto) => {
     setEditing(employee);

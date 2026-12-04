@@ -802,7 +802,7 @@ describe('payroll page payloads and run actions', () => {
     expect(api.createEmployee.mock.calls.length, validationErrors).toBe(1);
     await until(() => expect(api.addSalary).toHaveBeenCalledTimes(1));
     expect(api.createEmployee).toHaveBeenCalledTimes(1);
-    expect(api.listEmployees).toHaveBeenCalledTimes(2);
+    await until(() => expect(api.listEmployees).toHaveBeenCalledTimes(2));
     await until(() => expect(
       document.querySelector('.ant-modal-title')?.textContent,
     ).toContain(i18n.t('payroll.editEmployee')));
