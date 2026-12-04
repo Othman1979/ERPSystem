@@ -513,7 +513,7 @@ export function JournalPage() {
           entryDate: newDate.format('YYYY-MM-DD'),
           description: newDescription || undefined,
           voucherType: newVoucherType,
-          ...(newVoucherKindId !== (detail?.voucherKind?.id ?? null)
+          ...(newVoucherKindId !== (amendTarget?.voucherKind?.id ?? null)
             ? { voucherKindId: newVoucherKindId }
             : {}),
           lines: sentLines(),

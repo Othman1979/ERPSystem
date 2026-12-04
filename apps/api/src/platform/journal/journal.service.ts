@@ -649,12 +649,13 @@ export class JournalService implements OnModuleInit {
           : dto.voucherKindId === null
             ? null
             : BigInt(dto.voucherKindId);
-        if (entry.entry_no !== null && voucherKindId !== entry.voucher_kind_id) {
+        const voucherKindChanged = voucherKindId !== entry.voucher_kind_id;
+        if (entry.entry_no !== null && voucherKindChanged) {
           throw new DomainError(ErrorCode.CONFLICT, 'A numbered draft voucher kind cannot be changed', {
             field: 'voucherKindId',
           });
         }
-        if (dto.voucherKindId !== undefined && dto.voucherKindId !== null) {
+        if (voucherKindChanged && voucherKindId !== null) {
           await this.assertActiveVoucherKind(tx, tenantId, companyId, voucherKindId!);
         }
         const voucherType = dto.voucherType ?? entry.voucher_type;

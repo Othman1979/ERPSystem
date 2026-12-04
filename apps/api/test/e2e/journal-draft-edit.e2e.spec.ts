@@ -820,6 +820,51 @@ describe('journal unpost refusal guards', () => {
     expect(tenantBUse.status).toBe(404);
   });
 
+  it('allows an unrelated draft update with its unchanged inactive voucher kind', async () => {
+    const kind = h.ok(
+      await h.api().post('/api/v1/journal-voucher-kinds').set(h.auth(tokenA)).send({
+        code: 'INEDIT',
+        nameAr: 'نوع غير فعال',
+        prefix: 'QZX',
+        startNumber: 1,
+        padding: 4,
+      }),
+      201,
+      'create kind for inactive draft edit',
+    ) as { id: string };
+    const draft = h.ok(
+      await h.api().post('/api/v1/journal-entries').set(h.auth(tokenA)).send({
+        entryDate: '2032-04-03',
+        voucherKindId: kind.id,
+        lines: [
+          { accountId: accountsA['5204'], debit: '8.000' },
+          { accountId: accountsA['1101'], credit: '8.000' },
+        ],
+      }),
+      201,
+      'create draft for inactive kind edit',
+    ) as { id: string };
+    const deactivated = await h.api().put(`/api/v1/journal-voucher-kinds/${kind.id}`)
+      .set(h.auth(tokenA))
+      .send({ nameAr: 'نوع غير فعال', isActive: false });
+    expect(deactivated.status).toBe(200);
+
+    const response = await withDocumentEditLock(
+      boot.base,
+      tokenA,
+      'JOURNAL_ENTRY',
+      draft.id,
+      (holderToken) => h.api()
+        .put(`/api/v1/journal-entries/${draft.id}`)
+        .set(h.auth(tokenA))
+        .set('X-Edit-Lock', holderToken)
+        .send({ ...editedBody(accountsA), voucherKindId: kind.id }),
+    );
+    expect(response.status).toBe(200);
+    const updated = h.ok(await h.get(tokenA, `journal-entries/${draft.id}`), 200, 'inactive-kind draft');
+    expect(updated.voucherKind).toMatchObject({ id: kind.id, code: 'INEDIT' });
+  }, 60_000);
+
   it('preserves the same-year custom number and allocates a new year-specific number on repost', async () => {
     const kind = h.ok(
       await h.api().post('/api/v1/journal-voucher-kinds').set(h.auth(tokenA))

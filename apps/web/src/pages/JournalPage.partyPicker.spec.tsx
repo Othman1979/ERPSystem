@@ -653,8 +653,12 @@ describe('JournalPage draft edit', () => {
   });
 
   it('opens the prefilled editor and saves the draft with its document-lock header', async () => {
-    listEntries.value = [draftEntry];
-    entryDetail.value = draftEntry;
+    const customDraft = {
+      ...draftEntry,
+      voucherKind: { id: '77', code: 'ADJ', nameAr: 'تسوية', nameEn: 'Adjustment' },
+    };
+    listEntries.value = [customDraft];
+    entryDetail.value = customDraft;
     lockAcquire.mockResolvedValue(ok({}));
     await openPage('/journal');
     const edit = host.querySelector<HTMLButtonElement>('button[aria-label="Edit"]');
@@ -693,11 +697,36 @@ describe('JournalPage draft edit', () => {
         entryDate: '2031-01-01',
         description: 'Draft entry',
         voucherType: 'PAYMENT_VOUCHER',
+        voucherKindId: null,
       }),
     );
     expect(updateDraft.mock.calls[0][2]).toEqual({
       headers: expect.objectContaining({ 'X-Edit-Lock': expect.any(String) }),
     });
+  });
+
+  it('does not resend an unchanged inactive voucher kind when editing a draft', async () => {
+    const inactiveDraft = {
+      ...draftEntry,
+      voucherKind: { id: '78', code: 'OLD', nameAr: 'قديم', nameEn: 'Inactive kind' },
+    };
+    listEntries.value = [inactiveDraft];
+    entryDetail.value = inactiveDraft;
+    await openPage('/journal');
+    const edit = host.querySelector<HTMLButtonElement>('button[aria-label="Edit"]');
+    expect(edit).not.toBeNull();
+    act(() => edit!.click());
+    await settle(100);
+
+    const save = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      button.textContent?.includes(i18n.t('journal.saveDraft')),
+    );
+    expect(save).toBeDefined();
+    act(() => save!.click());
+    await settle(100);
+
+    expect(updateDraft).toHaveBeenCalledTimes(1);
+    expect(updateDraft.mock.calls[0][1]).not.toHaveProperty('voucherKindId');
   });
 
   it('refreshes the draft after acquiring its lock before enabling save', async () => {
