@@ -15,7 +15,9 @@ let h: ReturnType<typeof kit>;
 let token = '';
 let tokenB = '';
 let viewerToken = '';
+let branchCashierToken = '';
 let tenantId: bigint;
+let branchB2Id = '';
 const accounts: Record<string, string> = {};
 let customerId = '';
 let supplierId = '';
@@ -112,8 +114,30 @@ beforeAll(async () => {
       password: PASS,
     })
   ).token;
-  const [tenant] = (await boot.db.query('SELECT id FROM tenants WHERE name = ?', [`Cheques a ${RUN}`])) as { id: bigint }[];
+  const [tenant] = (await boot.db.query(
+    'SELECT t.id, c.id AS companyId FROM tenants t JOIN companies c ON c.tenant_id = t.id WHERE t.name = ?',
+    [`Cheques a ${RUN}`],
+  )) as { id: bigint; companyId: bigint }[];
   tenantId = tenant!.id;
+  const [mainBranch] = (await boot.db.query(
+    "SELECT id FROM branches WHERE tenant_id = ? AND code = 'MAIN'",
+    [tenantId],
+  )) as { id: bigint }[];
+  const now = new Date();
+  const branchResult = (await boot.db.query(
+    'INSERT INTO branches (tenant_id, company_id, code, name_ar, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)',
+    [tenantId, tenant!.companyId, 'B2', 'فرع 2', now, now],
+  )) as { insertId: bigint };
+  branchB2Id = branchResult.insertId.toString();
+  branchCashierToken = (
+    await addMember(boot.base, token, {
+      email: `cheques-branch-cashier-${RUN}@test.dev`,
+      roleCode: 'CASHIER',
+      password: PASS,
+      defaultBranchId: mainBranch!.id.toString(),
+      branchIds: [mainBranch!.id.toString()],
+    })
+  ).token;
   h.ok(
     await h.api().post('/api/v1/fiscal-years').set(h.auth(token)).send({ code: '2031', startDate: '2031-01-01', endDate: '2031-12-31' }),
     201,
@@ -594,5 +618,32 @@ describe('voucher unposting', () => {
       'deposit updated cheque',
     );
     await expectBalanced();
+  });
+
+  it('checks the voucher branch before refusing a draft cheque action', async () => {
+    const chequeNo = `CH-BRANCH-${RUN}`;
+    const receiptResponse = await h.api()
+      .post('/api/v1/receipts')
+      .set(h.auth(token))
+      .set('X-Branch-Id', branchB2Id)
+      .set('Idempotency-Key', `chq-branch-${RUN}`)
+      .send({
+        receiptDate: '2031-05-22',
+        partyType: 'CUSTOMER',
+        partyId: customerId,
+        amount: '18.000',
+        cheque: { chequeNo, dueDate: '2031-06-15' },
+      });
+    const receipt = h.ok(receiptResponse, 201, 'branch cheque receipt') as { id: string };
+    const cheque = await chequeOf(chequeNo);
+    h.ok(await h.act(token, `receipts/${receipt.id}/unpost`, { reason: 'Correct branch cheque' }), 201, 'unpost branch receipt');
+    expect(
+      h.err(
+        await h.act(branchCashierToken, `cheques/${cheque.id}/deposit`, {
+          date: '2031-05-23',
+          bankAccountId: accounts['1102'],
+        }),
+      ),
+    ).toEqual([403, 'BRANCH_NOT_ALLOWED']);
   });
 });

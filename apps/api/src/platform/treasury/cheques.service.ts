@@ -399,20 +399,28 @@ export class ChequesService {
        WHERE tenant_id = ${tenantId} ${currentCompanySqlFilter()} AND id = ${id} FOR UPDATE`) as { receiptId: bigint | null; paymentId: bigint | null }[];
     if (link?.receiptId) {
       const [receipt] = (await tx.$queryRaw`
-        SELECT status FROM receipts
+        SELECT status, branch_id AS branchId FROM receipts
         WHERE tenant_id = ${tenantId} ${currentCompanySqlFilter()} AND id = ${link.receiptId}
         FOR UPDATE
-      `) as { status: string }[];
-      if (!receipt || receipt.status !== 'POSTED') {
+      `) as { status: string; branchId: bigint | null }[];
+      if (!receipt) {
+        throw new DomainError(ErrorCode.VOUCHER_NOT_POSTED, 'The cheque voucher is not posted');
+      }
+      assertBranchAllowed(receipt.branchId);
+      if (receipt.status !== 'POSTED') {
         throw new DomainError(ErrorCode.VOUCHER_NOT_POSTED, 'The cheque voucher is not posted');
       }
     } else if (link?.paymentId) {
       const [payment] = (await tx.$queryRaw`
-        SELECT status FROM payments
+        SELECT status, branch_id AS branchId FROM payments
         WHERE tenant_id = ${tenantId} ${currentCompanySqlFilter()} AND id = ${link.paymentId}
         FOR UPDATE
-      `) as { status: string }[];
-      if (!payment || payment.status !== 'POSTED') {
+      `) as { status: string; branchId: bigint | null }[];
+      if (!payment) {
+        throw new DomainError(ErrorCode.VOUCHER_NOT_POSTED, 'The cheque voucher is not posted');
+      }
+      assertBranchAllowed(payment.branchId);
+      if (payment.status !== 'POSTED') {
         throw new DomainError(ErrorCode.VOUCHER_NOT_POSTED, 'The cheque voucher is not posted');
       }
     }
