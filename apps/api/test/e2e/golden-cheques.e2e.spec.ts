@@ -728,7 +728,7 @@ describe('voucher unposting', () => {
         partyType: 'CUSTOMER',
         partyId: customerId,
         amount: '18.000',
-        cheque: { chequeNo, dueDate: '2031-06-15' },
+        cheque: { chequeNo, dueDate: '2031-06-15', bankName: 'Branch Bank' },
       });
     const receipt = h.ok(receiptResponse, 201, 'branch cheque receipt') as { id: string };
     const cheque = await chequeOf(chequeNo);
