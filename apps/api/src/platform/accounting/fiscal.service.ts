@@ -315,7 +315,7 @@ export class FiscalService {
           { field: 'nextNumber', currentNextNumber: sequence.nextNumber },
         );
       }
-      if (dto.prefix !== undefined && dto.prefix !== sequence.prefix) {
+      if (dto.prefix !== undefined && dto.prefix !== sequence.prefix && sequence.documentType !== 'YEAR_CLOSING') {
         const duplicatePrefix = await tx.documentSequence.findFirst({
           where: {
             tenantId,

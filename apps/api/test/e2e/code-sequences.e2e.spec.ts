@@ -192,6 +192,19 @@ describe('company-scoped master-data code sequences', () => {
       nextNumber: number;
       padding: number;
     }>).find((row) => row.documentType === 'SALES_INVOICE')!;
+    const firstYearClosing = (sequences.body as Array<{
+      id: string;
+      documentType: string;
+      prefix: string;
+    }>).find((row) => row.documentType === 'YEAR_CLOSING')!;
+    const changedClosingPrefix = await h.api().put(`/api/v1/document-sequences/${firstYearClosing.id}`)
+      .set(h.auth(tenantA.token))
+      .send({ prefix: 'CL-EDIT' });
+    expect(changedClosingPrefix.status).toBe(200);
+    const restoredClosingPrefix = await h.api().put(`/api/v1/document-sequences/${firstYearClosing.id}`)
+      .set(h.auth(tenantA.token))
+      .send({ prefix: 'CL' });
+    expect([restoredClosingPrefix.status, restoredClosingPrefix.body.prefix]).toEqual([200, 'CL']);
     const duplicatePrefix = await h.api().put(`/api/v1/document-sequences/${nextYearSales.id}`)
       .set(h.auth(tenantA.token))
       .send({
