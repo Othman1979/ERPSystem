@@ -122,12 +122,27 @@ describe('PlatformAdminPage notifications tab', () => {
       signupNotifyEmail: 'admin@example.test',
     });
 
+    const email = host.querySelector('input[type="email"]');
+    expect(email).toBeInstanceOf(HTMLInputElement);
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setter.call(email, 'unsaved@example.test');
+      email!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush();
+
     const test = Array.from(host.querySelectorAll('button')).find((button) =>
       button.textContent?.includes('Send test message'),
     );
     expect(test).toBeDefined();
     await act(async () => test!.click());
     await flush();
+    expect(api.sendTest).toHaveBeenCalledWith({ email: 'unsaved@example.test' });
     expect(document.body.textContent).toContain('The notification could not be sent');
+
+    api.sendTest.mockReset().mockImplementation(() => ok({ sent: true }));
+    await act(async () => test!.click());
+    await flush();
+    expect(document.body.textContent).toContain('Test message sent to unsaved@example.test');
   });
 });

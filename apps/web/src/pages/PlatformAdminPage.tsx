@@ -141,9 +141,13 @@ function NotificationsTab() {
     },
   });
   const test = useMutation({
-    mutationFn: () => notificationSettingsControllerSendTest({}),
+    mutationFn: () => {
+      const recipient = email.trim();
+      return notificationSettingsControllerSendTest(recipient ? { email: recipient } : {});
+    },
     onSuccess: () => {
-      void messageApi.success(t('platform.testNotificationSent'));
+      const recipient = email.trim() || settings.data?.signupNotifyEmail || '';
+      void messageApi.success(t('platform.testNotificationSent', { email: recipient }));
     },
     onError: (error: unknown) => {
       void messageApi.error(apiErrorText(t, error));
