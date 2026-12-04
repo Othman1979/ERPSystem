@@ -3,6 +3,7 @@
  * Golden results K1–K3 in BUILD_PLAN §18. Real MariaDB + built API. Run `pnpm --filter api build` first.
  */
 import 'dotenv/config';
+import { Decimal } from 'decimal.js';
 import { withDocumentEditLock } from './support/document-locks.js';
 import { addMember } from './support/members.js';
 import { bootApi, kit, m3, PASS, stopApi, type Booted } from './support/sales-order-kit.js';
@@ -126,6 +127,7 @@ beforeAll(async () => {
 }, 90_000);
 
 afterAll(async () => {
+  if (boot && h && token) await expectBalanced();
   await stopApi(boot);
 });
 
@@ -321,6 +323,158 @@ describe('concurrency, listing, reports and isolation', () => {
 });
 
 describe('voucher unposting', () => {
+  it('refuses cancelled-only allocation history and a reversed voucher', async () => {
+    const receipt = h.ok(
+      await h.act(token, 'receipts', {
+        receiptDate: '2031-05-13',
+        partyType: 'CUSTOMER',
+        partyId: customerId,
+        cashAccountId: accounts['1102'],
+        amount: '40.000',
+      }),
+      201,
+      'create allocated receipt',
+    ) as { id: string };
+    const [receiptRow] = (await boot.db.query(
+      'SELECT company_id AS companyId FROM receipts WHERE tenant_id = ? AND id = ?',
+      [tenantId, receipt.id],
+    )) as { companyId: bigint }[];
+    await boot.db.query(
+      `INSERT INTO allocations
+         (tenant_id, company_id, receipt_id, party_type, party_id, document_type, document_id,
+          amount, cancelled_at)
+       VALUES (?, ?, ?, 'CUSTOMER', ?, 'SALES_INVOICE', 1, 1.000, NOW(3))`,
+      [tenantId, receiptRow!.companyId, receipt.id, customerId],
+    );
+    expect(
+      h.err(await h.act(token, `receipts/${receipt.id}/unpost`, { reason: 'Correct allocated receipt' })),
+    ).toEqual([409, 'VOUCHER_HAS_ALLOCATIONS']);
+
+    const reversed = h.ok(
+      await h.act(token, 'receipts', {
+        receiptDate: '2031-05-14',
+        partyType: 'CUSTOMER',
+        partyId: customerId,
+        cashAccountId: accounts['1102'],
+        amount: '41.000',
+      }),
+      201,
+      'create reversed receipt',
+    ) as { id: string };
+    h.ok(
+      await h.act(token, `receipts/${reversed.id}/reverse`, { reversalDate: '2031-05-15' }),
+      201,
+      'reverse receipt',
+    );
+    expect(
+      h.err(await h.act(token, `receipts/${reversed.id}/unpost`, { reason: 'Correct reversed receipt' })),
+    ).toEqual([409, 'CONFLICT']);
+    await expectBalanced();
+  });
+
+  it('requires treasury.unpost and hides another tenant voucher', async () => {
+    const receipt = h.ok(
+      await h.act(token, 'receipts', {
+        receiptDate: '2031-05-16',
+        partyType: 'CUSTOMER',
+        partyId: customerId,
+        cashAccountId: accounts['1102'],
+        amount: '42.000',
+      }),
+      201,
+      'create permission-test receipt',
+    ) as { id: string };
+    expect(
+      h.err(await h.act(viewerToken, `receipts/${receipt.id}/unpost`, { reason: 'Correct receipt' }))[0],
+    ).toBe(403);
+    expect(
+      h.err(await h.act(tokenB, `receipts/${receipt.id}/unpost`, { reason: 'Correct receipt' }))[0],
+    ).toBe(404);
+    expect(
+      h.err(await h.act(token, `receipts/${receipt.id}/unpost`, { reason: 'no' })),
+    ).toEqual([400, 'VALIDATION']);
+    await expectBalanced();
+  });
+
+  it('refuses to unpost a cheque after it leaves IN_HAND', async () => {
+    const receipt = h.ok(
+      await receiptByCheque('2031-05-17', '43.000', `CH-UNPOST-ADVANCED-${RUN}`, '2031-06-01'),
+      201,
+      'create advanced cheque receipt',
+    ) as { id: string };
+    const cheque = await chequeOf(`CH-UNPOST-ADVANCED-${RUN}`);
+    h.ok(
+      await h.act(token, `cheques/${cheque.id}/deposit`, {
+        date: '2031-05-18',
+        bankAccountId: accounts['1102'],
+      }),
+      201,
+      'deposit cheque',
+    );
+    expect(
+      h.err(await h.act(token, `receipts/${receipt.id}/unpost`, { reason: 'Correct advanced cheque' })),
+    ).toEqual([409, 'CHEQUE_INVALID_STATUS']);
+    await expectBalanced();
+  });
+
+  it('unposts and reposts a party-less payment with a new expense account and amount', async () => {
+    const before = h.ok(
+      await h.get(token, 'reports/trial-balance?from=2031-01-01&to=2031-12-31'),
+      200,
+      'trial balance before payment',
+    ) as { rows: { code: string; totalDebit: string }[]; balanced: boolean };
+    const priorExpense = new Decimal(before.rows.find((row) => row.code === '5201')?.totalDebit ?? 0);
+    const priorNewExpense = new Decimal(before.rows.find((row) => row.code === '5204')?.totalDebit ?? 0);
+    const payment = h.ok(
+      await h.act(token, 'payments', {
+        paymentDate: '2031-05-19',
+        cashAccountId: accounts['1102'],
+        expenseAccountId: accounts['5201'],
+        amount: '80.000',
+      }),
+      201,
+      'create party-less payment',
+    ) as { id: string; paymentNo: string };
+    h.ok(
+      await h.act(token, `payments/${payment.id}/unpost`, { reason: 'Move the expense account' }),
+      201,
+      'unpost party-less payment',
+    );
+    const update = await withDocumentEditLock(
+      boot.base,
+      token,
+      'PAYMENT',
+      payment.id,
+      (holderToken) => h.api()
+        .put(`/api/v1/payments/${payment.id}`)
+        .set(h.auth(token))
+        .set('X-Edit-Lock', holderToken)
+        .send({
+          voucherDate: '2031-05-20',
+          amount: '95.500',
+          expenseAccountId: accounts['5204'],
+        }),
+    );
+    expect(update.status).toBe(200);
+    const reposted = h.ok(
+      await h.act(token, `payments/${payment.id}/post`),
+      201,
+      'repost party-less payment',
+    ) as { paymentNo: string };
+    expect(reposted.paymentNo).toBe(payment.paymentNo);
+    const after = h.ok(
+      await h.get(token, 'reports/trial-balance?from=2031-01-01&to=2031-12-31'),
+      200,
+      'trial balance after payment',
+    ) as { rows: { code: string; totalDebit: string }[]; balanced: boolean };
+    expect(after.balanced).toBe(true);
+    expect(new Decimal(after.rows.find((row) => row.code === '5201')?.totalDebit ?? 0).eq(priorExpense)).toBe(true);
+    expect(
+      new Decimal(after.rows.find((row) => row.code === '5204')?.totalDebit ?? 0).eq(priorNewExpense.plus('95.500')),
+    ).toBe(true);
+    await expectBalanced();
+  });
+
   it('keeps a draft cheque out of outstanding lists and updates it before reposting', async () => {
     const chequeNo = `CH-UNPOST-${RUN}`;
     const receipt = h.ok(

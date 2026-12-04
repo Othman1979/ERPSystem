@@ -652,6 +652,7 @@ export class JournalService implements OnModuleInit {
         const original = rows[0];
         if (!original) throw DomainError.notFound('JournalEntry', id.toString());
         assertBranchAllowed(original.branch_id);
+        await this.documentLocks.assertNotLockedByOther(tx, 'JOURNAL_ENTRY', id);
         if (original.source_type !== MANUAL_SOURCE) {
           throw new DomainError(
             ErrorCode.REVERSE_VIA_DOCUMENT,
