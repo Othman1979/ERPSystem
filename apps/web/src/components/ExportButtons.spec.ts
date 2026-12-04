@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { filenameFromDisposition } from '@erp/api-client';
-import { apiLang, queryString } from './ExportButtons';
+import { ApiError, filenameFromDisposition } from '@erp/api-client';
+import i18n from '../i18n';
+import { apiErrorText, apiLang, queryString } from './ExportButtons';
 
 describe('report export helpers', () => {
   it('builds the query string from the set filters only', () => {
@@ -27,5 +28,15 @@ describe('report export helpers', () => {
   it('has no file name without the header', () => {
     expect(filenameFromDisposition(null)).toBeNull();
     expect(filenameFromDisposition('attachment')).toBeNull();
+  });
+
+  it('formats the fiscal-period date and interpolates its year', async () => {
+    await i18n.changeLanguage('en');
+    const error = new ApiError(409, 'FISCAL_PERIOD_MISSING', 'No fiscal period covers 2026-12-04', {
+      date: '2026-12-04',
+    });
+    expect(apiErrorText(i18n.t, error)).toBe(
+      'Fiscal year 2026 is not defined for the document date 04/12/2026. Create it from Accounting → Fiscal years',
+    );
   });
 });

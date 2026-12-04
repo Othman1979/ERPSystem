@@ -2500,6 +2500,8 @@ export const ar = {
     BACKDATED_STOCK_POSTING: 'لا يمكن الترحيل بتاريخ سابق',
     COMPANY_NOT_ALLOWED: 'لا تملك صلاحية على هذه الشركة',
     PERIOD_CLOSED: 'الفترة المالية مغلقة',
+    FISCAL_PERIOD_MISSING:
+      'لم تُعرَّف السنة المالية {{year}} التي تغطي تاريخ المستند {{date}}. أنشئها من المحاسبة ← السنوات المالية',
     YEAR_HAS_DRAFTS: 'لا يمكن إقفال السنة قبل ترحيل مستنداتها المسودة أو حذفها',
     BANK_STATEMENT_NOT_DRAFT: 'كشف البنك مسوّى؛ أعد فتحه أولاً',
     BANK_STATEMENT_DRAFT_EXISTS: 'للحساب البنكي كشف مسودة؛ أكمله أو احذفه أولاً',
@@ -5137,6 +5139,8 @@ export const en: typeof ar = {
     BACKDATED_STOCK_POSTING: 'Cannot post with a past date',
     COMPANY_NOT_ALLOWED: 'You do not have access to this company',
     PERIOD_CLOSED: 'Fiscal period is closed',
+    FISCAL_PERIOD_MISSING:
+      'Fiscal year {{year}} is not defined for the document date {{date}}. Create it from Accounting → Fiscal years',
     YEAR_HAS_DRAFTS: 'Draft documents must be posted or removed before the year can close',
     BANK_STATEMENT_NOT_DRAFT: 'The bank statement is reconciled; reopen it first',
     BANK_STATEMENT_DRAFT_EXISTS: 'The bank account already has a draft statement',
