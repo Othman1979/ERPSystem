@@ -28,8 +28,13 @@ function EditableSequenceTable({
   const [saving, setSaving] = useState<string | null>(null);
 
   useEffect(() => {
-    setEdits({});
-    setErrors({});
+    const rowKeys = new Set(rows.map((row) => row.key));
+    setEdits((previous) =>
+      Object.fromEntries(Object.entries(previous).filter(([key]) => rowKeys.has(key))),
+    );
+    setErrors((previous) =>
+      Object.fromEntries(Object.entries(previous).filter(([key]) => rowKeys.has(key))),
+    );
   }, [rows]);
 
   const change = (key: string, field: keyof SequenceValues, value: string | number | null) => {
