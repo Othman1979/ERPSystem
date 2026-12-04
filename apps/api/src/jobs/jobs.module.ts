@@ -18,6 +18,8 @@ import { PurgeExpiredService } from './purge-expired.service.js';
 import { TenantPurgeService } from './tenant-purge.service.js';
 import { TenantStatusService } from './tenant-status.service.js';
 import { TenancyModule } from '../platform/tenancy/tenancy.module.js';
+import { NotificationsModule } from '../platform/notifications/notifications.module.js';
+import { NotificationSendService } from './notification-send.service.js';
 
 /**
  * Scheduled and manual jobs, run as one-shot commands (CLAUDE.md: no
@@ -25,7 +27,13 @@ import { TenancyModule } from '../platform/tenancy/tenancy.module.js';
  * worker (that job has its own module, EInvoiceJobsModule).
  */
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }), ClsModule.forRoot({ global: true }), PrismaModule, TenancyModule],
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
+    ClsModule.forRoot({ global: true }),
+    PrismaModule,
+    TenancyModule,
+    NotificationsModule,
+  ],
   providers: [
     TenantStatusService,
     TenantPurgeService,
@@ -41,6 +49,7 @@ import { TenancyModule } from '../platform/tenancy/tenancy.module.js';
     ErrorDigestService,
     ErrorEventsService,
     PurgeExpiredService,
+    NotificationSendService,
   ],
 })
 export class JobsModule {}

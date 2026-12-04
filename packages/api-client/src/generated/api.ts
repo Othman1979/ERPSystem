@@ -10842,6 +10842,32 @@ export interface UpdatePlanDto {
   isActive?: boolean;
 }
 
+export interface NotificationSettingsDto {
+  signupNotifyEnabled: boolean;
+  /** @nullable */
+  signupNotifyEmail: string | null;
+  mailerConfigured: boolean;
+  fromEmail: string;
+}
+
+export interface UpdateNotificationSettingsDto {
+  signupNotifyEnabled: boolean;
+  /**
+     * @maxLength 254
+     * @nullable
+     */
+  signupNotifyEmail?: string | null;
+}
+
+export interface TestNotificationDto {
+  /** @maxLength 254 */
+  email?: string;
+}
+
+export interface NotificationTestResultDto {
+  sent: boolean;
+}
+
 export interface ClientErrorDto {
   /** @maxLength 191 */
   name?: string;
@@ -10940,6 +10966,8 @@ export const ErrorCode = {
   TENANT_DB_NOT_RESOLVED: 'TENANT_DB_NOT_RESOLVED',
   REGISTRATION_UNAVAILABLE: 'REGISTRATION_UNAVAILABLE',
   REGISTRATION_PENDING: 'REGISTRATION_PENDING',
+  NOTIFICATION_NOT_CONFIGURED: 'NOTIFICATION_NOT_CONFIGURED',
+  NOTIFICATION_SEND_FAILED: 'NOTIFICATION_SEND_FAILED',
   UNBALANCED_ENTRY: 'UNBALANCED_ENTRY',
   PERIOD_CLOSED: 'PERIOD_CLOSED',
   STOCK_INSUFFICIENT: 'STOCK_INSUFFICIENT',
@@ -31625,6 +31653,148 @@ return apiFetch<adminPlansControllerUpdateResponseSuccess>(getAdminPlansControll
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(updatePlanDto)
+  }
+);}
+
+
+
+export type notificationSettingsControllerGetResponse200 = {
+  data: NotificationSettingsDto
+  status: 200
+}
+
+export type notificationSettingsControllerGetResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type notificationSettingsControllerGetResponseSuccess = (notificationSettingsControllerGetResponse200) & {
+  headers: Headers;
+};
+export type notificationSettingsControllerGetResponseError = (notificationSettingsControllerGetResponseDefault) & {
+  headers: Headers;
+};
+
+export const getNotificationSettingsControllerGetUrl = () => {
+
+
+
+
+  return `/api/v1/admin/notification-settings`
+}
+
+export const notificationSettingsControllerGet = async ( options?: Parameters<typeof apiFetch>[1]): Promise<notificationSettingsControllerGetResponseSuccess> => {
+
+  return apiFetch<notificationSettingsControllerGetResponseSuccess>(getNotificationSettingsControllerGetUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type notificationSettingsControllerUpdateResponse200 = {
+  data: NotificationSettingsDto
+  status: 200
+}
+
+export type notificationSettingsControllerUpdateResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type notificationSettingsControllerUpdateResponseSuccess = (notificationSettingsControllerUpdateResponse200) & {
+  headers: Headers;
+};
+export type notificationSettingsControllerUpdateResponseError = (notificationSettingsControllerUpdateResponseDefault) & {
+  headers: Headers;
+};
+
+export const getNotificationSettingsControllerUpdateUrl = () => {
+
+
+
+
+  return `/api/v1/admin/notification-settings`
+}
+
+export const notificationSettingsControllerUpdate = async (updateNotificationSettingsDto: UpdateNotificationSettingsDto, options?: Parameters<typeof apiFetch>[1]): Promise<notificationSettingsControllerUpdateResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<notificationSettingsControllerUpdateResponseSuccess>(getNotificationSettingsControllerUpdateUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateNotificationSettingsDto)
+  }
+);}
+
+
+
+export type notificationSettingsControllerSendTestResponse200 = {
+  data: NotificationTestResultDto
+  status: 200
+}
+
+export type notificationSettingsControllerSendTestResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type notificationSettingsControllerSendTestResponseSuccess = (notificationSettingsControllerSendTestResponse200) & {
+  headers: Headers;
+};
+export type notificationSettingsControllerSendTestResponseError = (notificationSettingsControllerSendTestResponseDefault) & {
+  headers: Headers;
+};
+
+export const getNotificationSettingsControllerSendTestUrl = () => {
+
+
+
+
+  return `/api/v1/admin/notification-settings/test`
+}
+
+export const notificationSettingsControllerSendTest = async (testNotificationDto: TestNotificationDto, options?: Parameters<typeof apiFetch>[1]): Promise<notificationSettingsControllerSendTestResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<notificationSettingsControllerSendTestResponseSuccess>(getNotificationSettingsControllerSendTestUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(testNotificationDto)
   }
 );}
 

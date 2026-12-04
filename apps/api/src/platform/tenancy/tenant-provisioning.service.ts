@@ -14,6 +14,7 @@ import { migrateDatabase, migrationErrorMessage } from './migrate-runner.js';
 import { TenantDatabaseProvisioner, type ProvisionedDatabase } from './database-provisioner.service.js';
 import { TenantMirrorService } from './tenant-mirror.service.js';
 import { postAlertWebhook } from '../../common/alert-webhook.js';
+import { SignupNotificationService } from '../notifications/signup-notification.service.js';
 
 interface RegistrationStep {
   userId: bigint;
@@ -37,6 +38,7 @@ export class TenantProvisioningService {
     private readonly databases: TenantDatabaseProvisioner,
     private readonly mirrors: TenantMirrorService,
     private readonly chartProvisioning: ChartProvisioningService,
+    private readonly signupNotifications: SignupNotificationService,
   ) {}
 
   async registerIsolated(
@@ -183,6 +185,16 @@ export class TenantProvisioningService {
       await tx.tenantDatabase.update({
         where: { tenantId: tenant.id },
         data: { pendingCompanyNameAr: dto.companyNameAr ?? null },
+      });
+
+      await this.signupNotifications.enqueue(tx, {
+        tenantId: tenant.id,
+        tenantName: tenant.name,
+        companyName: dto.companyNameAr ?? dto.tenantName,
+        ownerName: user.fullName,
+        ownerEmail: user.email,
+        status: tenant.status,
+        createdAt: tenant.createdAt,
       });
 
       // The link records the owner so a later resume can recover the user after a process restart.

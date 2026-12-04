@@ -9,11 +9,13 @@ import { LoginLockoutService } from './login-lockout.service.js';
 import { PasswordService } from './password.service.js';
 import { TokenService } from './token.service.js';
 import { TenancyModule } from '../tenancy/tenancy.module.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
 
 @Module({
   imports: [
     AccountingModule,
     TenancyModule,
+    NotificationsModule,
     JwtModule.registerAsync({
       global: true,
       inject: [ConfigService],

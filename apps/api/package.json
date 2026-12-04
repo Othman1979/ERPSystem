@@ -20,6 +20,7 @@
     "job:backup-restore-tenant": "node dist/jobs/cli.js backup-restore-tenant",
     "job:backup-decrypt": "node dist/jobs/cli.js backup-decrypt",
     "job:error-digest": "node dist/jobs/cli.js error-digest",
+    "job:notify-send": "node dist/jobs/cli.js notify-send",
     "job:integrity-check": "node dist/jobs/cli.js integrity-check",
     "job:stock-verify": "node dist/jobs/cli.js stock-verify",
     "job:db-pool-add": "node dist/jobs/cli.js db-pool-add",

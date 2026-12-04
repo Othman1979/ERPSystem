@@ -15,6 +15,7 @@ describe('TenantProvisioningService', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     const dto = {
       tenantName: 'Tenant',
@@ -46,6 +47,7 @@ describe('TenantProvisioningService', () => {
           return undefined;
         },
       } as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -97,6 +99,7 @@ describe('TenantProvisioningService', () => {
         },
       } as never,
       { claimPoolDatabase: async () => null } as never,
+      {} as never,
       {} as never,
       {} as never,
     );
