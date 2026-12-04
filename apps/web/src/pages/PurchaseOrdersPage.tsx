@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DeleteOutlined, PlusOutlined, SaveOutlined } from '@ant-design/icons';
-import { Alert, Button, Input, InputNumber, Popconfirm, Select, Table, Typography, message } from 'antd';
+import { Alert, Button, Input, InputNumber, Popconfirm, Select, Space, Table, Typography, message } from 'antd';
 import { DatePicker } from '../components/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
 import { formatDate } from '../format/date';
@@ -41,6 +41,7 @@ import { useAuth } from '../auth/AuthContext';
 import { PERMISSIONS } from '../auth/permissions';
 import { PageHeader } from '../components/PageHeader';
 import { ResponsiveTable } from '../components/ResponsiveTable';
+import { EditRowButton } from '../components/EditRowButton';
 import { tableLocale } from '../components/QueryState';
 import { DocField, DocFields, DocLayout, DocValue, useDocShortcuts } from '../components/DocLayout';
 import { PurchasePriceHint, PurchasePriceHintsProvider } from '../components/PurchasePriceHints';
@@ -293,6 +294,18 @@ function OrdersList({ onOpen, onNew }: { onOpen: (id: string) => void; onNew: ()
       align: 'right' as const,
       render: amountCell,
     },
+    {
+      title: t('common.actions'),
+      key: 'actions',
+      width: 72,
+      render: (_: unknown, order: PurchaseOrderListItemDto) => (
+        <Space onClick={(e) => e.stopPropagation()}>
+          {order.status === 'DRAFT' && can(PERMISSIONS.PURCHASE_MANAGE) && (
+            <EditRowButton onClick={() => onOpen(order.id)} />
+          )}
+        </Space>
+      ),
+    },
   ];
 
   return (
@@ -337,6 +350,10 @@ function OrdersList({ onOpen, onNew }: { onOpen: (id: string) => void; onNew: ()
           ),
           meta: (order) =>
             order.request?.requestNo ? [<span>{t('procurement.requestNo')}: {order.request.requestNo}</span>] : [],
+          actions: (order) =>
+            order.status === 'DRAFT' && can(PERMISSIONS.PURCHASE_MANAGE) ? (
+              <EditRowButton onClick={() => onOpen(order.id)} />
+            ) : null,
         }}
       />
     </div>

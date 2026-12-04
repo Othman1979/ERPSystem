@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { RequirePermission } from '../../common/decorators/auth.decorators.js';
+import { RequirePermission, RequiresModule } from '../../common/decorators/auth.decorators.js';
 import { ApiPagedResponse, DeletedDto } from '../../common/openapi/responses.js';
 import { PERMISSIONS } from '../../common/permissions/permissions.js';
 import { RequiresIdempotencyKey } from '../../common/idempotency/requires-idempotency-key.decorator.js';
@@ -11,6 +11,7 @@ import { ListGoodsNotesQueryDto } from '../inventory/dto/list-queries.dto.js';
 
 @ApiTags('goods-notes')
 @Controller('goods-notes')
+@RequiresModule('INVENTORY')
 export class GoodsNotesController {
   constructor(private readonly notes: GoodsNotesService) {}
 

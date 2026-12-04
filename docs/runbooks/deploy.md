@@ -114,7 +114,10 @@ BACKUP_VERIFY_DATABASE_URL="mysql://<user>:<password>@localhost:3306/<القاع
 BACKUP_ENCRYPTION_KEY="<32 بايتاً عشوائياً base64>"   # احفظه خارج الخادم: فقده = فقد كل النسخ الاحتياطية
 ERROR_LOG_FILE=/home/<user>/erp-data/logs/errors-fallback.log   # الأخطاء التي لم تُكتب في القاعدة
 ALERT_WEBHOOK_URL="https://..."           # اختياري
+SIGNUP_APPROVAL=false                     # اختياري؛ true يعلّق التسجيلات الجديدة حتى موافقة مدير المنصة
 ```
+
+`SIGNUP_APPROVAL` is off by default. Keep it off for Windows LAN deployments unless platform-admin review is intentionally enabled.
 
 - **ما يرفضه الإنتاج** (الرسالة تسمّي المتغير):
   - سرّ فيه `change-me` أو `dev-only` أو `example`، أي قيمة منسوخة من ملف مثال؛

@@ -214,7 +214,7 @@ export class ListPartiesQueryDto extends PageQueryDto {
   @SortParam(PARTY_SORTS, 'code')
   sort?: (typeof PARTY_SORTS)[number];
 
-  /** Exact party type: BOTH is listed only by `partyType=BOTH`. */
+  /** Customer/supplier selections include BOTH; `BOTH` selects only BOTH parties. */
   @ApiPropertyOptional({ enum: PARTY_TYPES })
   @IsOptional()
   @Transform(blankToUndefined)

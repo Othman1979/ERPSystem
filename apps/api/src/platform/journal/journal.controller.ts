@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { RequireAllBranches, RequirePermission } from '../../common/decorators/auth.decorators.js';
 import { ApiFileResponse, ApiPagedResponse, DeletedDto } from '../../common/openapi/responses.js';
@@ -58,6 +58,13 @@ export class JournalController {
   @ApiCreatedResponse({ type: JournalEntryDetailDto })
   createDraft(@Body() dto: CreateJournalEntryDto) {
     return this.journal.createDraft(dto);
+  }
+
+  @Put('journal-entries/:id')
+  @RequirePermission(PERMISSIONS.JOURNAL_MANAGE)
+  @ApiOkResponse({ type: JournalEntryDetailDto })
+  updateDraft(@Param('id', ParseIdPipe) id: string, @Body() dto: CreateJournalEntryDto) {
+    return this.journal.updateDraft(BigInt(id), dto);
   }
 
   @Get('journal-entries/:id')

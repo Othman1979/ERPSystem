@@ -21,11 +21,18 @@ datasource db {
 // ---------------------------------------------------------------------------
 
 enum TenantStatus {
+  PENDING_APPROVAL
   TRIAL
   ACTIVE
   PAST_DUE
   SUSPENDED
   CANCELLED
+}
+
+enum TenantModuleCode {
+  INVENTORY
+  TRADE
+  PAYROLL
 }
 
 enum TenantDatabaseState {
@@ -478,6 +485,7 @@ model Tenant {
   updatedAt       DateTime     @updatedAt @map("updated_at") @db.DateTime(3)
 
   plan                    Plan?                    @relation(fields: [planId], references: [id])
+  tenantModules           TenantModule[]
   tenantDatabase          TenantDatabase?
   tenantDbPoolClaim       TenantDbPool? @relation("TenantDbPoolClaim")
   userTenants             UserTenant[]
@@ -577,6 +585,18 @@ model Tenant {
   leaveBalanceAdjustments    LeaveBalanceAdjustment[]
 
   @@map("tenants")
+}
+
+model TenantModule {
+  tenantId        BigInt           @map("tenant_id") @db.UnsignedBigInt
+  module          TenantModuleCode
+  enabledAt       DateTime         @default(now()) @map("enabled_at") @db.DateTime(3)
+  enabledByUserId BigInt?          @map("enabled_by_user_id") @db.UnsignedBigInt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, module])
+  @@map("tenant_modules")
 }
 
 model Subscription {

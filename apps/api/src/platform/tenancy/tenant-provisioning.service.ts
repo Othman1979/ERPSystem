@@ -15,6 +15,7 @@ import { TenantDatabaseProvisioner, type ProvisionedDatabase } from './database-
 import { TenantMirrorService } from './tenant-mirror.service.js';
 import { postAlertWebhook } from '../../common/alert-webhook.js';
 import { SignupNotificationService } from '../notifications/signup-notification.service.js';
+import { DEFAULT_TENANT_MODULES } from '../../common/tenant-modules.js';
 
 interface RegistrationStep {
   userId: bigint;
@@ -78,7 +79,20 @@ export class TenantProvisioningService {
         { tenantId: step.tenantId.toString() },
       );
     }
+    if (this.config.get('SIGNUP_APPROVAL', { infer: true })) {
+      await this.alertPendingApproval(step.tenantName, step.email);
+    }
     return { userId: step.userId, email: step.email, tenantId: step.tenantId };
+  }
+
+  async alertPendingApproval(tenantName: string, email: string): Promise<void> {
+    const url = this.config.get('ALERT_WEBHOOK_URL', { infer: true });
+    if (!url) return;
+    try {
+      await postAlertWebhook(url, `new sign-up pending approval: ${tenantName} / ${email}`);
+    } catch {
+      this.logger.warn('Could not send pending sign-up approval alert');
+    }
   }
 
   async resume(tenantId: bigint): Promise<void> {
@@ -143,8 +157,11 @@ export class TenantProvisioningService {
         throw new DomainError(ErrorCode.CONFLICT, 'Email is already registered');
       }
 
-      const trialEnds = new Date(Date.now() + this.config.get('TRIAL_DAYS', { infer: true }) * 24 * 60 * 60 * 1000);
       const today = new Date();
+      const approvalRequired = this.config.get('SIGNUP_APPROVAL', { infer: true });
+      const trialEnds = approvalRequired
+        ? null
+        : new Date(Date.now() + this.config.get('TRIAL_DAYS', { infer: true }) * 24 * 60 * 60 * 1000);
       const user = await tx.user.create({
         data: {
           email: dto.email,
@@ -156,22 +173,29 @@ export class TenantProvisioningService {
       const tenant = await tx.tenant.create({
         data: {
           name: dto.tenantName,
-          status: 'TRIAL',
+          status: approvalRequired ? 'PENDING_APPROVAL' : 'TRIAL',
           statusChangedAt: today,
           planId: plan.id,
           trialEndsAt: trialEnds,
         },
       });
-      await tx.subscription.create({
-        data: {
-          tenantId: tenant.id,
-          planId: plan.id,
-          periodStart: today,
-          periodEnd: trialEnds,
-          status: 'ACTIVE',
-          notes: 'Trial period',
-        },
-      });
+      if (!approvalRequired) {
+        await tx.tenantModule.createMany({
+          data: DEFAULT_TENANT_MODULES.map((module) => ({ tenantId: tenant.id, module })),
+        });
+      }
+      if (trialEnds) {
+        await tx.subscription.create({
+          data: {
+            tenantId: tenant.id,
+            planId: plan.id,
+            periodStart: today,
+            periodEnd: trialEnds,
+            status: 'ACTIVE',
+            notes: 'Trial period',
+          },
+        });
+      }
 
       let database = await this.databases.claimPoolDatabase(tx, tenant.id);
       const claimedPool = database !== null;

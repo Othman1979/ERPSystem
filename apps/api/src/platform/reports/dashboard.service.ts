@@ -38,13 +38,16 @@ export class DashboardService {
   async summary(q: { date?: string }) {
     const date = q.date ?? (await this.periods.today());
     const monthStart = `${date.slice(0, 7)}-01`;
+    const modules = ClsServiceManager.getClsService<RequestContext>().get('modules');
+    const tradeEnabled = modules?.has('TRADE') ?? false;
+    const inventoryEnabled = modules?.has('INVENTORY') ?? false;
     const [today, month, aging, belowMinimum] = await Promise.all([
-      this.trade.sales({ from: date, to: date, groupBy: 'day' }),
-      this.trade.sales({ from: monthStart, to: date, groupBy: 'day' }),
-      this.treasury.aging('CUSTOMER', utcDate(date)),
-      this.stock.belowMinimum(10),
+      tradeEnabled ? this.trade.sales({ from: date, to: date, groupBy: 'day' }) : Promise.resolve(null),
+      tradeEnabled ? this.trade.sales({ from: monthStart, to: date, groupBy: 'day' }) : Promise.resolve(null),
+      tradeEnabled ? this.treasury.aging('CUSTOMER', utcDate(date)) : Promise.resolve(null),
+      inventoryEnabled ? this.stock.belowMinimum(10) : Promise.resolve(null),
     ]);
-    const months = this.lastMonths(date);
+    const months = tradeEnabled ? this.lastMonths(date) : [];
     const monthly = await Promise.all(
       months.map(async ({ month: key, from, to }) => {
         const totals = await this.ledger.accountTotals(
@@ -67,12 +70,12 @@ export class DashboardService {
           this.cashBank(date),
           this.cheques.dueWithin(date, this.addDays(date, 7)),
           this.journal.draftCount(),
-          this.salesInvoices.draftCount(),
-          this.purchaseInvoices.draftCount(),
+          tradeEnabled ? this.salesInvoices.draftCount() : Promise.resolve(null),
+          tradeEnabled ? this.purchaseInvoices.draftCount() : Promise.resolve(null),
           this.vouchers.draftCounts(),
         ])
       : [null, null, null, null, null, null];
-    const sales = (s: typeof today) => ({
+    const sales = (s: NonNullable<typeof today>) => ({
       from: s.from,
       to: s.to,
       count: s.totals.invoiceCount ?? 0,
@@ -81,19 +84,23 @@ export class DashboardService {
       tax: s.totals.tax,
       grand: s.totals.grand,
     });
-    const t = aging.totals;
+    const t = aging?.totals;
     return {
       date,
-      salesToday: sales(today),
-      salesMonth: sales(month),
-      receivables: {
-        total: t.balance,
-        overdue: new Decimal(t.d1_30).plus(t.d31_60).plus(t.d61_90).plus(t.d90plus).toFixed(3),
-      },
+      ...(today ? { salesToday: sales(today) } : {}),
+      ...(month ? { salesMonth: sales(month) } : {}),
+      ...(t
+        ? {
+            receivables: {
+              total: t.balance,
+              overdue: new Decimal(t.d1_30).plus(t.d31_60).plus(t.d61_90).plus(t.d90plus).toFixed(3),
+            },
+          }
+        : {}),
       monthly,
       cashBank: cashData?.rows ?? null,
       cashBankTotal: cashData?.total ?? null,
-      receivablesAging: canReadModules
+      receivablesAging: canReadModules && t
         ? {
             current: t.notDue,
             d1_30: t.d1_30,
@@ -108,12 +115,12 @@ export class DashboardService {
           ? null
           : {
               journalEntries: journalDrafts,
-              salesInvoices: salesDrafts!,
-              purchaseInvoices: purchaseDrafts!,
+              ...(salesDrafts !== null ? { salesInvoices: salesDrafts } : {}),
+              ...(purchaseDrafts !== null ? { purchaseInvoices: purchaseDrafts } : {}),
               receipts: voucherDrafts!.receipts,
               payments: voucherDrafts!.payments,
             },
-      belowMinimum,
+      ...(belowMinimum ? { belowMinimum } : {}),
     };
   }
 

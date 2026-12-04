@@ -41,6 +41,7 @@ import { GridSelect, focusNamedField } from '../components/GridSelect';
 import { ListToolbar } from '../components/ListToolbar';
 import { PageHeader } from '../components/PageHeader';
 import { ResponsiveTable } from '../components/ResponsiveTable';
+import { EditRowButton } from '../components/EditRowButton';
 import { PrintPdfButton } from '../components/PrintPdfButton';
 import { ReasonModal } from '../components/ReasonModal';
 import { PICKER_PAGE_SIZE, RemoteSelect } from '../components/RemoteSelect';
@@ -208,6 +209,18 @@ function OrdersList({ onOpen, onNew }: { onOpen: (id: string) => void; onNew: ()
       align: 'right' as const,
       render: amountCell,
     },
+    {
+      title: t('common.actions'),
+      key: 'actions',
+      width: 72,
+      render: (_: unknown, order: SalesCycleOrderListItemDto) => (
+        <span onClick={(e) => e.stopPropagation()}>
+          {order.status === 'DRAFT' && can(PERMISSIONS.SALES_MANAGE) && (
+            <EditRowButton onClick={() => onOpen(order.id)} />
+          )}
+        </span>
+      ),
+    },
   ];
 
   return (
@@ -263,6 +276,10 @@ function OrdersList({ onOpen, onNew }: { onOpen: (id: string) => void; onNew: ()
           amount: (order) => amountCell(order.grandTotal),
           status: (order) => <OrderStatusTag status={order.status} />,
           meta: (order) => (order.quote?.quoteNo ? [<span>{t('salesCycle.fromQuote')}: {order.quote.quoteNo}</span>] : []),
+          actions: (order) =>
+            order.status === 'DRAFT' && can(PERMISSIONS.SALES_MANAGE) ? (
+              <EditRowButton onClick={() => onOpen(order.id)} />
+            ) : null,
         }}
       />
     </div>

@@ -2,7 +2,7 @@ import { EditOutlined } from '@ant-design/icons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Form, Input, InputNumber, message, Tooltip } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { treasuryControllerAmendPayment, treasuryControllerAmendReceipt } from '@erp/api-client';
 import { DatePicker } from '../../components/DatePicker';
@@ -28,6 +28,7 @@ export function AmendVoucherButton({
   onDialogOpenChange,
   disabled = false,
   disabledTooltip,
+  autoStart = false,
 }: {
   kind: 'receipt' | 'payment';
   voucher: AmendableVoucher;
@@ -35,6 +36,7 @@ export function AmendVoucherButton({
   onDialogOpenChange?: (open: boolean) => void;
   disabled?: boolean;
   disabledTooltip?: string;
+  autoStart?: boolean;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -44,6 +46,7 @@ export function AmendVoucherButton({
   const [amount, setAmount] = useState<string | null>(null);
   const [referenceNo, setReferenceNo] = useState('');
   const [description, setDescription] = useState('');
+  const autoStartedFor = useRef<string | null>(null);
   const docType = kind === 'receipt' ? 'RECEIPT' : 'PAYMENT';
   const lock = useDocumentLock(docType, voucher.id, open);
   useEffect(() => {
@@ -61,6 +64,15 @@ export function AmendVoucherButton({
     setDescription(voucher.description ?? '');
     setOpen(true);
   };
+  useEffect(() => {
+    if (!autoStart) {
+      autoStartedFor.current = null;
+      return;
+    }
+    if (autoStartedFor.current === voucher.id) return;
+    autoStartedFor.current = voucher.id;
+    start();
+  }, [autoStart, start, voucher.id]);
 
   const amend = useMutation({
     mutationFn: async () => {

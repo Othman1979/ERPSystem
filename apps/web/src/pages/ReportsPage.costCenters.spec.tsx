@@ -24,7 +24,7 @@ window.matchMedia ??= (query: string) =>
 
 const ok = <T,>(data: T) => Promise.resolve({ data, status: 200, headers: new Headers() });
 /** Per-test switches: the company's cost-centre flag and whether the member sees every branch. */
-const state = vi.hoisted(() => ({ enabled: true, allBranches: true }));
+const state = vi.hoisted(() => ({ enabled: true, allBranches: true, modules: ['INVENTORY', 'TRADE', 'PAYROLL'] }));
 const api = vi.hoisted(() => ({
   accounts: vi.fn(),
   trialBalance: vi.fn(),
@@ -36,7 +36,7 @@ vi.mock('../hooks/useCostCenters', () => ({
 }));
 vi.mock('../auth/AuthContext', async (original) => ({
   ...(await original<typeof import('../auth/AuthContext')>()),
-  useAuth: () => ({ allBranches: state.allBranches }),
+  useAuth: () => ({ allBranches: state.allBranches, hasModule: (module: string) => state.modules.includes(module) }),
 }));
 vi.mock('@erp/api-client', async (original) => ({
   ...(await original<typeof import('@erp/api-client')>()),
@@ -80,6 +80,7 @@ async function renderPage(path = '/reports', withRibbon = false) {
                 isPlatformAdmin={false}
                 pendingInvitations={0}
                 compact={false}
+                hasModule={(module) => state.modules.includes(module)}
               />
             )}
             {withRibbon && <ReportsHistoryControls />}
@@ -110,9 +111,8 @@ async function until(check: () => void) {
   check();
 }
 
-/** Whether a tab with this label is in the tab bar. */
-function hasTab(label: string): boolean {
-  return [...(host?.querySelectorAll('[role="tab"]') ?? [])].some((tab) => tab.textContent?.includes(label));
+function pageHeading(): string | null {
+  return host?.querySelector('.page-header h4')?.textContent ?? null;
 }
 
 beforeAll(async () => {
@@ -143,28 +143,61 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root?.unmount());
   host?.remove();
+  window.localStorage.removeItem('erp.ribbonFolded');
   root = undefined;
   host = undefined;
   state.enabled = true;
   state.allBranches = true;
+  state.modules = ['INVENTORY', 'TRADE', 'PAYROLL'];
 });
 
-describe('ReportsPage cost centre statement tab', () => {
-  it('is offered when cost centres are on and the member sees every branch', async () => {
-    await renderPage();
-    expect(hasTab('Cost centre statement')).toBe(true);
+describe('ReportsPage ribbon navigation', () => {
+  it('renders the requested report with its label and without a local tab strip', async () => {
+    await renderPage('/reports?tab=tb');
+    expect(pageHeading()).toBe(i18n.t('reports.trialBalance'));
+    expect(host?.querySelector('[role="tab"]')).toBeNull();
   });
 
-  it('is absent while cost centres are switched off for the company', async () => {
+  it('resets the trade grouping when switching from sales to purchases', async () => {
+    window.localStorage.setItem('erp.ribbonFolded', '0');
+    await renderPage('/reports?tab=sales', true);
+    const customerGroup = [...(host?.querySelectorAll<HTMLElement>('.ant-segmented-item') ?? [])]
+      .find((item) => item.textContent === i18n.t('reports.byCustomer'));
+    expect(customerGroup).toBeTruthy();
+    act(() => customerGroup!.click());
+    expect(host?.querySelector('.ant-segmented-item-selected')?.textContent).toBe(i18n.t('reports.byCustomer'));
+
+    const purchasesLink = host?.querySelector<HTMLAnchorElement>('a[href="/reports?tab=purchases"]');
+    expect(purchasesLink).toBeTruthy();
+    act(() => purchasesLink!.click());
+    await until(() => expect(host?.querySelector('[data-testid="location-search"]')?.textContent).toBe('?tab=purchases'));
+    await until(() => expect(host?.querySelector('.ant-segmented-item-selected')?.textContent).toBe(i18n.t('reports.byMonth')));
+  });
+
+  it('keeps the cost-centre report available when the feature is enabled', async () => {
+    await renderPage('/reports?tab=cc');
+    expect(pageHeading()).toBe(i18n.t('costCenters.statement'));
+    expect(host?.querySelector('[role="tab"]')).toBeNull();
+  });
+
+  it('falls back to the first available report when cost centres are switched off', async () => {
     state.enabled = false;
-    await renderPage();
-    expect(hasTab('Cost centre statement')).toBe(false);
+    await renderPage('/reports?tab=cc');
+    expect(pageHeading()).toBe(i18n.t('reports.trialBalance'));
   });
 
-  it('is hidden from a branch-scoped member (company-wide report)', async () => {
+  it('falls back to the first branch-visible report for a branch-scoped member', async () => {
     state.allBranches = false;
-    await renderPage();
-    expect(hasTab('Cost centre statement')).toBe(false);
+    await renderPage('/reports?tab=cc');
+    expect(pageHeading()).toBe(i18n.t('reports.partyStatement'));
+  });
+});
+
+describe('ReportsPage module tabs', () => {
+  it('shows the disabled-plan result for a direct sales report link without TRADE', async () => {
+    state.modules = [];
+    await renderPage('/reports?tab=sales', true);
+    expect(host?.textContent).toContain('This module is not enabled for this company');
   });
 });
 

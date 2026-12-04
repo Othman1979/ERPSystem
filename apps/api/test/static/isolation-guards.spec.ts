@@ -24,6 +24,7 @@ const PLATFORM_MODELS_WITH_TENANT_ID: Record<string, string> = {
   TenantDatabase: 'tenant database routing metadata belongs to the control plane',
   UserTenant: 'the platform index of a user’s tenant memberships',
   PlatformNotification: 'platform signup outbox rows are stored in the control database',
+  TenantModule: 'tenant module access policy belongs to the control plane',
 };
 
 /** Models of schema.prisma that declare a tenantId field. */

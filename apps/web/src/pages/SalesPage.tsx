@@ -51,6 +51,7 @@ import {
 import { PageHeader } from '../components/PageHeader';
 import { emptyCtaForList, EmptyCta } from '../components/EmptyCta';
 import { ResponsiveTable } from '../components/ResponsiveTable';
+import { EditRowButton } from '../components/EditRowButton';
 import { tableLocale } from '../components/QueryState';
 import { DocField, DocFields, DocLayout, DocValue, useDocShortcuts } from '../components/DocLayout';
 import { ListToolbar } from '../components/ListToolbar';
@@ -85,6 +86,7 @@ import {
   salesControllerPostInvoice,
   salesControllerPostReturn,
   salesControllerUpdateInvoice,
+  salesControllerUpdateReturn,
   salesControllerPreviewInvoice,
   salesCycleControllerApproveInvoicePrice,
   salesCycleControllerGetOrder,
@@ -416,9 +418,29 @@ function InvoicesTab() {
         <Tag color={v === 'POSTED' ? 'green' : 'default'}>{t(`common.${v === 'POSTED' ? 'posted' : 'draft'}`)}</Tag>
       ),
     },
+    {
+      title: t('common.actions'),
+      key: 'actions',
+      width: 72,
+      render: (_: unknown, invoice: SalesInvoiceListItemDto) => (
+        <span onClick={(e) => e.stopPropagation()}>
+          {invoice.status === 'DRAFT' && can(PERMISSIONS.SALES_MANAGE) && (
+            <EditRowButton
+              onClick={() => {
+                setInvoiceId(invoice.id);
+                setScreen('form');
+              }}
+            />
+          )}
+        </span>
+      ),
+    },
   ];
 
   if (screen === 'form') {
+    if (invoiceId && (detailLoading || !detail)) {
+      return <div className="doc-section" role="status">{t('common.loading')}</div>;
+    }
     return (
       <>
         {contextHolder}
@@ -553,6 +575,15 @@ function InvoicesTab() {
             <span>{t(`sales.${invoice.paymentType}`)}</span>,
             <span>{t('sales.paid')}: {amountCell(invoice.paidAmount)}</span>,
           ],
+          actions: (invoice) =>
+            invoice.status === 'DRAFT' && can(PERMISSIONS.SALES_MANAGE) ? (
+              <EditRowButton
+                onClick={() => {
+                  setInvoiceId(invoice.id);
+                  setScreen('form');
+                }}
+              />
+            ) : null,
         }}
       />
     </div>
@@ -1419,9 +1450,11 @@ function InvoiceView({
 function ReturnsTab() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const { can } = useAuth();
   const [statusFilter, setStatusFilter] = useState<SalesControllerListReturnsStatus | undefined>(undefined);
   const [modalOpen, setModalOpen] = useState(false);
   const [viewId, setViewId] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
   const costCenters = useCostCenters();
   const [apiMessage, contextHolder] = message.useMessage();
 
@@ -1445,12 +1478,31 @@ function ReturnsTab() {
     enabled: !!viewId,
     refetchInterval: (query) => (isInFlight(query.state.data?.einvoice?.status) ? 4000 : false),
   });
+  const editQuery = useQuery({
+    queryKey: ['sales-return', editId],
+    queryFn: ({ signal }) => salesControllerGetReturn(editId!, { signal }).then((r) => r.data),
+    enabled: !!editId,
+    refetchOnWindowFocus: false,
+    staleTime: Infinity,
+  });
 
   const invalidate = () => invalidateStockDocument(queryClient, 'salesReturn');
   const onError = (err: unknown) =>
     void apiMessage.error(
       apiErrorText(t, err),
     );
+  const openForEdit = async (id: string) => {
+    try {
+      await queryClient.fetchQuery({
+        queryKey: ['sales-return', id],
+        queryFn: ({ signal }) => salesControllerGetReturn(id, { signal }).then((r) => r.data),
+        staleTime: 0,
+      });
+      setEditId(id);
+    } catch (err) {
+      onError(err);
+    }
+  };
 
   const post = useMutation({
     mutationFn: (id: string) => salesControllerPostReturn(id, { headers: idemHeaders() }),
@@ -1529,6 +1581,9 @@ function ReturnsTab() {
       render: (_: unknown, r: SalesReturnListItemDto) => (
         <Space>
           <Button size="small" onClick={() => setViewId(r.id)}>{t('common.view')}</Button>
+          {r.status === 'DRAFT' && can(PERMISSIONS.SALES_RETURN) && (
+            <EditRowButton onClick={() => void openForEdit(r.id)} />
+          )}
           {r.status === 'DRAFT' && (
             <>
               <Popconfirm title={t('common.confirmPost')} onConfirm={() => post.mutate(r.id)}>
@@ -1561,6 +1616,23 @@ function ReturnsTab() {
           }}
         />
       </>
+    );
+  }
+
+  if (editId) {
+    if (editQuery.isFetching || !editQuery.data) {
+      return <div role="status">{t('common.loading')}</div>;
+    }
+    return (
+      <ReturnForm
+        initialReturn={editQuery.data}
+        onClose={() => setEditId(null)}
+        onCreated={(id) => {
+          setEditId(null);
+          setViewId(id ?? null);
+          invalidate();
+        }}
+      />
     );
   }
 
@@ -1684,30 +1756,45 @@ function ReturnsTab() {
 function ReturnForm({
   onClose,
   onCreated,
+  initialReturn,
 }: {
   onClose: () => void;
-  onCreated: () => void;
+  onCreated: (id?: string) => void;
+  initialReturn?: {
+    id: string;
+    originalInvoiceId: string;
+    returnDate: string;
+    refundType: 'CASH' | 'CREDIT';
+    cashAccountId: string | null;
+    reason: string | null;
+    costCenterId: string | null;
+    lines: { originalLineId: string; qty: string; qtyBase: string }[];
+  };
 }) {
   const { t } = useTranslation();
   const [apiMessage, contextHolder] = message.useMessage();
-  const [invoiceId, setInvoiceId] = useState<string | undefined>();
-  const [returnDate, setReturnDate] = useState<Dayjs>(dayjs());
-  const [refundType, setRefundType] = useState<'CASH' | 'CREDIT'>('CREDIT');
-  const [cashAccountId, setCashAccountId] = useState<string | undefined>();
-  const [reason, setReason] = useState('');
-  const [qtyByLine, setQtyByLine] = useState<Record<string, string>>({});
+  const [invoiceId, setInvoiceId] = useState<string | undefined>(initialReturn?.originalInvoiceId);
+  const [returnDate, setReturnDate] = useState<Dayjs>(() => initialReturn ? dayjs(initialReturn.returnDate.slice(0, 10)) : dayjs());
+  const [refundType, setRefundType] = useState<'CASH' | 'CREDIT'>(initialReturn?.refundType ?? 'CREDIT');
+  const [cashAccountId, setCashAccountId] = useState<string | undefined>(initialReturn?.cashAccountId ?? undefined);
+  const [reason, setReason] = useState(initialReturn?.reason ?? '');
+  const [qtyByLine, setQtyByLine] = useState<Record<string, string>>(() =>
+    Object.fromEntries((initialReturn?.lines ?? []).map((line) => [line.originalLineId, line.qtyBase])),
+  );
   const costCenters = useCostCenters();
-  const [costCenterId, setCostCenterId] = useState<string | undefined>();
+  const [costCenterId, setCostCenterId] = useState<string | undefined>(initialReturn?.costCenterId ?? undefined);
   // Until the user picks or clears a centre, it follows the original invoice's.
-  const [costCenterTouched, setCostCenterTouched] = useState(false);
+  const [costCenterTouched, setCostCenterTouched] = useState(!!initialReturn);
 
   const lookups = useSalesLookups();
-  const { data: invoice } = useQuery({
+  const invoiceQuery = useQuery({
     queryKey: ['sales-invoice', invoiceId],
     queryFn: ({ signal }) =>
       salesControllerGetInvoice(invoiceId!, { signal }).then((r) => r.data),
     enabled: !!invoiceId,
+    refetchOnMount: 'always',
   });
+  const invoice = invoiceQuery.data;
 
   useEffect(() => {
     if (costCenterTouched || !invoice || invoice.id !== invoiceId) return;
@@ -1721,22 +1808,27 @@ function ReturnForm({
   const create = useMutation({
     mutationFn: async () => {
       if (!invoiceId) throw new Error('return needs an invoice');
-      return salesControllerCreateReturn({
+      const payload = {
         returnDate: returnDate.format('YYYY-MM-DD'),
         originalInvoiceId: invoiceId,
         refundType,
         cashAccountId: refundType === 'CASH' ? cashAccountId : undefined,
         reason: reason || undefined,
         // A new return: a centre only while centres are on (the prefill stays hidden otherwise).
-        costCenterId: costCenters.enabled ? costCenterId || undefined : undefined,
+        costCenterId: costCenters.enabled
+          ? costCenterId || undefined
+          : initialReturn?.costCenterId ?? undefined,
         lines: (invoice?.lines ?? [])
           .filter((l) => dec(qtyByLine[l.id]).gt(0))
           .map((l) => ({ originalLineId: l.id, qty: qtyByLine[l.id] })),
-      });
+      };
+      return initialReturn
+        ? salesControllerUpdateReturn(initialReturn.id, payload)
+        : salesControllerCreateReturn(payload);
     },
-    onSuccess: () => {
+    onSuccess: (response) => {
       apiMessage.success(t('common.saved'));
-      onCreated();
+      onCreated(response.data.id);
     },
     onError: (err) =>
       void apiMessage.error(
@@ -1765,6 +1857,14 @@ function ReturnForm({
   const busy = create.isPending || postCreated.isPending;
   const trySave = (andPost: boolean) => {
     if (busy) return;
+    if (initialReturn) {
+      if (!invoice || invoiceQuery.isFetching || !hasLines) {
+        setTried(true);
+        return;
+      }
+      create.mutate();
+      return;
+    }
     if (!invoiceId || !hasLines) {
       setTried(true);
       if (invoiceId) apiMessage.warning(t('stock.minLines'));
@@ -1776,20 +1876,26 @@ function ReturnForm({
   useDocShortcuts({ onSave: () => trySave(false) });
   const invoiceError = tried && !invoiceId ? t('common.requiredField') : undefined;
 
+  if (initialReturn && (invoiceQuery.isFetching || !invoice)) {
+    return <div role="status">{t('common.loading')}</div>;
+  }
+
   return (
     <DocLayout
-      title={t('sales.newReturn')}
+      title={initialReturn ? t('common.edit') : t('sales.newReturn')}
       status="DRAFT"
       onBack={onClose}
       actions={
         <>
-          <Button loading={create.isPending} onClick={() => trySave(false)}>
+          <Button loading={create.isPending} disabled={!!initialReturn && (invoiceQuery.isFetching || !invoice)} onClick={() => trySave(false)}>
             {t('common.saveDraft')}
             <span className="doc-kbd">Ctrl+S</span>
           </Button>
-          <Button type="primary" loading={postCreated.isPending} onClick={() => trySave(true)}>
-            {t('sales.createAndPost')}
-          </Button>
+          {!initialReturn && (
+            <Button type="primary" loading={postCreated.isPending} onClick={() => trySave(true)}>
+              {t('sales.createAndPost')}
+            </Button>
+          )}
         </>
       }
     >
@@ -1811,6 +1917,7 @@ function ReturnForm({
             }
             status={invoiceError ? 'error' : undefined}
             value={invoiceId}
+            disabled={!!initialReturn}
             onChange={(v) => {
               setInvoiceId(v);
               setQtyByLine({});

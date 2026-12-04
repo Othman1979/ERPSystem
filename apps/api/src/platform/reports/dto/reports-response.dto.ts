@@ -587,11 +587,11 @@ export class DashboardDraftsDto {
   @ApiProperty({ type: 'integer' })
   journalEntries!: number;
 
-  @ApiProperty({ type: 'integer' })
-  salesInvoices!: number;
+  @ApiPropertyOptional({ type: 'integer' })
+  salesInvoices?: number;
 
-  @ApiProperty({ type: 'integer' })
-  purchaseInvoices!: number;
+  @ApiPropertyOptional({ type: 'integer' })
+  purchaseInvoices?: number;
 
   @ApiProperty({ type: 'integer' })
   receipts!: number;
@@ -605,17 +605,17 @@ export class DashboardSummaryDto {
   @ApiProperty({ type: 'string', format: 'date' })
   date!: string;
 
-  @ApiProperty({ type: () => DashboardSalesBlockDto })
-  salesToday!: DashboardSalesBlockDto;
+  @ApiPropertyOptional({ type: () => DashboardSalesBlockDto })
+  salesToday?: DashboardSalesBlockDto;
 
-  @ApiProperty({ type: () => DashboardSalesBlockDto })
-  salesMonth!: DashboardSalesBlockDto;
+  @ApiPropertyOptional({ type: () => DashboardSalesBlockDto })
+  salesMonth?: DashboardSalesBlockDto;
 
-  @ApiProperty({ type: () => DashboardReceivablesDto })
-  receivables!: DashboardReceivablesDto;
+  @ApiPropertyOptional({ type: () => DashboardReceivablesDto })
+  receivables?: DashboardReceivablesDto;
 
-  @ApiProperty({ type: () => DashboardBelowMinimumDto })
-  belowMinimum!: DashboardBelowMinimumDto;
+  @ApiPropertyOptional({ type: () => DashboardBelowMinimumDto })
+  belowMinimum?: DashboardBelowMinimumDto;
 
   @ApiProperty({ type: () => DashboardMonthlyDto, isArray: true })
   monthly!: DashboardMonthlyDto[];

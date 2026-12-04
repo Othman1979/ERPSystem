@@ -5,6 +5,7 @@ import {
   Alert,
   Button,
   Card,
+  Checkbox,
   Descriptions,
   Drawer,
   Form,
@@ -39,12 +40,16 @@ import {
   type AdminTenantPlanRefDto,
   type NotificationSettingsDto,
   type UpdateNotificationSettingsDto,
+  type TenantModuleCode,
   type UpdatePlanDto,
+  adminControllerApprove,
   adminControllerCreateSubscription,
   adminControllerExtendTrial,
   adminControllerGet,
   adminControllerList,
+  adminControllerReject,
   adminControllerUpdateStatus,
+  adminControllerUpdateModules,
   adminErrorsControllerGet,
   adminErrorsControllerList,
   adminErrorsControllerReopen,
@@ -64,10 +69,11 @@ import { displayName } from '../i18n/displayName';
 import { EnterNav } from '../components/EnterNav';
 import { apiErrorText } from '../api/errors';
 
-const STATUSES = ['TRIAL', 'ACTIVE', 'PAST_DUE', 'SUSPENDED', 'CANCELLED'] as const;
+const STATUSES = ['PENDING_APPROVAL', 'TRIAL', 'ACTIVE', 'PAST_DUE', 'SUSPENDED', 'CANCELLED'] as const;
 type Status = (typeof STATUSES)[number];
 
 const STATUS_COLOR: Record<Status, string> = {
+  PENDING_APPROVAL: 'gold',
   TRIAL: 'blue',
   ACTIVE: 'green',
   PAST_DUE: 'orange',
@@ -79,6 +85,13 @@ type PlanRef = AdminTenantPlanRefDto;
 type TenantRow = AdminTenantListItemDto;
 type Subscription = AdminSubscriptionDto;
 type Plan = AdminPlanListItemDto;
+const TENANT_MODULES: TenantModuleCode[] = ['INVENTORY', 'TRADE', 'PAYROLL'];
+
+function withImpliedModules(modules: TenantModuleCode[]): TenantModuleCode[] {
+  const selected = new Set(modules);
+  if (selected.has('TRADE')) selected.add('INVENTORY');
+  return TENANT_MODULES.filter((module) => selected.has(module));
+}
 
 const day = (v: string | null | undefined) => (v ? formatDate(v) : '—');
 
@@ -219,6 +232,11 @@ function TenantsTab() {
     defaultSort: '-id',
     fetch: (params, signal) => adminControllerList(params, { signal }).then((r) => r.data),
   });
+  const pendingCount = useQuery({
+    queryKey: ['platform-tenants', 'pending-count'],
+    queryFn: ({ signal }) =>
+      adminControllerList({ status: 'PENDING_APPROVAL', page: 1, pageSize: 1 }, { signal }).then((r) => r.data.total),
+  });
 
   return (
     <>
@@ -226,14 +244,22 @@ function TenantsTab() {
         search={list.search}
         onSearch={list.setSearch}
         filters={
-          <Select
-            allowClear
-            placeholder={t('platform.allStatuses')}
-            style={{ minWidth: 160 }}
-            value={status}
-            onChange={(v) => setStatus(v)}
-            options={STATUSES.map((s) => ({ value: s, label: t(`platform.status_${s}`) }))}
-          />
+          <Space wrap>
+            <Select
+              allowClear
+              placeholder={t('platform.allStatuses')}
+              style={{ minWidth: 160 }}
+              value={status}
+              onChange={(v) => setStatus(v)}
+              options={STATUSES.map((s) => ({ value: s, label: t(`platform.status_${s}`) }))}
+            />
+            <Button
+              type={status === 'PENDING_APPROVAL' ? 'primary' : 'default'}
+              onClick={() => setStatus(status === 'PENDING_APPROVAL' ? undefined : 'PENDING_APPROVAL')}
+            >
+              {t('platform.pendingApprovalFilter', { count: pendingCount.data ?? 0 })}
+            </Button>
+          </Space>
         }
         count={list.total}
       />
@@ -250,6 +276,17 @@ function TenantsTab() {
           { title: t('platform.tenant'), dataIndex: 'name', key: 'name', sorter: true, sortOrder: list.sortOrderOf('name') },
           { title: t('common.status'), dataIndex: 'status', width: 130, render: (s: Status) => <StatusTag status={s} /> },
           { title: t('platform.plan'), dataIndex: 'plan', width: 130, render: (p: PlanRef | null) => (p ? displayName(p) : '—') },
+          {
+            title: t('platform.modules'),
+            dataIndex: 'modules',
+            render: (modules: TenantModuleCode[]) => (
+              <Space wrap size={[4, 4]}>
+                {modules.map((module) => (
+                  <Tag key={module}>{t(`platform.module${module}`)}</Tag>
+                ))}
+              </Space>
+            ),
+          },
           { title: t('platform.trialEndsAt'), dataIndex: 'trialEndsAt', width: 120, render: day },
           { title: t('platform.members'), dataIndex: 'members', width: 90, align: 'right', render: (v: number | null) => v ?? '—' },
           { title: t('platform.branches'), dataIndex: 'branches', width: 80, align: 'right', render: (v: number | null) => v ?? '—' },
@@ -281,13 +318,17 @@ function TenantDatabaseStateTag({ state }: { state: string | null }) {
   return <Tag color="orange">{t(`platform.databaseState_${state}`)}</Tag>;
 }
 
-function TenantDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
+export function TenantDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
   const { t } = useTranslation();
   const { message, modal } = App.useApp();
   const onError = useApiError();
   const queryClient = useQueryClient();
-  const [newStatus, setNewStatus] = useState<Status | undefined>();
+  const [newStatus, setNewStatus] = useState<Exclude<Status, 'PENDING_APPROVAL'> | undefined>();
   const [reason, setReason] = useState('');
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const [approveOpen, setApproveOpen] = useState(false);
+  const [modules, setModules] = useState<TenantModuleCode[]>(TENANT_MODULES);
   const [trialDays, setTrialDays] = useState<number | null>(14);
   const [payment] = Form.useForm<{ planCode: string; period: [Dayjs, Dayjs]; amount?: string; notes?: string }>();
 
@@ -301,6 +342,9 @@ function TenantDrawer({ id, onClose }: { id: string | null; onClose: () => void 
     queryFn: ({ signal }) => adminPlansControllerList({ signal }).then((r) => r.data),
     enabled: !!id,
   });
+  useEffect(() => {
+    if (tenant) setModules(tenant.modules);
+  }, [tenant?.id, tenant?.modules.join(',')]);
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['platform-tenants'] });
@@ -325,6 +369,28 @@ function TenantDrawer({ id, onClose }: { id: string | null; onClose: () => void 
     // trialDays is set: the button is disabled while the field is empty.
     mutationFn: () => adminControllerExtendTrial(id!, { days: trialDays! }),
     onSuccess: done,
+    onError,
+  });
+  const approve = useMutation({
+    mutationFn: () => adminControllerApprove(id!, { modules: withImpliedModules(modules) }),
+    onSuccess: () => {
+      setApproveOpen(false);
+      done();
+    },
+    onError,
+  });
+  const updateModules = useMutation({
+    mutationFn: () => adminControllerUpdateModules(id!, { modules: withImpliedModules(modules) }),
+    onSuccess: done,
+    onError,
+  });
+  const reject = useMutation({
+    mutationFn: () => adminControllerReject(id!, { reason: rejectReason.trim() }),
+    onSuccess: () => {
+      setRejectOpen(false);
+      setRejectReason('');
+      done();
+    },
     onError,
   });
   const recordPayment = useMutation({
@@ -359,83 +425,126 @@ function TenantDrawer({ id, onClose }: { id: string | null; onClose: () => void 
             <Descriptions.Item label={t('platform.databaseState')}>
               <TenantDatabaseStateTag state={tenant.databaseState} />
             </Descriptions.Item>
+            <Descriptions.Item label={t('platform.modules')} span={2}>
+              <Space wrap size={[4, 4]}>
+                {tenant.modules.map((module) => (
+                  <Tag key={module}>{t(`platform.module${module}`)}</Tag>
+                ))}
+              </Space>
+            </Descriptions.Item>
           </Descriptions>
 
-          <section>
-            <Typography.Paragraph type="secondary">{t('platform.recordPaymentHint')}</Typography.Paragraph>
-            <EnterNav>
-              <Form form={payment} layout="vertical" onFinish={(v) => recordPayment.mutate(v)}>
-                <WinPanel
-                  title={t('platform.recordPayment')}
-                  footer={
-                    <Button type="primary" htmlType="submit" loading={recordPayment.isPending}>
-                      {t('platform.recordPayment')}
-                    </Button>
-                  }
-                >
-                  <FormSection title={t('platform.paymentDetails')} cols={3}>
-                    <Form.Item name="planCode" label={t('platform.plan')} rules={[{ required: true }]} initialValue={tenant.plan?.code !== 'TRIAL' ? tenant.plan?.code : undefined}>
-                      <Select
-                        style={{ width: 160 }}
-                        options={(plans ?? [])
-                          .filter((p) => p.isActive && p.code !== 'TRIAL')
-                          .map((p) => ({ value: p.code, label: displayName(p) }))}
-                      />
-                    </Form.Item>
-                    <Form.Item name="period" label={t('platform.period')} rules={[{ required: true }]} className="win-w-md">
-                      <DatePicker.RangePicker />
-                    </Form.Item>
-                    <Form.Item name="amount" label={t('platform.amount')} className="win-w-num">
-                      <InputNumber<string> stringMode min="0" style={{ width: 130 }} />
-                    </Form.Item>
-                    <Form.Item name="notes" label={t('platform.paymentNotes')} className="span-2 win-w-full">
-                      <Input maxLength={500} placeholder={t('platform.paymentNotesHint')} />
-                    </Form.Item>
-                  </FormSection>
-                </WinPanel>
-              </Form>
-            </EnterNav>
-          </section>
-
-          {tenant.status === 'TRIAL' && (
+          {tenant.status === 'PENDING_APPROVAL' ? (
             <section>
-              <Typography.Title level={5}>{t('platform.extendTrial')}</Typography.Title>
               <Space>
-                <InputNumber min={1} max={365} value={trialDays} onChange={setTrialDays} addonAfter={t('platform.days')} />
-                <Button loading={extendTrial.isPending} disabled={!trialDays} onClick={() => extendTrial.mutate()}>
-                  {t('platform.extendTrial')}
+                <Button
+                  type="primary"
+                  loading={approve.isPending}
+                  onClick={() => setApproveOpen(true)}
+                >
+                  {t('platform.approve')}
+                </Button>
+                <Button danger onClick={() => setRejectOpen(true)}>
+                  {t('platform.reject')}
                 </Button>
               </Space>
             </section>
+          ) : (
+            <>
+              <section>
+                <Typography.Title level={5}>{t('platform.modules')}</Typography.Title>
+                <TenantModuleFields modules={modules} onChange={setModules} />
+                <Button type="primary" loading={updateModules.isPending} onClick={() => updateModules.mutate()}>
+                  {t('platform.saveModules')}
+                </Button>
+              </section>
+              <section>
+                <Typography.Paragraph type="secondary">{t('platform.recordPaymentHint')}</Typography.Paragraph>
+                <EnterNav>
+                  <Form form={payment} layout="vertical" onFinish={(v) => recordPayment.mutate(v)}>
+                    <WinPanel
+                      title={t('platform.recordPayment')}
+                      footer={
+                        <Button type="primary" htmlType="submit" loading={recordPayment.isPending}>
+                          {t('platform.recordPayment')}
+                        </Button>
+                      }
+                    >
+                      <FormSection title={t('platform.paymentDetails')} cols={3}>
+                        <Form.Item name="planCode" label={t('platform.plan')} rules={[{ required: true }]} initialValue={tenant.plan?.code !== 'TRIAL' ? tenant.plan?.code : undefined}>
+                          <Select
+                            style={{ width: 160 }}
+                            options={(plans ?? [])
+                              .filter((p) => p.isActive && p.code !== 'TRIAL')
+                              .map((p) => ({ value: p.code, label: displayName(p) }))}
+                          />
+                        </Form.Item>
+                        <Form.Item name="period" label={t('platform.period')} rules={[{ required: true }]} className="win-w-md">
+                          <DatePicker.RangePicker />
+                        </Form.Item>
+                        <Form.Item name="amount" label={t('platform.amount')} className="win-w-num">
+                          <InputNumber<string> stringMode min="0" style={{ width: 130 }} />
+                        </Form.Item>
+                        <Form.Item name="notes" label={t('platform.paymentNotes')} className="span-2 win-w-full">
+                          <Input maxLength={500} placeholder={t('platform.paymentNotesHint')} />
+                        </Form.Item>
+                      </FormSection>
+                    </WinPanel>
+                  </Form>
+                </EnterNav>
+              </section>
+
+              {tenant.status === 'TRIAL' && (
+                <section>
+                  <Typography.Title level={5}>{t('platform.extendTrial')}</Typography.Title>
+                  <Space>
+                    <InputNumber min={1} max={365} value={trialDays} onChange={setTrialDays} addonAfter={t('platform.days')} />
+                    <Button loading={extendTrial.isPending} disabled={!trialDays} onClick={() => extendTrial.mutate()}>
+                      {t('platform.extendTrial')}
+                    </Button>
+                  </Space>
+                </section>
+              )}
+
+              <section>
+                <Typography.Title level={5}>{t('platform.changeStatus')}</Typography.Title>
+                <Typography.Paragraph type="secondary">{t('platform.changeStatusHint')}</Typography.Paragraph>
+                <Space wrap>
+                  <Select
+                    style={{ width: 160 }}
+                    placeholder={t('common.status')}
+                    value={newStatus}
+                    onChange={setNewStatus}
+                    options={STATUSES.filter((s) => s !== 'PENDING_APPROVAL' && s !== tenant.status).map((s) => ({ value: s, label: t(`platform.status_${s}`) }))}
+                  />
+                  <Input style={{ width: 240 }} maxLength={500} placeholder={t('platform.reason')} value={reason} onChange={(e) => setReason(e.target.value)} />
+                  <Button
+                    danger={newStatus === 'SUSPENDED' || newStatus === 'CANCELLED'}
+                    disabled={!newStatus}
+                    loading={changeStatus.isPending}
+                    onClick={() =>
+                      modal.confirm({
+                        title: t('platform.confirmStatus', { status: newStatus ? t(`platform.status_${newStatus}`) : '' }),
+                        onOk: () => changeStatus.mutate(),
+                      })
+                    }
+                  >
+                    {t('platform.changeStatus')}
+                  </Button>
+                </Space>
+              </section>
+            </>
           )}
 
-          <section>
-            <Typography.Title level={5}>{t('platform.changeStatus')}</Typography.Title>
-            <Typography.Paragraph type="secondary">{t('platform.changeStatusHint')}</Typography.Paragraph>
-            <Space wrap>
-              <Select
-                style={{ width: 160 }}
-                placeholder={t('common.status')}
-                value={newStatus}
-                onChange={setNewStatus}
-                options={STATUSES.filter((s) => s !== tenant.status).map((s) => ({ value: s, label: t(`platform.status_${s}`) }))}
-              />
-              <Input style={{ width: 240 }} maxLength={500} placeholder={t('platform.reason')} value={reason} onChange={(e) => setReason(e.target.value)} />
-              <Button
-                danger={newStatus === 'SUSPENDED' || newStatus === 'CANCELLED'}
-                disabled={!newStatus}
-                loading={changeStatus.isPending}
-                onClick={() =>
-                  modal.confirm({
-                    title: t('platform.confirmStatus', { status: newStatus ? t(`platform.status_${newStatus}`) : '' }),
-                    onOk: () => changeStatus.mutate(),
-                  })
-                }
-              >
-                {t('platform.changeStatus')}
-              </Button>
-            </Space>
-          </section>
+          <Modal
+            open={approveOpen}
+            title={t('platform.confirmApprove')}
+            onOk={() => approve.mutate()}
+            onCancel={() => setApproveOpen(false)}
+            confirmLoading={approve.isPending}
+          >
+            <TenantModuleFields modules={modules} onChange={setModules} />
+          </Modal>
 
           <section>
             <Typography.Title level={5}>{t('platform.subscriptions')}</Typography.Title>
@@ -456,7 +565,65 @@ function TenantDrawer({ id, onClose }: { id: string | null; onClose: () => void 
           </section>
         </Space>
       )}
+      <Modal
+        open={rejectOpen}
+        title={t('platform.reject')}
+        okText={t('platform.reject')}
+        cancelText={t('common.cancel')}
+        confirmLoading={reject.isPending}
+        okButtonProps={{ danger: true, disabled: !rejectReason.trim() }}
+        onCancel={() => setRejectOpen(false)}
+        onOk={() => reject.mutate()}
+      >
+        <Form layout="vertical">
+          <Form.Item label={t('platform.reason')} required>
+            <Input.TextArea
+              rows={4}
+              maxLength={500}
+              value={rejectReason}
+              onChange={(event) => setRejectReason(event.target.value)}
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
     </Drawer>
+  );
+}
+
+function TenantModuleFields({
+  modules,
+  onChange,
+}: {
+  modules: TenantModuleCode[];
+  onChange: (modules: TenantModuleCode[]) => void;
+}) {
+  const { t } = useTranslation();
+  const selected = new Set(modules);
+  const toggle = (module: TenantModuleCode, enabled: boolean) => {
+    const next = new Set(modules);
+    if (enabled) next.add(module);
+    else next.delete(module);
+    onChange(withImpliedModules([...next]));
+  };
+  return (
+    <Space direction="vertical">
+      <Checkbox checked disabled>
+        {t('platform.accountingAlwaysOn')}
+      </Checkbox>
+      <Checkbox
+        checked={selected.has('INVENTORY') || selected.has('TRADE')}
+        disabled={selected.has('TRADE')}
+        onChange={(event) => toggle('INVENTORY', event.target.checked)}
+      >
+        {t('platform.moduleINVENTORY')}
+      </Checkbox>
+      <Checkbox checked={selected.has('TRADE')} onChange={(event) => toggle('TRADE', event.target.checked)}>
+        {t('platform.moduleTRADE')}
+      </Checkbox>
+      <Checkbox checked={selected.has('PAYROLL')} onChange={(event) => toggle('PAYROLL', event.target.checked)}>
+        {t('platform.modulePAYROLL')}
+      </Checkbox>
+    </Space>
   );
 }
 

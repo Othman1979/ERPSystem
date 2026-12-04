@@ -38,10 +38,11 @@ import { useCompany } from './components/CompanyProfileForm';
 import { CompanyBranding } from './components/CompanyBranding';
 import { GlobalLoadingBar } from './components/GlobalLoadingBar';
 import { ChangePasswordDialog } from './components/ChangePasswordDialog';
-import { Ribbon } from './components/Ribbon';
+import { filterRibbonLinksByAllowedRoutes, Ribbon } from './components/Ribbon';
 import { useCostCenters } from './hooks/useCostCenters';
 import { ServerUnreachable } from './components/ServerUnreachable';
 import { NoAccess } from './components/NoAccess';
+import { ModuleNotEnabled } from './components/ModuleNotEnabled';
 import { ProcurementLevelGate } from './components/ProcurementLevelGate';
 import { useProcurementLevel } from './auth/procurementLevel';
 import { lazyPage } from './lazyPage';
@@ -175,7 +176,7 @@ function HomeScreen() {
 
 function AppShell() {
   const { t } = useTranslation();
-  const { me, logout, switchTenant, branchId, setBranch, companyId, setCompany, can, allBranches } = useAuth();
+  const { me, logout, switchTenant, branchId, setBranch, companyId, setCompany, can, allBranches, hasModule } = useAuth();
   const companies = me?.currentMembership?.companies ?? [];
   const branches = me?.currentMembership?.branches ?? [];
   const location = useLocation();
@@ -212,31 +213,57 @@ function AppShell() {
     () => {
       // A screen in two groups (parties: sales and purchases) is listed once: menu keys must be unique.
       const listed = new Set<string>();
+      const groups = noCompany
+        ? APP_GROUPS.map((g) => ({
+            ...g,
+            routes: g.routes.filter((r) => r.path === INVITATIONS_PATH),
+            links: [],
+          })).filter((g) => g.routes.length > 0)
+        : (() => {
+            const allowed = allowedGroups(APP_GROUPS, can, procurementLevel, allBranches, consignmentEnabled, hasModule);
+            const allowedByLabel = new Map(allowed.map((group) => [group.label, group]));
+            const allowedRoutePaths = new Set(allowed.flatMap((group) => group.routes.map((route) => route.path)));
+            return APP_GROUPS.flatMap((group) => {
+              const allowedGroup = allowedByLabel.get(group.label);
+              const routes = allowedGroup?.routes ?? [];
+              const links = filterRibbonLinksByAllowedRoutes(group.links ?? [], allowedRoutePaths, hasModule).filter(
+                (link) =>
+                  (!link.permission || can(link.permission)) &&
+                  (!link.companyWide || allBranches) &&
+                  (link.requires !== 'costCenters' || costCentersEnabled) &&
+                  (link.requires !== 'consignment' || consignmentEnabled),
+              );
+              return routes.length || links.length ? [{ ...group, routes, links }] : [];
+            });
+          })();
       return [
       ...(noCompany ? [] : [{ key: '/', icon: <HomeOutlined />, label: t('nav.home') }]),
-      // Screens the role cannot use are not offered (the API would answer 403).
-      ...(noCompany
-        ? APP_GROUPS.filter((g) => g.routes.some((r) => r.path === INVITATIONS_PATH))
-        : allowedGroups(APP_GROUPS, can, procurementLevel, allBranches, consignmentEnabled)
-      ).map((g) => ({
+      ...groups.map((g) => ({
         type: 'group' as const,
         key: g.label,
         label: t(g.label),
-        children: g.routes
-          .filter((r) => (!noCompany || r.path === INVITATIONS_PATH) && !listed.has(r.path) && !!listed.add(r.path))
-          .map((r) => ({
-            key: r.path,
-            icon: r.icon,
-            label:
-              r.badge === 'pendingInvitations' && pendingInvitations > 0 ? (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  {t(r.label)}
-                  <Badge count={pendingInvitations} size="small" />
-                </span>
-              ) : (
-                t(r.label)
-              ),
-          })),
+        children: [
+          ...g.routes
+            .filter((r) => !listed.has(r.path) && !!listed.add(r.path))
+            .map((r) => ({
+              key: r.path,
+              icon: r.icon,
+              label:
+                r.badge === 'pendingInvitations' && pendingInvitations > 0 ? (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    {t(r.label)}
+                    <Badge count={pendingInvitations} size="small" />
+                  </span>
+                ) : (
+                  t(r.label)
+                ),
+            })),
+          ...(g.links ?? []).map((link) => ({
+              key: link.to,
+              icon: link.icon,
+              label: t(link.label),
+            })),
+        ],
       })),
       ...(isPlatformAdmin
         ? [{ key: PLATFORM_PATH, icon: <CloudServerOutlined />, label: t('platform.nav') }]
@@ -244,7 +271,7 @@ function AppShell() {
       ];
     },
     // Labels depend on the language; t identity changes with it.
-    [t, isPlatformAdmin, noCompany, pendingInvitations, can, procurementLevel, consignmentEnabled],
+    [t, isPlatformAdmin, noCompany, pendingInvitations, can, procurementLevel, consignmentEnabled, allBranches, costCentersEnabled, hasModule],
   );
 
   const menu = (
@@ -436,6 +463,7 @@ function AppShell() {
           procurementLevel={procurementLevel}
           allBranches={allBranches}
           consignmentEnabled={consignmentEnabled}
+          hasModule={hasModule}
           costCentersEnabled={costCentersEnabled}
           noCompany={noCompany}
           isPlatformAdmin={isPlatformAdmin}
@@ -455,7 +483,9 @@ function AppShell() {
                   path={`${r.path}/*`}
                   element={
                     <ViewErrorBoundary key={r.key}>
-                      {routeIsAvailable(r, can, consignmentEnabled) ? (
+                      {r.module && !hasModule(r.module) ? (
+                        <ModuleNotEnabled />
+                      ) : routeIsAvailable(r, can, consignmentEnabled, hasModule) ? (
                         <ProcurementLevelGate min={r.minProcurementLevel}>{r.element}</ProcurementLevelGate>
                       ) : (
                         <NoAccess />
@@ -581,7 +611,48 @@ function AppGate() {
   // A temporary password must be replaced before anything else is reachable.
   if (me?.user.mustChangePassword) return <ChangePasswordRequiredPage />;
 
+  if (me?.currentTenant?.status === 'PENDING_APPROVAL' && !me.user.isPlatformAdmin) {
+    const company =
+      me.currentMembership?.companies.find((item) => item.id === me.currentMembership?.companyId) ??
+      me.currentMembership?.companies[0];
+    const companyName =
+      company && (i18n.language === 'en' ? company.legalNameEn : company.legalNameAr);
+    return (
+      <PendingApprovalPage
+        companyName={companyName || me.currentTenant.name}
+        onCheckAgain={() => refreshMe()}
+        onSignOut={() => logout().catch(() => undefined)}
+      />
+    );
+  }
+
   return <AppShell />;
+}
+
+function PendingApprovalPage({
+  companyName,
+  onCheckAgain,
+  onSignOut,
+}: {
+  companyName: string;
+  onCheckAgain: () => Promise<void>;
+  onSignOut: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Card style={{ maxWidth: 620, margin: '10vh auto', textAlign: 'center' }}>
+      <Space direction="vertical" size="large">
+        <Typography.Title level={2}>{companyName}</Typography.Title>
+        <Typography.Paragraph>{t('auth.pendingApprovalMessage')}</Typography.Paragraph>
+        <Space>
+          <Button type="primary" onClick={() => void onCheckAgain()}>
+            {t('auth.checkAgain')}
+          </Button>
+          <Button onClick={onSignOut}>{t('auth.logout')}</Button>
+        </Space>
+      </Space>
+    </Card>
+  );
 }
 
 export function App() {

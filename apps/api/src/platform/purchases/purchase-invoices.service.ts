@@ -77,6 +77,7 @@ import { isStocked, ItemKindValue, assertNotRecipe } from '../../common/inventor
 import { YearClosingDraftRegistry, yearClosingDraft, yearClosingDraftText } from '../accounting/year-closing-draft.registry.js';
 import { DocumentLocksService } from '../document-locks/document-locks.service.js';
 import { ensureSupplierTaxCategory, isZeroTaxSupplier, supplierTaxCategoryCode } from '../shared/supplier-tax.js';
+import { treasuryOpenInvoiceListOnly } from '../shared/treasury-open-invoice-list.js';
 
 const SOURCE = 'PURCHASE_INVOICE';
 
@@ -475,6 +476,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
    * code and names. Branch: the invoice's own branch (ADR-003 §10).
    */
   async list(query: ListPurchaseInvoicesQueryDto) {
+    const treasuryOnly = treasuryOpenInvoiceListOnly(query, 'supplierId');
     const { db } = this.support.tenant();
     const companyId = await this.support.companyId(db);
     if (query.from && query.to && query.from > query.to) {
@@ -483,10 +485,14 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
     const q = query.q;
     const where: Prisma.PurchaseInvoiceWhereInput = {
       companyId,
-      ...(query.status ? { status: query.status } : {}),
-      ...(query.paymentType ? { paymentType: query.paymentType } : {}),
-      ...(query.supplierId ? { supplierId: BigInt(query.supplierId) } : {}),
-      ...(query.purchaseOrderId ? { purchaseOrderId: BigInt(query.purchaseOrderId) } : {}),
+      ...(treasuryOnly
+        ? { status: 'POSTED' as const, paymentType: 'CREDIT' as const, supplierId: BigInt(query.supplierId!) }
+        : {
+            ...(query.status ? { status: query.status } : {}),
+            ...(query.paymentType ? { paymentType: query.paymentType } : {}),
+            ...(query.supplierId ? { supplierId: BigInt(query.supplierId) } : {}),
+            ...(query.purchaseOrderId ? { purchaseOrderId: BigInt(query.purchaseOrderId) } : {}),
+          }),
       ...(query.from || query.to
         ? {
             invoiceDate: {
@@ -523,8 +529,34 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
       },
       (dir) => ({ id: dir }),
     );
+    const window = pageWindow(query);
+    if (treasuryOnly) {
+      return db.$transaction(async (tx) => {
+        const invoices = await tx.purchaseInvoice.findMany({
+          where,
+          include: {
+            supplier: { select: { id: true, code: true, nameAr: true, nameEn: true } },
+          },
+          orderBy,
+        });
+        const rows = await withLineCounts(invoices, 'invoiceId', (ids) =>
+          tx.purchaseInvoiceLine.groupBy({ by: ['invoiceId'], where: { invoiceId: { in: ids } }, _count: { _all: true } }),
+        );
+        const credited = await this.creditedFor(tx, rows.map((r) => r.id));
+        const outstanding = rows
+          .map((r) => withBalance(r, credited))
+          .filter((r) => new Decimal(r.outstanding).gt(0));
+        const skip = (window.page - 1) * window.pageSize;
+        return {
+          items: outstanding.slice(skip, skip + window.pageSize),
+          page: window.page,
+          pageSize: window.pageSize,
+          total: outstanding.length,
+        };
+      });
+    }
     // The rows, their credited returns and the total read on one snapshot (ADR-022 §3).
-    return findPage(db, pageWindow(query), {
+    return findPage(db, window, {
       rows: async (tx, window) => {
         const page = await tx.purchaseInvoice.findMany({
           where,

@@ -1,8 +1,9 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { RequirePermission } from '../../common/decorators/auth.decorators.js';
+import { RequirePermission, RequiresModule } from '../../common/decorators/auth.decorators.js';
 import { ApiFileResponse, ApiPagedResponse, DeletedDto } from '../../common/openapi/responses.js';
+import { ParseIdPipe } from '../../common/pipes/parse-id.pipe.js';
 import { PERMISSIONS } from '../../common/permissions/permissions.js';
 import { RequiresIdempotencyKey } from '../../common/idempotency/requires-idempotency-key.decorator.js';
 import { ExportQueryDto } from '../printing/dto/export.dto.js';
@@ -40,6 +41,7 @@ import {
 
 @ApiTags('stock')
 @Controller()
+@RequiresModule('INVENTORY')
 export class StockDocumentsController {
   constructor(
     private readonly adjustments: AdjustmentsService,
@@ -63,6 +65,13 @@ export class StockDocumentsController {
   @ApiCreatedResponse({ type: StockAdjustmentDetailDto })
   createAdjustment(@Body() dto: CreateStockAdjustmentDto) {
     return this.adjustments.create(dto);
+  }
+
+  @Put('stock-adjustments/:id')
+  @RequirePermission(PERMISSIONS.STOCK_MOVEMENT)
+  @ApiOkResponse({ type: StockAdjustmentDetailDto })
+  updateAdjustment(@Param('id', ParseIdPipe) id: string, @Body() dto: CreateStockAdjustmentDto) {
+    return this.adjustments.update(BigInt(id), dto);
   }
 
   @Get('stock-adjustments/:id')
@@ -110,6 +119,13 @@ export class StockDocumentsController {
   @ApiCreatedResponse({ type: StockTransferDetailDto })
   createTransfer(@Body() dto: CreateStockTransferDto) {
     return this.transfers.create(dto);
+  }
+
+  @Put('stock-transfers/:id')
+  @RequirePermission(PERMISSIONS.STOCK_MOVEMENT)
+  @ApiOkResponse({ type: StockTransferDetailDto })
+  updateTransfer(@Param('id', ParseIdPipe) id: string, @Body() dto: CreateStockTransferDto) {
+    return this.transfers.update(BigInt(id), dto);
   }
 
   @Get('stock-transfers/:id')

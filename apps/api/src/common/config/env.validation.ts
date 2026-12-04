@@ -55,6 +55,7 @@ export const envSchema = z.object({
   TRUST_PROXY: z.string().default('loopback'),
   // Subscriptions (Phase 9, ADR-009): trial length at registration, grace after
   // a paid period ends, data kept after cancellation (never deleted automatically).
+  SIGNUP_APPROVAL: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
   TRIAL_DAYS: z.coerce.number().int().min(1).max(365).default(14),
   GRACE_DAYS: z.coerce.number().int().min(0).max(90).default(7),
   RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),

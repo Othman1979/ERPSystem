@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'node:crypto';
 import { ClsServiceManager } from 'nestjs-cls';
 import type { RequestContext } from '../../common/cls/cls.types.js';
+import { DEFAULT_TENANT_MODULES, effectiveTenantModules } from '../../common/tenant-modules.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { DomainError } from '../../common/errors/domain.error.js';
 import type { Env } from '../../common/config/env.validation.js';
@@ -67,8 +68,8 @@ export class AuthService {
   }
 
   /**
-   * Self-registration: creates tenant (TRIAL) + company + owner user +
-   * membership + main branch + trial subscription in ONE transaction
+   * Self-registration: creates tenant + company + owner user + membership +
+   * main branch and, unless approval is required, a trial subscription in one transaction
    * (docs/BUILD_PLAN.md §13.4 / Phase 1).
    */
   async register(dto: RegisterDto, meta: AuthMeta) {
@@ -78,6 +79,7 @@ export class AuthService {
       return this.issueSession(registration.userId, registration.email, registration.tenantId, meta);
     }
     const passwordHash = await this.passwords.hash(dto.password);
+    const approvalRequired = this.config.get('SIGNUP_APPROVAL', { infer: true });
 
     const result = await this.prisma.control().$transaction(async (tx) => {
       // systemPrisma inside tx: registration creates the tenant itself, so no
@@ -94,8 +96,10 @@ export class AuthService {
         throw new DomainError(ErrorCode.CONFLICT, 'Email is already registered');
       }
 
-      const trialEnds = new Date(Date.now() + this.config.get('TRIAL_DAYS', { infer: true }) * 24 * 60 * 60 * 1000);
       const today = new Date();
+      const trialEnds = approvalRequired
+        ? null
+        : new Date(Date.now() + this.config.get('TRIAL_DAYS', { infer: true }) * 24 * 60 * 60 * 1000);
 
       const user = await tx.user.create({
         data: {
@@ -108,12 +112,17 @@ export class AuthService {
       const tenant = await tx.tenant.create({
         data: {
           name: dto.tenantName,
-          status: 'TRIAL',
+          status: approvalRequired ? 'PENDING_APPROVAL' : 'TRIAL',
           statusChangedAt: today,
           planId: plan.id,
           trialEndsAt: trialEnds,
         },
       });
+      if (!approvalRequired) {
+        await tx.tenantModule.createMany({
+          data: DEFAULT_TENANT_MODULES.map((module) => ({ tenantId: tenant.id, module })),
+        });
+      }
       const company = await tx.company.create({
         data: {
           tenantId: tenant.id,
@@ -142,16 +151,18 @@ export class AuthService {
         data: [{ userId: user.id, tenantId: tenant.id }],
         skipDuplicates: true,
       });
-      await tx.subscription.create({
-        data: {
-          tenantId: tenant.id,
-          planId: plan.id,
-          periodStart: today,
-          periodEnd: trialEnds,
-          status: 'ACTIVE',
-          notes: 'Trial period',
-        },
-      });
+      if (trialEnds) {
+        await tx.subscription.create({
+          data: {
+            tenantId: tenant.id,
+            planId: plan.id,
+            periodStart: today,
+            periodEnd: trialEnds,
+            status: 'ACTIVE',
+            notes: 'Trial period',
+          },
+        });
+      }
 
       // Phase 2: default chart of accounts + mappings + lookup defaults.
       await this.provisioning.provision(tx, tenant.id, company.id, user.id);
@@ -168,6 +179,10 @@ export class AuthService {
 
       return { user, tenant, company, branch };
     });
+
+    if (result.tenant.status === 'PENDING_APPROVAL') {
+      await this.tenantProvisioning.alertPendingApproval(result.tenant.name, result.user.email);
+    }
 
     // Seed CLS so the audit row carries tenant/user context.
     const cls = ClsServiceManager.getClsService<RequestContext>();
@@ -432,6 +447,12 @@ export class AuthService {
     const pendingInvitations = membershipResult.memberships.filter((m) => m.status === 'INVITED').length;
 
     const current = memberships.find((m) => m.tenantId === tenantId) ?? null;
+    const tenantModules = current
+      ? await this.prisma.control().tenantModule.findMany({
+          where: { tenantId: current.tenantId },
+          select: { module: true },
+        })
+      : [];
     // Branches this member may switch between (ADR-003): assigned ones, or all
     // active branches when none are assigned. Tenant-scoped client.
     let branches: { id: string; code: string; nameAr: string; nameEn: string | null }[] = [];
@@ -519,6 +540,7 @@ export class AuthService {
             name: current.tenant.name,
             status: current.tenant.status,
             plan: current.tenant.plan,
+            modules: effectiveTenantModules(tenantModules.map((row) => row.module)),
           }
         : null,
       currentMembership: current

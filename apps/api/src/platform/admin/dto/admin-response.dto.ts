@@ -5,6 +5,7 @@
 import { ApiProperty, PickType } from '@nestjs/swagger';
 import { PlanRow, SubscriptionRow } from '../../../common/openapi/prisma-models.js';
 import { SubscriptionStatus, TenantDatabaseState, TenantStatus } from '../../../generated/prisma/enums.js';
+import { TenantModuleCode } from '../../../generated/prisma/enums.js';
 
 /** The plan of a tenant in the tenant list: code and names only (AdminService.listTenants). */
 export class AdminTenantPlanRefDto extends PickType(PlanRow, ['code', 'nameAr', 'nameEn'] as const) {}
@@ -37,6 +38,9 @@ export class AdminTenantListItemDto {
 
   @ApiProperty({ enum: TenantDatabaseState, enumName: 'TenantDatabaseState', nullable: true })
   databaseState!: TenantDatabaseState | null;
+
+  @ApiProperty({ enum: TenantModuleCode, enumName: 'TenantModuleCode', isArray: true })
+  modules!: TenantModuleCode[];
 
   @ApiProperty({ type: 'string', format: 'date-time' })
   createdAt!: string;
@@ -98,6 +102,9 @@ export class AdminTenantDetailDto {
   @ApiProperty({ enum: TenantDatabaseState, enumName: 'TenantDatabaseState', nullable: true })
   databaseState!: TenantDatabaseState | null;
 
+  @ApiProperty({ enum: TenantModuleCode, enumName: 'TenantModuleCode', isArray: true })
+  modules!: TenantModuleCode[];
+
   @ApiProperty({ type: () => AdminSubscriptionDto, isArray: true, description: 'Up to 12, newest first.' })
   subscriptions!: AdminSubscriptionDto[];
 
@@ -112,6 +119,14 @@ export class AdminTenantStatusDto {
 
   @ApiProperty({ enum: TenantStatus, enumName: 'TenantStatus' })
   status!: TenantStatus;
+}
+
+export class AdminTenantModulesDto {
+  @ApiProperty({ type: 'string' })
+  id!: string;
+
+  @ApiProperty({ enum: TenantModuleCode, enumName: 'TenantModuleCode', isArray: true })
+  modules!: TenantModuleCode[];
 }
 
 /** Body of POST /admin/tenants/:id/extend-trial (AdminService.extendTrial). */
