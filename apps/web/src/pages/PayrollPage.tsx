@@ -67,7 +67,7 @@ import { PayrollSettlementsTab } from './PayrollSettlements';
 
 type DateFormValue = Dayjs | string | null | undefined;
 type EmployeeForm = {
-  code: string; nameAr: string; nameEn?: string | null; hireDate: DateFormValue; payMethod: 'BANK' | 'CASH';
+  code?: string; nameAr: string; nameEn?: string | null; hireDate: DateFormValue; payMethod: 'BANK' | 'CASH';
   branchId?: string | null; costCenterId?: string | null; sscCovered?: boolean; sscHazardous?: boolean;
   nationalId?: string | null; sscNumber?: string | null; leaveDate?: DateFormValue; iban?: string | null; isActive?: boolean;
   salaryEffectiveFrom?: DateFormValue; basicSalary?: string; payElementId?: string; recurringAmount?: string;
@@ -256,16 +256,13 @@ function EmployeesTab() {
     mutationFn: async (values: EmployeeForm) => {
       const card = buildEmployeePayload(values, Boolean(editing));
       let id = editing?.id;
+      let createdCode: string | undefined;
       if (editing) {
         await payrollControllerUpdateEmployee(editing.id, card);
       } else {
-        await payrollControllerCreateEmployee(card as never);
-      }
-      if (!id) {
-        const created = await payrollControllerListEmployees();
-        const listedEmployee = (created.data as PayrollEmployeeDto[]).find((employee) => employee.code === values.code);
-        id = listedEmployee?.id;
-        if (listedEmployee) setEditing(listedEmployee);
+        const created = await payrollControllerCreateEmployee(card as never);
+        id = created.data.id;
+        createdCode = created.data.code;
       }
       if (id && values.basicSalary && values.salaryEffectiveFrom) {
         await payrollControllerAddSalary(id, { effectiveFrom: dateOnly(values.salaryEffectiveFrom)!, basicSalary: values.basicSalary });
@@ -277,8 +274,15 @@ function EmployeesTab() {
           validFrom: dateOnly(values.recurringValidFrom)!,
         } as never);
       }
+      return { createdCode };
     },
-    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['payroll'] }); setOpen(false); },
+    onSuccess: ({ createdCode }) => {
+      if (!editing && !form.getFieldValue('code')?.trim() && createdCode) {
+        message.success(t('sequences.generatedCode', { code: createdCode }));
+      }
+      void queryClient.invalidateQueries({ queryKey: ['payroll'] });
+      setOpen(false);
+    },
     onError: () => { message.error(t('payroll.saveError')); },
   });
   const start = async (employee?: PayrollEmployeeDto) => {
@@ -345,7 +349,7 @@ function EmployeesTab() {
     <FormDialog open={open} title={editing ? t('payroll.editEmployee') : t('payroll.addEmployee')} onCancel={() => setOpen(false)} onSave={() => void form.submit()} saving={save.isPending}>
       <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)}>
         <FormSection title={t('payroll.employee')}>
-          <Form.Item name="code" label={t('payroll.code')} rules={[{ required: true }]}><Input /></Form.Item>
+          <Form.Item name="code" label={t('payroll.code')}><Input placeholder={t('sequences.automatic')} /></Form.Item>
           <Form.Item name="nameAr" label={t('payroll.nameAr')} rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="nameEn" label={t('payroll.nameEn')}><Input /></Form.Item>
           <Form.Item name="nationalId" label={t('payroll.nationalId')}><Input /></Form.Item>
