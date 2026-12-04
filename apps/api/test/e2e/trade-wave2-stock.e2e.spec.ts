@@ -786,6 +786,22 @@ describe('Trade review fixes — stock and documents', () => {
     await assertConsistent();
   });
 
+  it('allows an unrelated edit after the item base unit is deactivated', async () => {
+    const inactiveUnitItem = await item(`INACTIVE-BASE-${RUN}`);
+    await db.query('UPDATE units SET is_active = 0 WHERE tenant_id = ? AND id = ?', [tenantId, pcs]);
+    try {
+      const renamed = await api()
+        .patch(`/api/v1/items/${inactiveUnitItem}`)
+        .set(auth(token))
+        .send({ nameAr: `RENAMED-${RUN}` });
+      expect(renamed.status).toBe(200);
+      expect(renamed.body.nameAr).toBe(`RENAMED-${RUN}`);
+    } finally {
+      await db.query('UPDATE units SET is_active = 1 WHERE tenant_id = ? AND id = ?', [tenantId, pcs]);
+    }
+    await assertConsistent();
+  });
+
   it('isolation: tenant B reads none of A', async () => {
     const list = await api().get('/api/v1/stock/verify').set(auth(tokenB));
     expect(list.status).toBe(200);

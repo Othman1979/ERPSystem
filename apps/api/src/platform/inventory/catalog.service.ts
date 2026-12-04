@@ -189,7 +189,7 @@ export class CatalogService {
     db: ReturnType<PrismaService['forTenant']>,
     dto: {
       itemGroupId?: string;
-      baseUnitId: string;
+      baseUnitId?: string;
       taxCategoryId?: string;
       defaultWarehouseId?: string | null;
     },
@@ -200,10 +200,12 @@ export class CatalogService {
     if (dto.itemGroupId && !group) {
       throw DomainError.notFound('ItemGroup', dto.itemGroupId);
     }
-    const unit = await db.unit.findFirst({
-      where: { id: BigInt(dto.baseUnitId), isActive: true },
-    });
-    if (!unit) throw DomainError.notFound('Unit', dto.baseUnitId);
+    if (dto.baseUnitId) {
+      const unit = await db.unit.findFirst({
+        where: { id: BigInt(dto.baseUnitId), isActive: true },
+      });
+      if (!unit) throw DomainError.notFound('Unit', dto.baseUnitId);
+    }
     if (dto.taxCategoryId) {
       const tax = await db.taxCategory.findFirst({
         where: { id: BigInt(dto.taxCategoryId), isActive: true },
@@ -216,7 +218,6 @@ export class CatalogService {
       });
       if (!wh) throw DomainError.notFound('Warehouse', dto.defaultWarehouseId);
     }
-    return { group, unit };
   }
 
   async createItem(dto: CreateItemDto) {
@@ -276,17 +277,18 @@ export class CatalogService {
     if (!existing) throw DomainError.notFound('Item', id.toString());
     const itemKind = dto.itemKind ?? existing.itemKind;
     const baseUnitId = dto.baseUnitId ?? existing.baseUnitId.toString();
-    const itemGroupId = dto.itemGroupId === undefined
-      ? existing.itemGroupId?.toString()
-      : dto.itemGroupId ?? undefined;
-    const taxCategoryId = dto.taxCategoryId === undefined
-      ? existing.taxCategoryId?.toString()
-      : dto.taxCategoryId ?? undefined;
+    const itemGroupChanged = dto.itemGroupId !== undefined
+      && (dto.itemGroupId ?? null) !== (existing.itemGroupId?.toString() ?? null);
+    const baseUnitChanged = dto.baseUnitId !== undefined && BigInt(dto.baseUnitId) !== existing.baseUnitId;
+    const taxCategoryChanged = dto.taxCategoryId !== undefined
+      && (dto.taxCategoryId ?? null) !== (existing.taxCategoryId?.toString() ?? null);
     const defaultWarehouseId = !isStocked(itemKind)
       ? null
       : dto.defaultWarehouseId === undefined
         ? existing.defaultWarehouseId?.toString() ?? null
         : dto.defaultWarehouseId;
+    const defaultWarehouseChanged = dto.defaultWarehouseId !== undefined
+      && (dto.defaultWarehouseId ?? null) !== (existing.defaultWarehouseId?.toString() ?? null);
 
     if (!isStocked(itemKind) && dto.defaultWarehouseId) {
       throw new DomainError(ErrorCode.VALIDATION, 'Only stocked items can have a default warehouse', {
@@ -294,14 +296,13 @@ export class CatalogService {
       });
     }
     await this.validateItemRefs(db, {
-      itemGroupId,
-      baseUnitId,
-      taxCategoryId,
-      defaultWarehouseId: defaultWarehouseId ?? undefined,
+      ...(itemGroupChanged ? { itemGroupId: dto.itemGroupId ?? undefined } : {}),
+      ...(baseUnitChanged ? { baseUnitId: dto.baseUnitId } : {}),
+      ...(taxCategoryChanged ? { taxCategoryId: dto.taxCategoryId ?? undefined } : {}),
+      ...(defaultWarehouseChanged ? { defaultWarehouseId: dto.defaultWarehouseId ?? undefined } : {}),
     });
 
     const kindChanged = itemKind !== existing.itemKind;
-    const baseUnitChanged = BigInt(baseUnitId) !== existing.baseUnitId;
     const code = dto.code?.trim();
     try {
       return await db.$transaction(async (tx) => {
