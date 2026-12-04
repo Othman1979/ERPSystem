@@ -8,7 +8,6 @@ import { Modal } from 'antd';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@erp/api-client';
 import i18n from '../i18n';
-import { formatDateTime } from '../format/date';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 // jsdom has no matchMedia; antd's responsive hooks ask for it.
@@ -443,7 +442,7 @@ describe('JournalPage entry quick-create and local draft', () => {
     expect(field('journal.debit', 0)?.value).toBe('11');
   });
 
-  it('shows the lock holder on the saved entry view without rendering the edit form', async () => {
+  it('shows a required-reason unpost modal and no posted-entry pencil', async () => {
     const lockedEntry = {
       id: 'entry-locked',
       entryNo: 'JV-LOCKED',
@@ -483,56 +482,25 @@ describe('JournalPage entry quick-create and local draft', () => {
     };
     listEntries.value = [lockedEntry];
     entryDetail.value = lockedEntry;
-    lockAcquire.mockRejectedValue(
-      new ApiError(409, 'DOCUMENT_LOCKED', 'locked', {
-        userName: 'Nadia',
-        acquiredAt: '2031-01-01T10:00:00.000Z',
-      }),
-    );
-    lockStatus.value = {
-      userName: 'Nadia',
-      acquiredAt: '2031-01-01T10:00:00.000Z',
-      expiresAt: '2031-01-01T10:02:00.000Z',
-      mine: false,
-    };
     await openPage('/journal');
 
     const row = [...host.querySelectorAll('tr')].find((item) => item.textContent?.includes('JV-LOCKED'));
     expect(row).toBeDefined();
     act(() => row!.click());
     await settle(100);
-    const amend = [...host.querySelectorAll('button')].find((button) =>
-      button.textContent?.includes(i18n.t('journal.amend')),
+    const unpost = [...host.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes(i18n.t('journal.unpost')),
     );
-    expect(amend).toBeDefined();
-    act(() => amend!.click());
+    expect(unpost).toBeDefined();
+    expect(host.querySelectorAll('button[aria-label="Edit"]')).toHaveLength(0);
+    act(() => unpost!.click());
     await settle(100);
 
-    expect(host.textContent).toContain(
-      i18n.t('common.documentLockActiveEditor', {
-        name: 'Nadia',
-        time: formatDateTime('2031-01-01T10:00:00.000Z'),
-      }),
+    expect(document.querySelector('textarea[placeholder]')).toBeDefined();
+    const confirm = [...document.querySelectorAll('.ant-modal-footer button')].find((button) =>
+      button.textContent?.includes(i18n.t('journal.unpost')),
     );
-    expect(host.querySelector('[data-cell]')).toBeNull();
-    expect(host.querySelector('input[aria-label*="Account"]')).toBeNull();
-
-    const unlock = [...host.querySelectorAll('button')].find((button) =>
-      button.textContent?.includes(i18n.t('common.documentLockUnlock')),
-    );
-    expect(unlock).toBeDefined();
-    const confirm = vi.spyOn(Modal, 'confirm').mockImplementation((options) => {
-      void options.onOk?.();
-      return { destroy: vi.fn() } as unknown as ReturnType<typeof Modal.confirm>;
-    });
-    act(() => unlock!.click());
-    await settle(100);
-    confirm.mockRestore();
-    expect(lockForceRelease).toHaveBeenCalledWith(
-      'JOURNAL_ENTRY',
-      'entry-locked',
-    );
-    expect(host.querySelector('[data-cell]')).toBeNull();
+    expect((confirm as HTMLButtonElement | undefined)?.disabled).toBe(true);
   });
 });
 

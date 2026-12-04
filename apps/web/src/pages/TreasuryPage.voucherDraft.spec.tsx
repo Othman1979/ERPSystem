@@ -202,6 +202,7 @@ describe('TreasuryPage voucher draft', () => {
   it('opens amend for an eligible receipt and hides the pencil for a reversed one', async () => {
     const eligible = {
       id: 'receipt-1',
+      status: 'DRAFT',
       receiptNo: 'RC-1',
       receiptDate: '2026-11-14',
       party,
@@ -230,6 +231,6 @@ describe('TreasuryPage voucher draft', () => {
     await settle(150);
 
     expect(voucherMocks.getReceipt).toHaveBeenCalledWith('receipt-1', expect.anything());
-    expect(document.body.textContent).toContain(i18n.t('treasury.amendTitle'));
+    expect(document.body.textContent).toContain(i18n.t('treasury.editDraftTitle'));
   });
 });
