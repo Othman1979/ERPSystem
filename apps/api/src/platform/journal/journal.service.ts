@@ -119,12 +119,12 @@ export class JournalService implements OnModuleInit {
       }),
       db.journalEntry.groupBy({
         by: ['voucherKindId'],
-        where: { tenantId, companyId, voucherKindId: { not: null } },
+        where: { tenantId, companyId, voucherKindId: { not: null }, AND: [branchWhere()] },
         _count: { _all: true },
       }),
       db.journalEntry.groupBy({
         by: ['voucherType'],
-        where: { tenantId, companyId, voucherKindId: null },
+        where: { tenantId, companyId, voucherKindId: null, AND: [branchWhere()] },
         _count: { _all: true },
       }),
     ]);

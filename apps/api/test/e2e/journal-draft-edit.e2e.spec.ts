@@ -645,6 +645,84 @@ describe('journal unpost refusal guards', () => {
     expect(audit?.action).toBe('journal_voucher_kind.create');
   });
 
+  it('limits voucher-kind used counts to the reader’s allowed branches', async () => {
+    const branchOwner = await register('branch-counts');
+    const [branchTenant] = (await boot.db.query(
+      `SELECT t.id, c.id AS companyId
+        FROM tenants t JOIN companies c ON c.tenant_id = t.id
+        WHERE t.name = ?`,
+      [`Journal draft branch-counts ${RUN}`],
+    )) as { id: bigint; companyId: bigint }[];
+    const [mainBranch] = (await boot.db.query(
+      "SELECT id FROM branches WHERE tenant_id = ? AND code = 'MAIN'",
+      [branchTenant!.id],
+    )) as { id: bigint }[];
+    const branchMainId = mainBranch!.id.toString();
+    const now = new Date();
+    const otherBranchResult = (await boot.db.query(
+      `INSERT INTO branches
+        (tenant_id, company_id, code, name_ar, is_active, created_at, updated_at)
+        VALUES (?, ?, 'B2', 'Second branch', 1, ?, ?)`,
+      [branchTenant!.id, branchTenant!.companyId, now, now],
+    )) as { insertId: bigint };
+    const otherBranchId = otherBranchResult.insertId.toString();
+    const branchAccounts: Record<string, string> = {};
+    await loadAccounts(branchOwner, branchAccounts);
+    const customKind = h.ok(
+      await h.api().post('/api/v1/journal-voucher-kinds').set(h.auth(branchOwner)).send({
+        code: 'BRANCH',
+        nameAr: 'فرع',
+        prefix: 'BRX',
+        startNumber: 1,
+        padding: 4,
+      }),
+      201,
+      'create branch-count voucher kind',
+    ) as { id: string };
+    const createBranchDraft = async (branchId: string, voucherKindId?: string) => {
+      const response = await h.api()
+        .post('/api/v1/journal-entries')
+        .set(h.auth(branchOwner))
+        .set('X-Branch-Id', branchId)
+        .send({
+          entryDate: '2032-02-05',
+          ...(voucherKindId ? { voucherKindId } : {}),
+          lines: [
+            { accountId: branchAccounts['5204'], debit: '10.000' },
+            { accountId: branchAccounts['1101'], credit: '10.000' },
+          ],
+        });
+      expect(response.status).toBe(201);
+    };
+    await createBranchDraft(branchMainId);
+    await createBranchDraft(otherBranchId);
+    await createBranchDraft(branchMainId, customKind.id);
+    await createBranchDraft(otherBranchId, customKind.id);
+    const restrictedReader = await addMember(boot.base, branchOwner, {
+      email: `journal-draft-branch-reader-${RUN}@test.dev`,
+      roleCode: 'VIEWER',
+      password: PASS,
+      branchIds: [branchMainId],
+      defaultBranchId: branchMainId,
+    });
+
+    const allBranchKinds = h.ok(
+      await h.get(branchOwner, 'journal-voucher-kinds'),
+      200,
+      'list all-branch voucher kinds',
+    ) as { code: string; usedCount: number }[];
+    expect(allBranchKinds.find((kind) => kind.code === 'JOURNAL')?.usedCount).toBe(2);
+    expect(allBranchKinds.find((kind) => kind.code === 'BRANCH')?.usedCount).toBe(2);
+
+    const allowedBranchKinds = h.ok(
+      await h.get(restrictedReader.token, 'journal-voucher-kinds'),
+      200,
+      'list restricted-reader voucher kinds',
+    ) as { code: string; usedCount: number }[];
+    expect(allowedBranchKinds.find((kind) => kind.code === 'JOURNAL')?.usedCount).toBe(1);
+    expect(allowedBranchKinds.find((kind) => kind.code === 'BRANCH')?.usedCount).toBe(1);
+  }, 60_000);
+
   it('supports configured starts, audits updates, and prevents edits to used numbering fields', async () => {
     const kind = h.ok(
       await h.api().post('/api/v1/journal-voucher-kinds').set(h.auth(tokenA)).send({
