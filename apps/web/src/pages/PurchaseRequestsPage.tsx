@@ -18,7 +18,6 @@ import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type ReactNode
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import {
-  ApiError,
   catalogControllerGetItem,
   catalogControllerListItems,
   procurementControllerApproveRequest,
@@ -75,6 +74,7 @@ import {
   type RequestAction,
 } from './procurement/requestPayload';
 import { invalidateProcurement, procurementKeys } from './procurement/queryKeys';
+import { apiErrorText } from '../api/errors';
 
 // ------------------------------------------------------------------ helpers
 
@@ -161,10 +161,8 @@ export function PurchaseRequestsPage() {
   const request = detail.data;
 
   const onError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
 
   // One mutation for the state changes on a submitted or approved request (approve, reject,
@@ -434,10 +432,8 @@ function RequestEditor({
   const itemOptions = rows;
 
   const onError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
 
   // Creates the request, or updates the draft, with the form as it is now. Returns its id.
@@ -475,7 +471,7 @@ function RequestEditor({
       const id = await persist();
       await procurementControllerSubmitRequest(id, { headers: idemHeaders() });
     },
-    onSuccess: () => apiMessage.success(t('procurement.submitted')),
+    onSuccess: () => void apiMessage.success(t('procurement.submitted')),
     onError,
     onSettled: () => invalidateProcurement(queryClient),
   });

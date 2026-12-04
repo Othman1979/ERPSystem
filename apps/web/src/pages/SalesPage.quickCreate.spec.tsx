@@ -5,6 +5,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@erp/api-client';
 import i18n from '../i18n';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -112,6 +113,7 @@ const liveRefreshMocks = vi.hoisted(() => ({
   getInvoice: vi.fn(),
   getReturn: vi.fn(),
   updateReturn: vi.fn(),
+  postInvoice: vi.fn(),
   acquire: vi.fn(),
   heartbeat: vi.fn(),
   release: vi.fn(),
@@ -138,6 +140,7 @@ vi.mock('@erp/api-client', async (original) => ({
   salesControllerGetReturn: liveRefreshMocks.getReturn,
   salesControllerUpdateReturn: liveRefreshMocks.updateReturn,
   salesControllerGetInvoice: liveRefreshMocks.getInvoice,
+  salesControllerPostInvoice: liveRefreshMocks.postInvoice,
   documentLocksControllerAcquire: liveRefreshMocks.acquire,
   documentLocksControllerHeartbeat: liveRefreshMocks.heartbeat,
   documentLocksControllerRelease: liveRefreshMocks.release,
@@ -233,6 +236,7 @@ beforeEach(() => {
   liveRefreshMocks.getInvoice.mockReset().mockImplementation(() => ok(DRAFT_INVOICE));
   liveRefreshMocks.getReturn.mockReset().mockImplementation(() => ok(DRAFT_RETURN));
   liveRefreshMocks.updateReturn.mockReset().mockImplementation(() => ok(DRAFT_RETURN));
+  liveRefreshMocks.postInvoice.mockReset().mockResolvedValue({});
   liveRefreshMocks.acquire.mockReset().mockResolvedValue({});
   liveRefreshMocks.heartbeat.mockReset().mockResolvedValue({});
   liveRefreshMocks.release.mockReset().mockResolvedValue({});
@@ -346,6 +350,28 @@ describe('SalesPage customer quick-create', () => {
 });
 
 describe('SalesPage live document locks', () => {
+  it('shows a fiscal-period error and clears the Post loading state', async () => {
+    liveRefreshMocks.postInvoice.mockRejectedValue(
+      new ApiError(409, 'FISCAL_PERIOD_MISSING', 'No fiscal period covers 2026-12-04', { date: '2026-12-04' }),
+    );
+    await renderPage('/sales?invoiceId=invoice-1');
+    await settle();
+    const post = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      button.textContent?.trim().includes('Post'),
+    )!;
+    act(() => post.click());
+    await settle(50);
+    const confirm = [...document.querySelectorAll('.ant-popover:not(.ant-popover-hidden) .ant-btn-primary')].at(-1);
+    act(() => confirm?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    await settle();
+
+    expect(liveRefreshMocks.postInvoice).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain(
+      i18n.t('errors.FISCAL_PERIOD_MISSING', { year: '2026', date: '04/12/2026' }),
+    );
+    expect(post.classList.contains('ant-btn-loading')).toBe(false);
+  });
+
   it('shows another editor and disables Post and Edit, but not for mine or null', async () => {
     liveRefreshMocks.holder = {
       userName: 'Another editor',

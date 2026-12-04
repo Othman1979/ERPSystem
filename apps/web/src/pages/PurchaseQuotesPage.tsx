@@ -23,7 +23,6 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import {
-  ApiError,
   partiesControllerList,
   procurementControllerCancelQuote,
   procurementControllerCloseQuote,
@@ -82,6 +81,7 @@ import {
 } from './procurement/quotePayload';
 import { invalidateProcurement, procurementKeys } from './procurement/queryKeys';
 import { EnterNav } from '../components/EnterNav';
+import { apiErrorText } from '../api/errors';
 
 // ------------------------------------------------------------------ shared
 
@@ -238,10 +238,8 @@ function QuotesTab({ initialRequestId }: { initialRequestId?: string }) {
   });
 
   const onError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
   const send = useMutation({
     mutationFn: (id: string) => procurementControllerSendQuote(id, { headers: idemHeaders() }),
@@ -587,10 +585,8 @@ function QuoteForm({
       onSaved(res.data.id);
     },
     onError: (err) =>
-      apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+      void apiMessage.error(
+        apiErrorText(t, err),
       ),
   });
 
@@ -1132,10 +1128,8 @@ function ComparisonTab({ initialRequestId }: { initialRequestId?: string }) {
       await invalidateProcurement(queryClient);
     },
     onError: (err) =>
-      apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+      void apiMessage.error(
+        apiErrorText(t, err),
       ),
   });
 

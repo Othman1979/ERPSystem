@@ -8,7 +8,6 @@ import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import {
-  ApiError,
   branchesControllerList,
   companyControllerCompleteOnboarding,
   fiscalControllerCreateYear,
@@ -27,6 +26,7 @@ import { codeAndName, displayName } from '../i18n/displayName';
 import { useAccounts } from '../hooks/useAccounts';
 import { EnterNav } from '../components/EnterNav';
 import { useAuth } from '../auth/AuthContext';
+import { apiErrorText } from '../api/errors';
 
 type TaxCategory = TaxCategoryDto;
 
@@ -56,7 +56,7 @@ export function SetupWizardPage() {
   const [step, setStep] = useState(0);
 
   const onError = (err: unknown) =>
-    message.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
+    void message.error(apiErrorText(t, err));
 
   const years = useQuery({
     queryKey: ['fiscal-years'],

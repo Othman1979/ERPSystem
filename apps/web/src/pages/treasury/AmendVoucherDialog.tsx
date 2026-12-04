@@ -4,12 +4,13 @@ import { Alert, Button, Form, Input, InputNumber, message, Tooltip } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ApiError, treasuryControllerAmendPayment, treasuryControllerAmendReceipt } from '@erp/api-client';
+import { treasuryControllerAmendPayment, treasuryControllerAmendReceipt } from '@erp/api-client';
 import { DatePicker } from '../../components/DatePicker';
 import { EnterNav } from '../../components/EnterNav';
 import { FormDialog, FormSection } from '../../components/FormDialog';
 import { useDocumentLock } from '../../hooks/useDocumentLock';
 import { idemHeaders } from '../../idempotency';
+import { apiErrorText } from '../../api/errors';
 
 export interface AmendableVoucher {
   id: string;
@@ -94,13 +95,8 @@ export function AmendVoucherButton({
       onDone();
     },
     onError: (err) =>
-      api.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, {
-              userName: String(err.details?.userName ?? ''),
-              defaultValue: err.message,
-            })
-          : t('errors.INTERNAL'),
+      void api.error(
+        apiErrorText(t, err),
       ),
   });
 

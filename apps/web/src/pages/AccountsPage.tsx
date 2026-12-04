@@ -15,7 +15,6 @@ import type { Key } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import {
-  ApiError,
   accountingControllerUpdateAccount,
   journalControllerTrialBalance,
   type AccountType,
@@ -33,6 +32,7 @@ import { dec, formatAmount } from '../format/number';
 import { ACCOUNTS_QUERY_KEY, useAccounts, type AccountRow } from '../hooks/useAccounts';
 import { useAuth } from '../auth/AuthContext';
 import { useCostCenters } from '../hooks/useCostCenters';
+import { apiErrorText } from '../api/errors';
 
 export type Account = AccountRow;
 
@@ -163,9 +163,7 @@ export function AccountsPage() {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY }),
     onError: (err) => {
       apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       );
     },
   });

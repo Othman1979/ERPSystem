@@ -5,6 +5,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@erp/api-client';
 import i18n from '../i18n';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -152,6 +153,7 @@ const listInvoices = vi.fn((..._args: unknown[]) =>
 const getInvoice = vi.fn((...args: unknown[]) => ok(args[0] === 'inv-2' ? PLAIN_DRAFT : invoiceDetail));
 const approvePrice = vi.fn((..._args: unknown[]) => ok({ id: 'inv-1' }));
 const acquire = vi.fn();
+const postInvoice = vi.fn((..._args: unknown[]) => ok({ id: 'inv-2' }));
 const emptyList = () => ok({ items: [], page: 1, pageSize: 50, total: 0 });
 
 vi.mock('@erp/api-client', async (original) => ({
@@ -162,6 +164,7 @@ vi.mock('@erp/api-client', async (original) => ({
   documentLocksControllerAcquire: (...args: unknown[]) => acquire(...args),
   documentLocksControllerHeartbeat: () => ok({}),
   documentLocksControllerRelease: () => ok({}),
+  purchasesControllerPostInvoice: (...args: unknown[]) => postInvoice(...args),
   purchasesControllerListReturns: () => emptyList(),
   warehousesControllerList: () => ok([]),
   settingsControllerListTaxCategories: () => ok([]),
@@ -184,7 +187,7 @@ beforeEach(() => {
   session.permissions = ['purchase.manage', 'purchase.approve'];
   invoiceDetail = ORDER_DRAFT;
   acquire.mockReset().mockResolvedValue(ok({}));
-  for (const mock of [listInvoices, getInvoice, approvePrice]) mock.mockClear();
+  for (const mock of [listInvoices, getInvoice, approvePrice, postInvoice]) mock.mockClear();
 });
 afterEach(() => {
   act(() => root?.unmount());
@@ -260,6 +263,25 @@ describe('PurchasesPage: approve the price difference of a bill', () => {
     act(() => row.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!.click());
     await settle();
     expect([...host.querySelectorAll<HTMLInputElement>('input')].some((input) => input.value === '3')).toBe(true);
+  });
+
+  it('shows a fiscal-period error and clears the Post loading state', async () => {
+    postInvoice.mockRejectedValue(
+      new ApiError(409, 'FISCAL_PERIOD_MISSING', 'No fiscal period covers 2026-12-04', { date: '2026-12-04' }),
+    );
+    await mount();
+    await openInvoice('PI-2');
+    const post = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+      button.textContent?.includes(i18n.t('common.post')),
+    )!;
+    act(() => post.click());
+    await settle(50);
+    act(() => confirmOk().click());
+    await settle();
+
+    expect(postInvoice).toHaveBeenCalledTimes(1);
+    expect(bodyText()).toContain(i18n.t('errors.FISCAL_PERIOD_MISSING', { year: '2026', date: '04/12/2026' }));
+    expect(post!.classList.contains('ant-btn-loading')).toBe(false);
   });
 
   it('shows the approve button to an approver on a draft with lines above the order', async () => {

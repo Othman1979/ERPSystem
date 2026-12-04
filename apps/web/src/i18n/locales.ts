@@ -2522,6 +2522,8 @@ export const ar = {
     FISCAL_PERIOD_MISSING:
       'لا توجد سنة مالية تغطي تاريخ المستند. أنشئ السنة المالية من المحاسبة ← السنوات المالية',
     PERIOD_CLOSED: 'الفترة المالية مغلقة',
+    FISCAL_PERIOD_MISSING:
+      'لم تُعرَّف السنة المالية {{year}} التي تغطي تاريخ المستند {{date}}. أنشئها من المحاسبة ← السنوات المالية',
     YEAR_HAS_DRAFTS: 'لا يمكن إقفال السنة قبل ترحيل مستنداتها المسودة أو حذفها',
     BANK_STATEMENT_NOT_DRAFT: 'كشف البنك مسوّى؛ أعد فتحه أولاً',
     BANK_STATEMENT_DRAFT_EXISTS: 'للحساب البنكي كشف مسودة؛ أكمله أو احذفه أولاً',
@@ -5182,6 +5184,8 @@ export const en: typeof ar = {
     FISCAL_PERIOD_MISSING:
       'No fiscal year covers the document date. Create it in Accounting → Fiscal Years',
     PERIOD_CLOSED: 'Fiscal period is closed',
+    FISCAL_PERIOD_MISSING:
+      'Fiscal year {{year}} is not defined for the document date {{date}}. Create it from Accounting → Fiscal years',
     YEAR_HAS_DRAFTS: 'Draft documents must be posted or removed before the year can close',
     BANK_STATEMENT_NOT_DRAFT: 'The bank statement is reconciled; reopen it first',
     BANK_STATEMENT_DRAFT_EXISTS: 'The bank account already has a draft statement',

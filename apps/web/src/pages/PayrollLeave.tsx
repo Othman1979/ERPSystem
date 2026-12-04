@@ -91,7 +91,7 @@ function RequestsTab() {
       setFormOpen(false);
       invalidate();
     },
-    onError: () => message.error(t('payroll.saveError')),
+    onError: () => void message.error(t('payroll.saveError')),
   });
   const action = useMutation({
     mutationFn: async ({ id, action: actionName }: { id: string; action: 'approve' | 'reject' | 'cancel' }) => {
@@ -101,7 +101,7 @@ function RequestsTab() {
       return leaveControllerCancel(id, options);
     },
     onSuccess: invalidate,
-    onError: () => message.error(t('payroll.saveError')),
+    onError: () => void message.error(t('payroll.saveError')),
   });
   const selectedType = (types.data as LeaveTypeResponseDto[] | undefined)?.find((type) => type.id === watchedType);
   const rows = requests.data as LeaveRequestResponseDto[] | undefined;
@@ -212,7 +212,7 @@ function BalancesTab() {
       setOpen(false);
       form.resetFields();
     },
-    onError: () => message.error(t('payroll.saveError')),
+    onError: () => void message.error(t('payroll.saveError')),
   });
   return <>
     <ReportCriteria
@@ -298,19 +298,19 @@ export function LeaveSettingsPanel() {
       nameEn: values.nameEn as string | undefined,
     }),
     onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['payroll', 'holidays'] }); setHolidayOpen(false); holidayForm.resetFields(); },
-    onError: () => message.error(t('payroll.saveError')),
+    onError: () => void message.error(t('payroll.saveError')),
   });
   const saveType = useMutation({
     mutationFn: async (values: Record<string, unknown>) => editing
       ? leaveControllerUpdateType(editing.id, leaveTypeUpdatePayload(values) as never)
       : leaveControllerCreateType(values as never),
     onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['payroll', 'leaveTypes'] }); setTypeOpen(false); setEditing(undefined); typeForm.resetFields(); },
-    onError: () => message.error(t('payroll.saveError')),
+    onError: () => void message.error(t('payroll.saveError')),
   });
   const deleteHoliday = useMutation({
     mutationFn: (id: string) => leaveControllerDeleteHoliday(id),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['payroll', 'holidays'] }),
-    onError: () => message.error(t('payroll.saveError')),
+    onError: () => void message.error(t('payroll.saveError')),
   });
   const openType = (type?: LeaveTypeResponseDto) => {
     setEditing(type);

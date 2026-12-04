@@ -311,7 +311,7 @@ function VoucherView({
       void invalidateManufacturing(queryClient, { stock: true });
       onOpen(res.data.id);
     },
-    onError: (err) => apiMessage.error(apiErrorText(t, err)),
+    onError: (err) => void apiMessage.error(apiErrorText(t, err)),
   });
 
   const columns: ColumnsType<ProductionVoucherLineDetailDto> = [
