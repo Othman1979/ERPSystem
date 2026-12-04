@@ -120,7 +120,7 @@ export class WarehousesService {
       // The plan check locks the tenant row, so it and the insert share one transaction.
       const wh = await db.$transaction(async (tx) => {
         await this.planLimits.assertWarehouseSlotAvailable(tx);
-        const code = dto.code?.trim() ? dto.code : await this.codeSequences.next(tx, 'WAREHOUSE');
+        const code = dto.code?.trim() ? dto.code : await this.codeSequences.next(tx, tenantId, companyId, 'WAREHOUSE');
         return tx.warehouse.create({
           data: {
             tenantId,

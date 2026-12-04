@@ -53,7 +53,9 @@ export class CostCentersService {
             const parent = await this.lockRow(tx, tenantId, companyId, parentId);
             assertCanTakeChild(parent, await this.usageRegistry.usage(tx, parentId));
           }
-          const code = dto.code?.trim() ? dto.code : await this.codeSequences.next(tx, 'COST_CENTER');
+          const code = dto.code?.trim()
+            ? dto.code
+            : await this.codeSequences.next(tx, tenantId, companyId, 'COST_CENTER');
           const row = await tx.costCenter.create({
             data: {
               tenantId,

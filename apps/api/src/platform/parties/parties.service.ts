@@ -171,7 +171,12 @@ export class PartiesService {
     const created = await db.$transaction(async (tx) => {
       const code = dto.code?.trim()
         ? dto.code
-        : await this.codeSequences.next(tx, dto.partyType === 'SUPPLIER' ? 'SUPPLIER' : 'CUSTOMER');
+        : await this.codeSequences.next(
+            tx,
+            tenantId,
+            companyId,
+            dto.partyType === 'SUPPLIER' ? 'SUPPLIER' : 'CUSTOMER',
+          );
       return tx.party.create({
         data: {
           tenantId,

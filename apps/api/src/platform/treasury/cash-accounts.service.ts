@@ -41,7 +41,7 @@ export class CashAccountsService {
     // No branch = every branch (the box is not restricted, as for documents).
     const branchId = dto.branchId != null ? await this.assertBoxBranch(db, companyId, dto.branchId) : null;
     const created = await db.$transaction(async (tx) => {
-      const code = dto.code?.trim() ? dto.code : await this.codeSequences.next(tx, 'CASH_BOX');
+      const code = dto.code?.trim() ? dto.code : await this.codeSequences.next(tx, tenantId, companyId, 'CASH_BOX');
       return tx.cashBox.create({
         data: {
           tenantId,

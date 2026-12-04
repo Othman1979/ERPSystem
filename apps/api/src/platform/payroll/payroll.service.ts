@@ -177,7 +177,7 @@ export class PayrollService {
     this.canManage();
     const { tenantId, companyId, db } = this.context();
     return db.$transaction(async (tx) => {
-      const code = dto.code?.trim() ? dto.code : await this.codeSequences.next(tx, 'EMPLOYEE');
+      const code = dto.code?.trim() ? dto.code : await this.codeSequences.next(tx, tenantId, companyId, 'EMPLOYEE');
       return tx.employee.create({
         data: {
           tenantId,

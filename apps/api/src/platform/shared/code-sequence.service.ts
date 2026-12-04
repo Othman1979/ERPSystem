@@ -50,8 +50,12 @@ export class CodeSequenceService {
     private readonly audit: AuditService,
   ) {}
 
-  async next(tx: Prisma.TransactionClient, entityType: CodeSequenceEntityType): Promise<string> {
-    const { tenantId, companyId } = await this.context();
+  async next(
+    tx: Prisma.TransactionClient,
+    tenantId: bigint,
+    companyId: bigint,
+    entityType: CodeSequenceEntityType,
+  ): Promise<string> {
     const sequence = await this.ensureSequence(tx, tenantId, companyId, entityType);
     let nextNumber = sequence.nextNumber;
 

@@ -229,7 +229,7 @@ export class CatalogService {
 
     try {
       const item = await db.$transaction(async (tx) => {
-        const code = dto.code?.trim() ? dto.code : await this.codeSequences.next(tx, 'ITEM');
+        const code = dto.code?.trim() ? dto.code : await this.codeSequences.next(tx, tenantId, companyId, 'ITEM');
         const created = await tx.item.create({
           data: {
             tenantId,
