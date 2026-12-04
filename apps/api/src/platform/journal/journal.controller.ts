@@ -10,12 +10,14 @@ import { ErrorCode } from '../../common/errors/error-codes.js';
 import { ParseIdPipe } from '../../common/pipes/parse-id.pipe.js';
 import {
   CostCenterStatementQueryDto,
+  CreateJournalVoucherKindDto,
   CreateJournalEntryDto,
   CreateOpeningEntryDto,
   ListJournalEntriesQueryDto,
   ReportQueryDto,
   ReverseJournalEntryDto,
   StatementQueryDto,
+  UpdateJournalVoucherKindDto,
   UnpostJournalEntryDto,
 } from './dto/journal.dto.js';
 import {
@@ -23,6 +25,7 @@ import {
   GeneralLedgerPageDto,
   JournalEntryDetailDto,
   JournalEntryListItemDto,
+  JournalVoucherKindDto,
   PartyStatementPageDto,
   REPORT_FILE_TYPES,
   TrialBalanceDto,
@@ -44,6 +47,27 @@ export class JournalController {
     private readonly parties: PartiesService,
     private readonly costCenters: CostCentersService,
   ) {}
+
+  @Get('journal-voucher-kinds')
+  @RequirePermission(PERMISSIONS.TENANT_READ)
+  @ApiOkResponse({ type: JournalVoucherKindDto, isArray: true })
+  listVoucherKinds() {
+    return this.journal.listVoucherKinds();
+  }
+
+  @Post('journal-voucher-kinds')
+  @RequirePermission(PERMISSIONS.SETTINGS_MANAGE)
+  @ApiCreatedResponse({ type: JournalVoucherKindDto })
+  createVoucherKind(@Body() dto: CreateJournalVoucherKindDto) {
+    return this.journal.createVoucherKind(dto);
+  }
+
+  @Put('journal-voucher-kinds/:id')
+  @RequirePermission(PERMISSIONS.SETTINGS_MANAGE)
+  @ApiOkResponse({ type: JournalVoucherKindDto })
+  updateVoucherKind(@Param('id', ParseIdPipe) id: string, @Body() dto: UpdateJournalVoucherKindDto) {
+    return this.journal.updateVoucherKind(BigInt(id), dto);
+  }
 
   /** Numbered page `{ items, page, pageSize, total }` (ADR-022, LEDGER-08), the caller's branches only. */
   @Get('journal-entries')

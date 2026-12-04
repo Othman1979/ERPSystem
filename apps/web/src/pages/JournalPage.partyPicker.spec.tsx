@@ -89,6 +89,11 @@ vi.mock('@erp/api-client', async (original) => ({
   accountingControllerCreateAccount: (...args: unknown[]) => createAccount(...args),
   accountingControllerListMappings: () => listMappings(),
   journalControllerList: () => ok({ items: listEntries.value, total: listEntries.value.length, page: 1, pageSize: 25 }),
+  journalControllerListVoucherKinds: () => ok([
+    { id: null, code: 'JOURNAL', nameAr: 'قيد يومية', nameEn: 'Journal entry', isSystem: true, isActive: true },
+    { id: '77', code: 'ADJ', nameAr: 'تسوية', nameEn: 'Adjustment', isSystem: false, isActive: true },
+    { id: '78', code: 'OLD', nameAr: 'قديم', nameEn: 'Inactive kind', isSystem: false, isActive: false },
+  ]),
   journalControllerGet: () => ok(entryDetail.value),
   documentLocksControllerAcquire: (...args: unknown[]) => lockAcquire(...args),
   documentLocksControllerForceRelease: (...args: unknown[]) => lockForceRelease(...args),
@@ -267,6 +272,24 @@ describe('JournalPage: party picker on control-account lines (D-2)', () => {
     await settle(50);
     expect(createDraft).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain(i18n.t('journal.oneSide', { line: 1 }));
+  });
+});
+
+describe('JournalPage custom voucher kinds', () => {
+  it('offers active custom kinds and sends the selected kind with a new journal draft', async () => {
+    await openNewEntry();
+    const voucherType = host.querySelector<HTMLInputElement>('.doc-fields .ant-select input');
+    expect(voucherType).not.toBeNull();
+    await pick(voucherType!, 'Adjustment');
+    expect(document.body.textContent).not.toContain('Inactive kind');
+    await pick(field('journal.account', 0)!, '1101');
+    type(field('journal.debit', 0)!, '10');
+    await pick(field('journal.account', 1)!, '4101');
+    type(field('journal.credit', 1)!, '10');
+    clickSave();
+    await settle(50);
+    expect(createDraft).toHaveBeenCalledTimes(1);
+    expect(createDraft.mock.calls[0][0]).toMatchObject({ voucherType: 'JOURNAL', voucherKindId: '77' });
   });
 });
 

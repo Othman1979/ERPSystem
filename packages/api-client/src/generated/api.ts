@@ -999,6 +999,74 @@ export interface UpdateCompanyEntryDto {
   isActive?: boolean;
 }
 
+export interface JournalVoucherKindDto {
+  /** @nullable */
+  id: string | null;
+  code: string;
+  nameAr: string;
+  /** @nullable */
+  nameEn: string | null;
+  /** @nullable */
+  prefix: string | null;
+  /** @nullable */
+  startNumber: number | null;
+  /** @nullable */
+  padding: number | null;
+  isActive: boolean;
+  isSystem: boolean;
+  usedCount: number;
+}
+
+export interface CreateJournalVoucherKindDto {
+  code: string;
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  nameAr: string;
+  /**
+     * @maxLength 100
+     * @nullable
+     */
+  nameEn?: string | null;
+  prefix: string;
+  /**
+     * @minimum 1
+     * @maximum 2147483647
+     */
+  startNumber: number;
+  /**
+     * @minimum 1
+     * @maximum 10
+     */
+  padding: number;
+}
+
+export interface UpdateJournalVoucherKindDto {
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  nameAr: string;
+  /**
+     * @maxLength 100
+     * @nullable
+     */
+  nameEn?: string | null;
+  isActive: boolean;
+  prefix?: string;
+  /**
+     * @minimum 1
+     * @maximum 2147483647
+     */
+  startNumber?: number;
+  /**
+     * @minimum 1
+     * @maximum 10
+     */
+  padding?: number;
+}
+
 export type JournalPostingKind = typeof JournalPostingKind[keyof typeof JournalPostingKind];
 
 
@@ -1034,6 +1102,14 @@ export interface JournalEntryReversalRefDto {
   entryNo: string | null;
 }
 
+export interface JournalVoucherKindRefDto {
+  id: string;
+  code: string;
+  nameAr: string;
+  /** @nullable */
+  nameEn: string | null;
+}
+
 export type JournalEntryListItemDtoDescriptionParams = { [key: string]: unknown } | unknown[] | string | number | boolean | null;
 
 export interface JournalEntryListItemDto {
@@ -1052,6 +1128,8 @@ export interface JournalEntryListItemDto {
   sourceId: string | null;
   postingKind: JournalPostingKind;
   voucherType: JournalVoucherType;
+  /** @nullable */
+  voucherKindId: string | null;
   status: JournalEntryStatus;
   /** @nullable */
   description: string | null;
@@ -1073,6 +1151,8 @@ export interface JournalEntryListItemDto {
   updatedAt: string;
   _count: JournalEntryCountDto;
   reversals: JournalEntryReversalRefDto[];
+  /** @nullable */
+  voucherKind: JournalVoucherKindRefDto | null;
 }
 
 export interface JournalEntryListItemDtoPage {
@@ -1129,6 +1209,8 @@ export const CreateJournalEntryDtoVoucherType = {
 } as const;
 
 export interface CreateJournalEntryDto {
+  /** @nullable */
+  voucherKindId?: string | null;
   entryDate: string;
   /** JOURNAL = plain journal; RECEIPT/PAYMENT = cash-bank vouchers (سند قبض/صرف). */
   voucherType?: CreateJournalEntryDtoVoucherType;
@@ -1218,6 +1300,8 @@ export interface JournalEntryDetailDto {
   sourceId: string | null;
   postingKind: JournalPostingKind;
   voucherType: JournalVoucherType;
+  /** @nullable */
+  voucherKindId: string | null;
   status: JournalEntryStatus;
   /** @nullable */
   description: string | null;
@@ -1237,6 +1321,8 @@ export interface JournalEntryDetailDto {
   postedBy: string | null;
   createdAt: string;
   updatedAt: string;
+  /** @nullable */
+  voucherKind: JournalVoucherKindRefDto | null;
   /** Ordered by lineNo. */
   lines: JournalEntryLineDto[];
   /** @nullable */
@@ -11200,6 +11286,7 @@ export type JournalControllerListParams = {
   sort?: JournalControllerListSort;
   status?: JournalControllerListStatus;
   voucherType?: JournalControllerListVoucherType;
+  voucherKindId?: string;
   /** MANUAL_JOURNAL or OPENING_ENTRY (the opening balances screen). */
   sourceType?: JournalControllerListSourceType;
   from?: string;
@@ -15600,6 +15687,149 @@ return apiFetch<companiesControllerUpdateResponseSuccess>(getCompaniesController
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(updateCompanyEntryDto)
+  }
+);}
+
+
+
+export type journalControllerListVoucherKindsResponse200 = {
+  data: JournalVoucherKindDto[]
+  status: 200
+}
+
+export type journalControllerListVoucherKindsResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type journalControllerListVoucherKindsResponseSuccess = (journalControllerListVoucherKindsResponse200) & {
+  headers: Headers;
+};
+export type journalControllerListVoucherKindsResponseError = (journalControllerListVoucherKindsResponseDefault) & {
+  headers: Headers;
+};
+
+export const getJournalControllerListVoucherKindsUrl = () => {
+
+
+
+
+  return `/api/v1/journal-voucher-kinds`
+}
+
+export const journalControllerListVoucherKinds = async ( options?: Parameters<typeof apiFetch>[1]): Promise<journalControllerListVoucherKindsResponseSuccess> => {
+
+  return apiFetch<journalControllerListVoucherKindsResponseSuccess>(getJournalControllerListVoucherKindsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type journalControllerCreateVoucherKindResponse201 = {
+  data: JournalVoucherKindDto
+  status: 201
+}
+
+export type journalControllerCreateVoucherKindResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type journalControllerCreateVoucherKindResponseSuccess = (journalControllerCreateVoucherKindResponse201) & {
+  headers: Headers;
+};
+export type journalControllerCreateVoucherKindResponseError = (journalControllerCreateVoucherKindResponseDefault) & {
+  headers: Headers;
+};
+
+export const getJournalControllerCreateVoucherKindUrl = () => {
+
+
+
+
+  return `/api/v1/journal-voucher-kinds`
+}
+
+export const journalControllerCreateVoucherKind = async (createJournalVoucherKindDto: CreateJournalVoucherKindDto, options?: Parameters<typeof apiFetch>[1]): Promise<journalControllerCreateVoucherKindResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<journalControllerCreateVoucherKindResponseSuccess>(getJournalControllerCreateVoucherKindUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createJournalVoucherKindDto)
+  }
+);}
+
+
+
+export type journalControllerUpdateVoucherKindResponse200 = {
+  data: JournalVoucherKindDto
+  status: 200
+}
+
+export type journalControllerUpdateVoucherKindResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type journalControllerUpdateVoucherKindResponseSuccess = (journalControllerUpdateVoucherKindResponse200) & {
+  headers: Headers;
+};
+export type journalControllerUpdateVoucherKindResponseError = (journalControllerUpdateVoucherKindResponseDefault) & {
+  headers: Headers;
+};
+
+export const getJournalControllerUpdateVoucherKindUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/journal-voucher-kinds/${id}`
+}
+
+export const journalControllerUpdateVoucherKind = async (id: string,
+    updateJournalVoucherKindDto: UpdateJournalVoucherKindDto, options?: Parameters<typeof apiFetch>[1]): Promise<journalControllerUpdateVoucherKindResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<journalControllerUpdateVoucherKindResponseSuccess>(getJournalControllerUpdateVoucherKindUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateJournalVoucherKindDto)
   }
 );}
 

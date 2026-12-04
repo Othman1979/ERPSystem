@@ -14,10 +14,12 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { PartiesService } from '../parties/parties.service.js';
 import { POSTING_TX_OPTIONS } from '../../prisma/transaction-options.js';
 import {
+  CreateJournalVoucherKindDto,
   CreateJournalEntryDto,
   CreateOpeningEntryDto,
   type ListJournalEntriesQueryDto,
   ReverseJournalEntryDto,
+  UpdateJournalVoucherKindDto,
   UnpostJournalEntryDto,
 } from './dto/journal.dto.js';
 import {
@@ -35,6 +37,16 @@ import { DocumentLocksService } from '../document-locks/document-locks.service.j
 
 const MANUAL_SOURCE = 'MANUAL_JOURNAL';
 const OPENING_SOURCE = 'OPENING_ENTRY';
+const SYSTEM_VOUCHER_KINDS = [
+  { code: 'JOURNAL', nameAr: 'قيد يومية', nameEn: 'Journal' },
+  { code: 'RECEIPT_VOUCHER', nameAr: 'سند قبض', nameEn: 'Receipt voucher' },
+  { code: 'PAYMENT_VOUCHER', nameAr: 'سند صرف', nameEn: 'Payment voucher' },
+] as const;
+const RESERVED_VOUCHER_KIND_CODES = new Set([
+  ...SYSTEM_VOUCHER_KINDS.map(({ code }) => code),
+  'OPENING',
+  'CLOSING',
+]);
 
 function isRetryable(err: unknown): boolean {
   const code = (err as { code?: string }).code;
@@ -95,6 +107,194 @@ export class JournalService implements OnModuleInit {
         yearClosingDraftText(row.description),
       ));
     });
+  }
+
+  async listVoucherKinds() {
+    const { tenantId, db } = this.tenant();
+    const companyId = await this.companyId(db);
+    const [customKinds, customCounts, systemCounts] = await Promise.all([
+      db.journalVoucherKind.findMany({
+        where: { tenantId, companyId },
+        orderBy: { code: 'asc' },
+      }),
+      db.journalEntry.groupBy({
+        by: ['voucherKindId'],
+        where: { tenantId, companyId, voucherKindId: { not: null } },
+        _count: { _all: true },
+      }),
+      db.journalEntry.groupBy({
+        by: ['voucherType'],
+        where: { tenantId, companyId, voucherKindId: null },
+        _count: { _all: true },
+      }),
+    ]);
+    const countByKind = new Map(
+      customCounts.map((row) => [row.voucherKindId!.toString(), row._count._all]),
+    );
+    const countByType = new Map(systemCounts.map((row) => [row.voucherType, row._count._all]));
+    return [
+      ...SYSTEM_VOUCHER_KINDS.map((kind) => ({
+        id: null,
+        ...kind,
+        prefix: null,
+        startNumber: null,
+        padding: null,
+        isActive: true,
+        isSystem: true,
+        usedCount: countByType.get(kind.code) ?? 0,
+      })),
+      ...customKinds.map((kind) => ({
+        id: kind.id,
+        code: kind.code,
+        nameAr: kind.nameAr,
+        nameEn: kind.nameEn,
+        prefix: kind.prefix,
+        startNumber: kind.startNumber,
+        padding: kind.padding,
+        isActive: kind.isActive,
+        isSystem: false,
+        usedCount: countByKind.get(kind.id.toString()) ?? 0,
+      })),
+    ];
+  }
+
+  async createVoucherKind(dto: CreateJournalVoucherKindDto) {
+    const { tenantId, db } = this.tenant();
+    const companyId = await this.companyId(db);
+    if (RESERVED_VOUCHER_KIND_CODES.has(dto.code)) {
+      throw new DomainError(ErrorCode.CONFLICT, 'Voucher kind code is reserved', { field: 'code' });
+    }
+    try {
+      return await db.$transaction(async (tx) => {
+        const kind = await tx.journalVoucherKind.create({
+          data: {
+            tenantId,
+            companyId,
+            code: dto.code,
+            nameAr: dto.nameAr,
+            nameEn: dto.nameEn ?? null,
+            prefix: dto.prefix,
+            startNumber: dto.startNumber,
+            padding: dto.padding,
+            createdBy: this.userId() ?? null,
+          },
+        });
+        await this.audit.log({
+          action: 'journal_voucher_kind.create',
+          entityType: 'journal_voucher_kind',
+          entityId: kind.id,
+          after: {
+            code: kind.code,
+            nameAr: kind.nameAr,
+            nameEn: kind.nameEn,
+            prefix: kind.prefix,
+            startNumber: kind.startNumber,
+            padding: kind.padding,
+            isActive: kind.isActive,
+          },
+        }, tx);
+        return {
+          id: kind.id,
+          code: kind.code,
+          nameAr: kind.nameAr,
+          nameEn: kind.nameEn,
+          prefix: kind.prefix,
+          startNumber: kind.startNumber,
+          padding: kind.padding,
+          isActive: kind.isActive,
+          isSystem: false,
+          usedCount: 0,
+        };
+      }, POSTING_TX_OPTIONS);
+    } catch (error) {
+      if ((error as { code?: string }).code === 'P2002') {
+        throw new DomainError(ErrorCode.DUPLICATE_CODE, 'Voucher kind code already exists', {
+          field: 'code',
+          code: dto.code,
+        });
+      }
+      throw error;
+    }
+  }
+
+  async updateVoucherKind(id: bigint, dto: UpdateJournalVoucherKindDto) {
+    const { tenantId, db } = this.tenant();
+    const companyId = await this.companyId(db);
+    const result = await db.$transaction(async (tx) => {
+      const locked = (await tx.$queryRaw`
+        SELECT id FROM journal_voucher_kinds
+        WHERE tenant_id = ${tenantId} AND company_id = ${companyId} AND id = ${id}
+        FOR UPDATE
+      `) as { id: bigint }[];
+      if (!locked[0]) throw DomainError.notFound('JournalVoucherKind', id.toString());
+      const before = await tx.journalVoucherKind.findFirst({
+        where: { tenantId, companyId, id },
+      });
+      if (!before) throw DomainError.notFound('JournalVoucherKind', id.toString());
+      const usedCount = await tx.journalEntry.count({
+        where: { tenantId, companyId, voucherKindId: id },
+      });
+      if (usedCount > 0 && dto.prefix !== undefined && dto.prefix !== before.prefix) {
+        throw new DomainError(ErrorCode.CONFLICT, 'A used voucher kind prefix cannot be changed', {
+          field: 'prefix',
+        });
+      }
+      if (usedCount > 0 && dto.startNumber !== undefined && dto.startNumber !== before.startNumber) {
+        throw new DomainError(ErrorCode.CONFLICT, 'A used voucher kind start number cannot be changed', {
+          field: 'startNumber',
+        });
+      }
+      if (usedCount > 0 && dto.padding !== undefined && dto.padding !== before.padding) {
+        throw new DomainError(ErrorCode.CONFLICT, 'A used voucher kind padding cannot be changed', {
+          field: 'padding',
+        });
+      }
+      const updated = await tx.journalVoucherKind.update({
+        where: { id },
+        data: {
+          nameAr: dto.nameAr,
+          nameEn: dto.nameEn === undefined ? before.nameEn : dto.nameEn,
+          isActive: dto.isActive,
+          prefix: dto.prefix ?? before.prefix,
+          startNumber: dto.startNumber ?? before.startNumber,
+          padding: dto.padding ?? before.padding,
+        },
+      });
+      await this.audit.log({
+        action: 'journal_voucher_kind.update',
+        entityType: 'journal_voucher_kind',
+        entityId: id,
+        before: {
+          nameAr: before.nameAr,
+          nameEn: before.nameEn,
+          prefix: before.prefix,
+          startNumber: before.startNumber,
+          padding: before.padding,
+          isActive: before.isActive,
+        },
+        after: {
+          nameAr: updated.nameAr,
+          nameEn: updated.nameEn,
+          prefix: updated.prefix,
+          startNumber: updated.startNumber,
+          padding: updated.padding,
+          isActive: updated.isActive,
+        },
+      }, tx);
+      return { updated, usedCount };
+    }, POSTING_TX_OPTIONS);
+    return {
+      id: result.updated.id,
+      code: result.updated.code,
+      nameAr: result.updated.nameAr,
+      nameEn: result.updated.nameEn,
+      prefix: result.updated.prefix,
+      startNumber: result.updated.startNumber,
+      padding: result.updated.padding,
+      isActive: result.updated.isActive,
+      isSystem: false,
+      usedCount: result.usedCount,
+    };
   }
 
   /**
@@ -226,6 +426,19 @@ export class JournalService implements OnModuleInit {
     return ClsServiceManager.getClsService<RequestContext>().get('userId');
   }
 
+  private async assertActiveVoucherKind(
+    tx: Prisma.TransactionClient,
+    tenantId: bigint,
+    companyId: bigint,
+    id: bigint,
+  ): Promise<void> {
+    const kind = await tx.journalVoucherKind.findFirst({
+      where: { tenantId, companyId, id, isActive: true },
+      select: { id: true },
+    });
+    if (!kind) throw DomainError.notFound('JournalVoucherKind', id.toString());
+  }
+
   /**
    * One numbered page of journal entries (ADR-022, LEDGER-08): the caller's
    * branches only (ADR-003 §10), newest first unless `sort` says otherwise.
@@ -243,6 +456,7 @@ export class JournalService implements OnModuleInit {
       ...(allBranches ? {} : { isClosing: false }),
       ...(query.status ? { status: query.status } : {}),
       ...(query.voucherType ? { voucherType: query.voucherType } : {}),
+      ...(query.voucherKindId ? { voucherKindId: BigInt(query.voucherKindId) } : {}),
       ...(query.sourceType ? { sourceType: query.sourceType } : {}),
       ...(query.from || query.to
         ? {
@@ -269,7 +483,10 @@ export class JournalService implements OnModuleInit {
           where,
           orderBy,
           // reversals: lets the list tag reversed entries.
-          include: { reversals: { select: { id: true, entryNo: true } } },
+          include: {
+            voucherKind: { select: { id: true, code: true, nameAr: true, nameEn: true } },
+            reversals: { select: { id: true, entryNo: true } },
+          },
           ...window,
         });
         // Line counts of this page only (the `_count` include took ~3.4 s on 750k lines, Wave 4A).
@@ -308,6 +525,7 @@ export class JournalService implements OnModuleInit {
             account: { select: { id: true, code: true, nameAr: true, nameEn: true } },
           },
         },
+        voucherKind: { select: { id: true, code: true, nameAr: true, nameEn: true } },
         reversalOf: { select: { id: true, entryNo: true, entryDate: true } },
         reversals: { select: { id: true, entryNo: true, entryDate: true, status: true } },
       },
@@ -327,9 +545,19 @@ export class JournalService implements OnModuleInit {
     const { tenantId, db } = this.tenant();
     const companyId = await this.companyId(db);
     const branchId = currentBranchId();
+    const voucherKindId = dto.voucherKindId ? BigInt(dto.voucherKindId) : null;
+    const voucherType = dto.voucherType ?? 'JOURNAL';
+    if (voucherKindId !== null && voucherType !== 'JOURNAL') {
+      throw new DomainError(ErrorCode.VALIDATION, 'A custom voucher kind requires voucherType JOURNAL', {
+        field: 'voucherType',
+      });
+    }
     await this.assertAccountsExist(db, companyId, dto.lines);
 
     const entry = await db.$transaction(async (tx) => {
+      if (voucherKindId !== null) {
+        await this.assertActiveVoucherKind(tx, tenantId, companyId, voucherKindId);
+      }
       await this.assertParties(tx, companyId, dto.lines);
       await this.assertCostCenters(tx, tenantId, companyId, dto.lines);
       const created = await tx.journalEntry.create({
@@ -340,7 +568,8 @@ export class JournalService implements OnModuleInit {
           branchId,
           entryDate: new Date(dto.entryDate),
           sourceType: MANUAL_SOURCE,
-          voucherType: dto.voucherType ?? 'JOURNAL',
+          voucherType,
+          voucherKindId,
           status: 'DRAFT',
           description: dto.description ?? null,
         },
@@ -389,7 +618,7 @@ export class JournalService implements OnModuleInit {
     await this.withRetry(() =>
       db.$transaction(async (tx) => {
         const rows = (await tx.$queryRaw`
-          SELECT id, status, source_type, branch_id, voucher_type
+          SELECT id, status, source_type, branch_id, voucher_type, voucher_kind_id, entry_no
           FROM journal_entries
           WHERE tenant_id = ${tenantId} ${currentCompanySqlFilter()} AND id = ${id}
           FOR UPDATE
@@ -399,6 +628,8 @@ export class JournalService implements OnModuleInit {
           source_type: string;
           branch_id: bigint | null;
           voucher_type: 'JOURNAL' | 'RECEIPT_VOUCHER' | 'PAYMENT_VOUCHER';
+          voucher_kind_id: bigint | null;
+          entry_no: string | null;
         }[];
         const entry = rows[0];
         if (!entry) throw DomainError.notFound('JournalEntry', id.toString());
@@ -412,6 +643,25 @@ export class JournalService implements OnModuleInit {
             ErrorCode.REVERSE_VIA_DOCUMENT,
             `This entry was generated by ${entry.source_type}; edit that document instead`,
           );
+        }
+        const voucherKindId = dto.voucherKindId === undefined
+          ? entry.voucher_kind_id
+          : dto.voucherKindId === null
+            ? null
+            : BigInt(dto.voucherKindId);
+        if (entry.entry_no !== null && voucherKindId !== entry.voucher_kind_id) {
+          throw new DomainError(ErrorCode.CONFLICT, 'A numbered draft voucher kind cannot be changed', {
+            field: 'voucherKindId',
+          });
+        }
+        if (dto.voucherKindId !== undefined && dto.voucherKindId !== null) {
+          await this.assertActiveVoucherKind(tx, tenantId, companyId, voucherKindId!);
+        }
+        const voucherType = dto.voucherType ?? entry.voucher_type;
+        if (voucherKindId !== null && voucherType !== 'JOURNAL') {
+          throw new DomainError(ErrorCode.VALIDATION, 'A custom voucher kind requires voucherType JOURNAL', {
+            field: 'voucherType',
+          });
         }
         await this.assertParties(tx, companyId, dto.lines);
         await this.assertCostCenters(tx, tenantId, companyId, dto.lines);
@@ -428,7 +678,8 @@ export class JournalService implements OnModuleInit {
           data: {
             entryDate,
             description: dto.description ?? null,
-            voucherType: dto.voucherType ?? entry.voucher_type,
+            voucherType,
+            voucherKindId,
           },
         });
         if (updated.count !== 1) {
@@ -459,6 +710,7 @@ export class JournalService implements OnModuleInit {
           before: {
             entryDate: before.entryDate.toISOString().slice(0, 10),
             description: before.description,
+            voucherKindId: before.voucherKindId?.toString() ?? null,
             lines: before.lines.map((line) => ({
               accountId: line.accountId.toString(),
               debit: line.debit.toString(),
@@ -473,6 +725,7 @@ export class JournalService implements OnModuleInit {
           after: {
             entryDate: dto.entryDate,
             description: dto.description ?? null,
+            voucherKindId: voucherKindId?.toString() ?? null,
             lines: dto.lines,
           },
         }, tx);
@@ -545,7 +798,8 @@ export class JournalService implements OnModuleInit {
       db.$transaction(async (tx) => {
         // Lock the draft row.
         const rows = (await tx.$queryRaw`
-          SELECT id, status, source_type, entry_date, description, branch_id, voucher_type, entry_no, fiscal_period_id
+          SELECT id, status, source_type, entry_date, description, branch_id, voucher_type,
+                 voucher_kind_id, entry_no, fiscal_period_id
           FROM journal_entries
           WHERE tenant_id = ${tenantId} ${currentCompanySqlFilter()} AND id = ${id}
           FOR UPDATE
@@ -557,6 +811,7 @@ export class JournalService implements OnModuleInit {
           description: string | null;
           branch_id: bigint | null;
           voucher_type: 'JOURNAL' | 'RECEIPT_VOUCHER' | 'PAYMENT_VOUCHER';
+          voucher_kind_id: bigint | null;
           entry_no: string | null;
           fiscal_period_id: bigint | null;
         }[];
@@ -628,9 +883,18 @@ export class JournalService implements OnModuleInit {
           : null;
         const keepEntryNo = draft.entry_no !== null
           && previousPeriod?.fiscalYearId === period.fiscalYearId;
+        let documentType = 'JOURNAL_ENTRY';
+        if (!keepEntryNo && draft.voucher_kind_id !== null) {
+          const kind = await tx.journalVoucherKind.findFirst({
+            where: { tenantId, companyId, id: draft.voucher_kind_id },
+            select: { code: true },
+          });
+          if (!kind) throw DomainError.notFound('JournalVoucherKind', draft.voucher_kind_id.toString());
+          documentType = `VK:${kind.code}`;
+        }
         const entryNo = keepEntryNo
           ? draft.entry_no!
-          : await this.posting.allocateEntryNo(tx, tenantId, companyId, 'JOURNAL_ENTRY', entryDate);
+          : await this.posting.allocateEntryNo(tx, tenantId, companyId, documentType, entryDate);
 
         await tx.journalEntry.update({
           where: { id },

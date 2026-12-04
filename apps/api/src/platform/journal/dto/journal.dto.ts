@@ -7,11 +7,15 @@ import {
   IsBoolean,
   IsDateString,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
+  Max,
   Matches,
   MaxLength,
+  Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { ExportQueryDto } from '../../printing/dto/export.dto.js';
@@ -24,6 +28,70 @@ import {
 
 const PARTY_TYPES = ['CUSTOMER', 'SUPPLIER'] as const;
 const VOUCHER_TYPES = ['JOURNAL', 'RECEIPT_VOUCHER', 'PAYMENT_VOUCHER'] as const;
+const VOUCHER_KIND_CODE_PATTERN = /^[A-Z0-9_]{1,20}$/;
+const VOUCHER_KIND_PREFIX_PATTERN = /^[A-Z0-9]{1,10}$/;
+
+export class CreateJournalVoucherKindDto {
+  @IsString()
+  @Matches(VOUCHER_KIND_CODE_PATTERN)
+  code!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(100)
+  nameAr!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  nameEn?: string | null;
+
+  @IsString()
+  @Matches(VOUCHER_KIND_PREFIX_PATTERN)
+  prefix!: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_647)
+  startNumber!: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  padding!: number;
+}
+
+export class UpdateJournalVoucherKindDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(100)
+  nameAr!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  nameEn?: string | null;
+
+  @IsBoolean()
+  isActive!: boolean;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString()
+  @Matches(VOUCHER_KIND_PREFIX_PATTERN)
+  prefix?: string;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_647)
+  startNumber?: number;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  padding?: number;
+}
 
 export class JournalLineDto {
   @IsString()
@@ -71,6 +139,12 @@ export class CreateJournalEntryDto {
   @IsOptional()
   @IsIn(VOUCHER_TYPES)
   voucherType?: (typeof VOUCHER_TYPES)[number];
+
+  @ApiPropertyOptional({ type: 'string', nullable: true })
+  @IsOptional()
+  @IsString()
+  @Matches(ID_PATTERN, { message: 'voucherKindId must be a positive integer id' })
+  voucherKindId?: string | null;
 
   @IsOptional()
   @IsString()
@@ -235,6 +309,12 @@ export class ListJournalEntriesQueryDto extends PageQueryDto {
   @IsOptional()
   @IsIn(VOUCHER_TYPES)
   voucherType?: (typeof VOUCHER_TYPES)[number];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @Matches(ID_PATTERN, { message: 'voucherKindId must be a positive integer id' })
+  voucherKindId?: string;
 
   /** MANUAL_JOURNAL or OPENING_ENTRY (the opening balances screen). */
   @ApiPropertyOptional({ enum: JOURNAL_SOURCES })

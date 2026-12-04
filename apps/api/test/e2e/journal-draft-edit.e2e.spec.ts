@@ -579,4 +579,219 @@ describe('journal unpost refusal guards', () => {
     )) as { after_json: string }[];
     expect(JSON.parse(audit!.after_json)).toMatchObject({ previousEntryNo: entry.entryNo });
   });
+
+  it('lists virtual system kinds and allocates custom numbers without changing JV numbering', async () => {
+    const jv1 = await postManual(tokenA, '2032-02-07', [
+      { accountId: accountsA['5204'], debit: '10.000' },
+      { accountId: accountsA['1101'], credit: '10.000' },
+    ]);
+    expect(jv1.entryNo).toMatch(/^JV-2032-/);
+    const created = h.ok(
+      await h.api().post('/api/v1/journal-voucher-kinds').set(h.auth(tokenA)).send({
+        code: 'ADJ',
+        nameAr: 'تسوية',
+        nameEn: 'Adjustment',
+        prefix: 'ADJ',
+        startNumber: 1,
+        padding: 4,
+      }),
+      201,
+      'create voucher kind',
+    ) as { id: string };
+    const createCustom = async () => h.ok(
+      await h.api().post('/api/v1/journal-entries').set(h.auth(tokenA)).send({
+        entryDate: '2032-03-01',
+        voucherKindId: created.id,
+        lines: [
+          { accountId: accountsA['5204'], debit: '12.000' },
+          { accountId: accountsA['1101'], credit: '12.000' },
+        ],
+      }),
+      201,
+      'create custom-kind draft',
+    ) as { id: string };
+    const first = await createCustom();
+    const posted1 = h.ok(await h.act(tokenA, `journal-entries/${first.id}/post`), 201, 'post first custom') as { entryNo: string };
+    const second = await createCustom();
+    const posted2 = h.ok(await h.act(tokenA, `journal-entries/${second.id}/post`), 201, 'post second custom') as { entryNo: string };
+    expect(posted1.entryNo).toBe('ADJ-2032-0001');
+    expect(posted2.entryNo).toBe('ADJ-2032-0002');
+    const detail = h.ok(await h.get(tokenA, `journal-entries/${first.id}`), 200, 'custom entry detail') as {
+      voucherKind: { id: string; code: string; nameAr: string; nameEn: string | null };
+    };
+    expect(detail.voucherKind).toMatchObject({ id: created.id, code: 'ADJ', nameAr: 'تسوية', nameEn: 'Adjustment' });
+    const filtered = h.ok(
+      await h.get(tokenA, `journal-entries?voucherKindId=${created.id}`),
+      200,
+      'filter by voucher kind',
+    ) as { items: { id: string }[] };
+    expect(filtered.items.map((row) => row.id)).toEqual(expect.arrayContaining([first.id, second.id]));
+    const kinds = h.ok(await h.get(tokenA, 'journal-voucher-kinds'), 200, 'list voucher kinds') as {
+      code: string; isSystem: boolean; usedCount: number;
+    }[];
+    expect(kinds.filter((row) => row.isSystem).map((row) => row.code)).toEqual(
+      expect.arrayContaining(['JOURNAL', 'RECEIPT_VOUCHER', 'PAYMENT_VOUCHER']),
+    );
+    expect(kinds.find((row) => row.code === 'ADJ')).toMatchObject({ isSystem: false, usedCount: 2 });
+    const jv2 = await postManual(tokenA, '2032-02-08', [
+      { accountId: accountsA['5204'], debit: '10.000' },
+      { accountId: accountsA['1101'], credit: '10.000' },
+    ]);
+    expect(Number(jv2.entryNo.slice(-6))).toBe(Number(jv1.entryNo.slice(-6)) + 1);
+    const [audit] = (await boot.db.query(
+      `SELECT action FROM audit_logs WHERE tenant_id = ? AND action = 'journal_voucher_kind.create' AND entity_id = ?`,
+      [tenantId, created.id],
+    )) as { action: string }[];
+    expect(audit?.action).toBe('journal_voucher_kind.create');
+  });
+
+  it('supports configured starts, audits updates, and prevents edits to used numbering fields', async () => {
+    const kind = h.ok(
+      await h.api().post('/api/v1/journal-voucher-kinds').set(h.auth(tokenA)).send({
+        code: 'START50', nameAr: 'خمسون', prefix: 'ST', startNumber: 50, padding: 4,
+      }),
+      201,
+      'create start-at-50 kind',
+    ) as { id: string };
+    const draft = h.ok(
+      await h.api().post('/api/v1/journal-entries').set(h.auth(tokenA)).send({
+        entryDate: '2032-04-01',
+        voucherKindId: kind.id,
+        lines: [
+          { accountId: accountsA['5204'], debit: '18.000' },
+          { accountId: accountsA['1101'], credit: '18.000' },
+        ],
+      }),
+      201,
+      'create start-at-50 draft',
+    ) as { id: string };
+    expect((h.ok(await h.act(tokenA, `journal-entries/${draft.id}/post`), 201, 'post start-at-50') as { entryNo: string }).entryNo)
+      .toBe('ST-2032-0050');
+    const updated = await h.api().put(`/api/v1/journal-voucher-kinds/${kind.id}`).set(h.auth(tokenA))
+      .send({ nameAr: 'خمسون معدّل', isActive: true });
+    expect(updated.status).toBe(200);
+    const conflict = await h.api().put(`/api/v1/journal-voucher-kinds/${kind.id}`).set(h.auth(tokenA))
+      .send({ nameAr: 'خمسون معدّل', isActive: true, prefix: 'NEW' });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.error.details).toMatchObject({ field: 'prefix' });
+    const startConflict = await h.api().put(`/api/v1/journal-voucher-kinds/${kind.id}`).set(h.auth(tokenA))
+      .send({ nameAr: 'خمسون معدّل', isActive: true, startNumber: 51 });
+    expect(startConflict.status).toBe(409);
+    expect(startConflict.body.error.details).toMatchObject({ field: 'startNumber' });
+    const paddingConflict = await h.api().put(`/api/v1/journal-voucher-kinds/${kind.id}`).set(h.auth(tokenA))
+      .send({ nameAr: 'خمسون معدّل', isActive: true, padding: 5 });
+    expect(paddingConflict.status).toBe(409);
+    expect(paddingConflict.body.error.details).toMatchObject({ field: 'padding' });
+    const [audit] = (await boot.db.query(
+      `SELECT action FROM audit_logs WHERE tenant_id = ? AND action = 'journal_voucher_kind.update' AND entity_id = ?`,
+      [tenantId, kind.id],
+    )) as { action: string }[];
+    expect(audit?.action).toBe('journal_voucher_kind.update');
+  });
+
+  it('rejects reserved and duplicate codes, inactive kinds, missing permissions, and cross-tenant use', async () => {
+    const reserved = await h.api().post('/api/v1/journal-voucher-kinds').set(h.auth(tokenA))
+      .send({ code: 'JOURNAL', nameAr: 'محجوز', prefix: 'RS', startNumber: 1, padding: 4 });
+    expect(reserved.status).toBe(409);
+    expect(reserved.body.error.details).toMatchObject({ field: 'code' });
+    const duplicate = await h.api().post('/api/v1/journal-voucher-kinds').set(h.auth(tokenA))
+      .send({ code: 'ADJ', nameAr: 'مكرر', prefix: 'AD2', startNumber: 1, padding: 4 });
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error.details).toMatchObject({ field: 'code' });
+    const forbidden = await h.api().post('/api/v1/journal-voucher-kinds').set(h.auth(viewerToken))
+      .send({ code: 'VIEW', nameAr: 'عرض', prefix: 'VW', startNumber: 1, padding: 4 });
+    expect(forbidden.status).toBe(403);
+    const viewerUpdate = await h.api().put('/api/v1/journal-voucher-kinds/1').set(h.auth(viewerToken))
+      .send({ nameAr: 'محاولة تعديل', isActive: true });
+    expect(viewerUpdate.status).toBe(403);
+    const kind = h.ok(
+      await h.api().post('/api/v1/journal-voucher-kinds').set(h.auth(tokenA))
+        .send({ code: 'INACTIVE', nameAr: 'غير نشط', prefix: 'IN', startNumber: 1, padding: 4 }),
+      201,
+      'create inactive kind',
+    ) as { id: string };
+    const deactivate = await h.api().put(`/api/v1/journal-voucher-kinds/${kind.id}`).set(h.auth(tokenA))
+      .send({ nameAr: 'غير نشط', isActive: false });
+    expect(deactivate.status).toBe(200);
+    const inactiveUse = await h.api().post('/api/v1/journal-entries').set(h.auth(tokenA)).send({
+      entryDate: '2032-04-02',
+      voucherKindId: kind.id,
+      lines: [
+        { accountId: accountsA['5204'], debit: '5.000' },
+        { accountId: accountsA['1101'], credit: '5.000' },
+      ],
+    });
+    expect(inactiveUse.status).toBe(404);
+    const tenantBList = h.ok(await h.get(tokenB, 'journal-voucher-kinds'), 200, 'tenant B kinds') as { code: string }[];
+    expect(tenantBList.map((row) => row.code)).not.toContain('ADJ');
+    const tenantAKinds = h.ok(await h.get(tokenA, 'journal-voucher-kinds'), 200, 'tenant A kinds') as {
+      id: string | null; code: string;
+    }[];
+    const tenantAKindId = tenantAKinds.find((row) => row.code === 'ADJ')!.id!;
+    const tenantBUpdate = await h.api().put(`/api/v1/journal-voucher-kinds/${kind.id}`).set(h.auth(tokenB))
+      .send({ nameAr: 'محاولة', isActive: true });
+    expect(tenantBUpdate.status).toBe(404);
+    const tenantBUse = await h.api().post('/api/v1/journal-entries').set(h.auth(tokenB)).send({
+      entryDate: '2032-04-02',
+      voucherKindId: tenantAKindId,
+      lines: [
+        { accountId: accountsB['5204'], debit: '5.000' },
+        { accountId: accountsB['1101'], credit: '5.000' },
+      ],
+    });
+    expect(tenantBUse.status).toBe(404);
+  });
+
+  it('preserves the same-year custom number and allocates a new year-specific number on repost', async () => {
+    const kind = h.ok(
+      await h.api().post('/api/v1/journal-voucher-kinds').set(h.auth(tokenA))
+        .send({ code: 'ROLL', nameAr: 'ترحيل', prefix: 'RL', startNumber: 1, padding: 4 }),
+      201,
+      'create repost kind',
+    ) as { id: string };
+    const other = h.ok(
+      await h.api().post('/api/v1/journal-voucher-kinds').set(h.auth(tokenA))
+        .send({ code: 'OTHER', nameAr: 'آخر', prefix: 'OT', startNumber: 1, padding: 4 }),
+      201,
+      'create alternate kind',
+    ) as { id: string };
+    const draft = h.ok(await h.api().post('/api/v1/journal-entries').set(h.auth(tokenA)).send({
+      entryDate: '2032-08-01',
+      voucherKindId: kind.id,
+      lines: [
+        { accountId: accountsA['5204'], debit: '7.000' },
+        { accountId: accountsA['1101'], credit: '7.000' },
+      ],
+    }), 201, 'create repost draft') as { id: string };
+    const first = h.ok(await h.act(tokenA, `journal-entries/${draft.id}/post`), 201, 'post repost draft') as { entryNo: string };
+    await h.act(tokenA, `journal-entries/${draft.id}/unpost`, { reason: 'Correct date' });
+    const sameYear = h.ok(await h.act(tokenA, `journal-entries/${draft.id}/post`), 201, 'same-year repost') as { entryNo: string };
+    expect(sameYear.entryNo).toBe(first.entryNo);
+    await h.act(tokenA, `journal-entries/${draft.id}/unpost`, { reason: 'Move year' });
+    const changedKind = await withDocumentEditLock(boot.base, tokenA, 'JOURNAL_ENTRY', draft.id, (lock) =>
+      h.api().put(`/api/v1/journal-entries/${draft.id}`).set(h.auth(tokenA)).set('X-Edit-Lock', lock).send({
+        entryDate: '2032-08-02',
+        voucherKindId: other.id,
+        lines: [
+          { accountId: accountsA['5204'], debit: '7.000' },
+          { accountId: accountsA['1101'], credit: '7.000' },
+        ],
+      }),
+    );
+    expect(changedKind.status).toBe(409);
+    expect(changedKind.body.error.details).toMatchObject({ field: 'voucherKindId' });
+    const moved = await withDocumentEditLock(boot.base, tokenA, 'JOURNAL_ENTRY', draft.id, (lock) =>
+      h.api().put(`/api/v1/journal-entries/${draft.id}`).set(h.auth(tokenA)).set('X-Edit-Lock', lock).send({
+        entryDate: '2033-01-05',
+        voucherKindId: kind.id,
+        lines: [
+          { accountId: accountsA['5204'], debit: '7.000' },
+          { accountId: accountsA['1101'], credit: '7.000' },
+        ],
+      }),
+    );
+    expect(moved.status).toBe(200);
+    expect((h.ok(await h.act(tokenA, `journal-entries/${draft.id}/post`), 201, 'cross-year repost') as { entryNo: string }).entryNo)
+      .toBe('RL-2033-0001');
+  });
 });

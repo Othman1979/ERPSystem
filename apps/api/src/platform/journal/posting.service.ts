@@ -649,9 +649,18 @@ export class PostingService {
       : null;
     const keepEntryNo =
       entry.entryNo !== null && previousPeriod?.fiscalYearId === period.fiscalYearId;
+    let documentType = 'JOURNAL_ENTRY';
+    if (!keepEntryNo && entry.voucherKindId !== null) {
+      const kind = await tx.journalVoucherKind.findFirst({
+        where: { tenantId, companyId, id: entry.voucherKindId },
+        select: { code: true },
+      });
+      if (!kind) throw DomainError.notFound('JournalVoucherKind', entry.voucherKindId.toString());
+      documentType = `VK:${kind.code}`;
+    }
     const entryNo = keepEntryNo
       ? entry.entryNo!
-      : await this.allocateEntryNo(tx, tenantId, companyId, 'JOURNAL_ENTRY', params.entryDate);
+      : await this.allocateEntryNo(tx, tenantId, companyId, documentType, params.entryDate);
 
     const normalized = await this.validateLines(tx, tenantId, companyId, params.lines, {
       costCenterId: params.costCenterId,

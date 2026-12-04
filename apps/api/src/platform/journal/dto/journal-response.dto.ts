@@ -10,6 +10,7 @@ import {
   CostCenterRow,
   JournalEntryRow,
   JournalLineRow,
+  JournalVoucherKindRow,
 } from '../../../common/openapi/prisma-models.js';
 import { AccountType, JournalPartyType, JournalPostingKind, NormalBalance } from '../../../generated/prisma/enums.js';
 
@@ -37,6 +38,44 @@ export class JournalEntryReversalOfDto extends PickType(JournalEntryRow, ['id', 
 /** A reversal of a journal entry, as the detail shows it: `{ id, entryNo, entryDate, status }`. */
 export class JournalEntryReversalDto extends PickType(JournalEntryRow, ['id', 'entryNo', 'entryDate', 'status'] as const) {}
 
+export class JournalVoucherKindRefDto extends PickType(
+  JournalVoucherKindRow,
+  ['id', 'code', 'nameAr', 'nameEn'] as const,
+) {}
+
+/** Custom journal kind or one of the virtual system voucher types. */
+export class JournalVoucherKindDto {
+  @ApiProperty({ type: 'string', nullable: true })
+  id!: string | null;
+
+  @ApiProperty()
+  code!: string;
+
+  @ApiProperty()
+  nameAr!: string;
+
+  @ApiProperty({ type: 'string', nullable: true })
+  nameEn!: string | null;
+
+  @ApiProperty({ type: 'string', nullable: true })
+  prefix!: string | null;
+
+  @ApiProperty({ type: 'integer', nullable: true })
+  startNumber!: number | null;
+
+  @ApiProperty({ type: 'integer', nullable: true })
+  padding!: number | null;
+
+  @ApiProperty()
+  isActive!: boolean;
+
+  @ApiProperty()
+  isSystem!: boolean;
+
+  @ApiProperty({ type: 'integer' })
+  usedCount!: number;
+}
+
 /** A journal entry row in the list (JournalService.list). */
 export class JournalEntryListItemDto extends JournalEntryRow {
   @ApiProperty({ type: () => JournalEntryCountDto })
@@ -44,6 +83,9 @@ export class JournalEntryListItemDto extends JournalEntryRow {
 
   @ApiProperty({ type: () => JournalEntryReversalRefDto, isArray: true })
   reversals!: JournalEntryReversalRefDto[];
+
+  @ApiProperty({ type: () => JournalVoucherKindRefDto, nullable: true })
+  voucherKind!: JournalVoucherKindRefDto | null;
 }
 
 /** A journal line with its account (JournalEntryDetailDto.lines). */
@@ -57,6 +99,9 @@ export class JournalEntryLineDto extends JournalLineRow {
 
 /** A journal entry with its lines and reversal links (JournalService.get; also the result of post, reverse and opening). */
 export class JournalEntryDetailDto extends JournalEntryRow {
+  @ApiProperty({ type: () => JournalVoucherKindRefDto, nullable: true })
+  voucherKind!: JournalVoucherKindRefDto | null;
+
   @ApiProperty({ type: () => JournalEntryLineDto, isArray: true, description: 'Ordered by lineNo.' })
   lines!: JournalEntryLineDto[];
 
