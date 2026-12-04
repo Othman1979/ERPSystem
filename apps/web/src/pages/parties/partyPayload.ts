@@ -37,10 +37,11 @@ const absent = (v: string | null | undefined): string | undefined => (v === unde
 /**
  * The body of PUT /parties/:id. The edit form holds every field, so an empty
  * optional field is sent as null and clears it (UpdatePartyDto takes null for
- * each); the code is fixed after creation and not sent.
+ * each).
  */
 export function partyUpdateBody(v: PartyFormValues): UpdatePartyDto {
   const body: UpdatePartyDto = {
+    code: v.code,
     nameAr: v.nameAr,
     nameEn: cleared(v.nameEn),
     partyType: v.partyType,

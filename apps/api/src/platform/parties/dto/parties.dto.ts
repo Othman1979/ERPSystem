@@ -12,6 +12,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 import { PageQueryDto, SortParam, sortValues } from '../../../common/paging/page-query.dto.js';
@@ -111,6 +112,13 @@ export class CreatePartyDto {
 }
 
 export class UpdatePartyDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(50)
+  code?: string;
+
   @IsOptional()
   @IsString()
   @MinLength(1)

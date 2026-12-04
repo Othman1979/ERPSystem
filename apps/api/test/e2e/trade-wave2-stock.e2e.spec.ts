@@ -16,7 +16,7 @@
  *  - TRADE-20  stock:verify finds a value difference and a GL difference.
  * Every scenario ends with stock:verify clean (quantities, value and the GL
  * inventory account) and a balanced trial balance. Tenant B sees none of A.
- * Real MariaDB (erp_test) + built API. Run `pnpm build` first.
+ * Real MariaDB (E2E_DB_NAME) + built API. Run `pnpm build` first.
  */
 import 'dotenv/config';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -709,11 +709,89 @@ describe('Trade review fixes — stock and documents', () => {
     await assertConsistent();
   });
 
+  it('allows unused item edits, protects used identity fields, and audits changes', async () => {
+    const editable = await item(`EDIT-${RUN}`);
+    const updated = await api()
+      .patch(`/api/v1/items/${editable}`)
+      .set(auth(token))
+      .send({ code: `EDITED-${RUN}`, itemKind: 'SERVICE', baseUnitId: box });
+    expect(updated.status).toBe(200);
+    expect(updated.body).toMatchObject({
+      code: `EDITED-${RUN}`,
+      itemKind: 'SERVICE',
+      baseUnitId: box,
+      defaultWarehouseId: null,
+    });
+
+    const audits = (await db.query(
+      'SELECT before_json, after_json FROM audit_logs WHERE tenant_id = ? AND action = ? AND entity_id = ? ORDER BY id DESC LIMIT 1',
+      [tenantId, 'item.update', editable],
+    )) as { before_json: unknown; after_json: unknown }[];
+    const json = (value: unknown) => typeof value === 'string' ? JSON.parse(value) : value;
+    const before = json(audits[0].before_json) as Record<string, unknown>;
+    const after = json(audits[0].after_json) as Record<string, unknown>;
+    expect(before).toMatchObject({ code: `EDIT-${RUN}`, itemKind: 'STOCK' });
+    expect(after).toMatchObject({
+      code: `EDITED-${RUN}`,
+      itemKind: 'SERVICE',
+      baseUnitId: box,
+    });
+    expect(Object.keys(before).sort()).toEqual(['baseUnitId', 'code', 'itemKind']);
+    expect(Object.keys(after).sort()).toEqual(['baseUnitId', 'code', 'itemKind']);
+
+    const duplicate = await item(`DUP-${RUN}`);
+    const conflict = await api()
+      .patch(`/api/v1/items/${editable}`)
+      .set(auth(token))
+      .send({ code: `DUP-${RUN}` });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.error).toMatchObject({ code: 'CONFLICT', details: { field: 'code' } });
+
+    const withAlternative = await item(`ALT-${RUN}`, {
+      units: [{ unitId: box, factorToBase: '12' }],
+    });
+    const alternativeBase = await api()
+      .patch(`/api/v1/items/${withAlternative}`)
+      .set(auth(token))
+      .send({ baseUnitId: box });
+    expect(alternativeBase.status).toBe(400);
+    expect(alternativeBase.body.error).toMatchObject({
+      code: 'VALIDATION',
+      details: { field: 'baseUnitId' },
+    });
+    const [alternativeUnit] = (await db.query(
+      'SELECT factor_to_base FROM item_units WHERE tenant_id = ? AND item_id = ? AND unit_id = ?',
+      [tenantId, withAlternative, box],
+    )) as { factor_to_base: string }[];
+    expect(new Decimal(alternativeUnit.factor_to_base).toString()).toBe('12');
+
+    const used = await item(`USED-${RUN}`);
+    await buy(used, '1', '10', '2025-01-25');
+    for (const [body, field] of [
+      [{ itemKind: 'SERVICE' }, 'itemKind'],
+      [{ baseUnitId: box }, 'baseUnitId'],
+    ] as const) {
+      const refused = await api().patch(`/api/v1/items/${used}`).set(auth(token)).send(body);
+      expect(refused.status).toBe(409);
+      expect(refused.body.error).toMatchObject({ code: 'ITEM_IN_USE', details: { field } });
+    }
+    const rename = await api()
+      .patch(`/api/v1/items/${used}`)
+      .set(auth(token))
+      .send({ code: `USED-EDIT-${RUN}`, nameAr: 'Updated used item' });
+    expect(rename.status).toBe(200);
+    expect(rename.body.code).toBe(`USED-EDIT-${RUN}`);
+    expect((await api().patch(`/api/v1/items/${used}`).set(auth(tokenB)).send({ code: 'B-EDIT' })).status).toBe(404);
+    expect(duplicate).toBeTruthy();
+    await assertConsistent();
+  });
+
   it('isolation: tenant B reads none of A', async () => {
     const list = await api().get('/api/v1/stock/verify').set(auth(tokenB));
     expect(list.status).toBe(200);
     expect(list.body.checked).toBe(0);
     const [{ id }] = (await db.query("SELECT id FROM goods_notes WHERE tenant_id = ? AND note_type = 'GRN' LIMIT 1", [tenantId])) as { id: bigint }[];
     expect((await api().get(`/api/v1/goods-notes/${id}`).set(auth(tokenB))).status).toBe(404);
+    await assertConsistent();
   });
 });
