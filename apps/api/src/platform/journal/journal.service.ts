@@ -499,8 +499,11 @@ export class JournalService implements OnModuleInit {
       companyId,
       ...(allBranches ? {} : { isClosing: false }),
       ...(query.status ? { status: query.status } : {}),
-      ...(query.voucherType ? { voucherType: query.voucherType } : {}),
-      ...(query.voucherKindId ? { voucherKindId: BigInt(query.voucherKindId) } : {}),
+      ...(query.voucherKindId
+        ? { voucherKindId: BigInt(query.voucherKindId) }
+        : query.voucherType
+          ? { voucherType: query.voucherType, voucherKindId: null }
+          : {}),
       ...(query.sourceType ? { sourceType: query.sourceType } : {}),
       ...(query.from || query.to
         ? {

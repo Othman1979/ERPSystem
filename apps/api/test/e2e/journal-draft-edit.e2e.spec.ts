@@ -621,11 +621,19 @@ describe('journal unpost refusal guards', () => {
     };
     expect(detail.voucherKind).toMatchObject({ id: created.id, code: 'ADJ', nameAr: 'تسوية', nameEn: 'Adjustment' });
     const filtered = h.ok(
-      await h.get(tokenA, `journal-entries?voucherKindId=${created.id}`),
+      await h.get(tokenA, `journal-entries?voucherType=JOURNAL&voucherKindId=${created.id}`),
       200,
       'filter by voucher kind',
     ) as { items: { id: string }[] };
-    expect(filtered.items.map((row) => row.id)).toEqual(expect.arrayContaining([first.id, second.id]));
+    expect(filtered.items.map((row) => row.id).sort()).toEqual([first.id, second.id].sort());
+    const systemFiltered = h.ok(
+      await h.get(tokenA, 'journal-entries?voucherType=JOURNAL'),
+      200,
+      'filter system journal entries',
+    ) as { items: { id: string }[] };
+    expect(systemFiltered.items.map((row) => row.id)).toContain(jv1.id);
+    expect(systemFiltered.items.map((row) => row.id)).not.toContain(first.id);
+    expect(systemFiltered.items.map((row) => row.id)).not.toContain(second.id);
     const kinds = h.ok(await h.get(tokenA, 'journal-voucher-kinds'), 200, 'list voucher kinds') as {
       code: string; isSystem: boolean; usedCount: number;
     }[];

@@ -32,6 +32,7 @@ const canManage = vi.hoisted(() => ({ value: true }));
 const canPost = vi.hoisted(() => ({ value: true }));
 const postEntry = vi.fn();
 const listMappings = vi.fn();
+const listJournal = vi.fn();
 const createAccount = vi.fn();
 const breakpoint = vi.hoisted(() => ({ md: false }));
 const costCentersEnabled = vi.hoisted(() => ({ value: false }));
@@ -88,7 +89,10 @@ vi.mock('@erp/api-client', async (original) => ({
     ok(createAccount.mock.calls.length ? [...ACCOUNTS, NEW_ACCOUNT] : ACCOUNTS),
   accountingControllerCreateAccount: (...args: unknown[]) => createAccount(...args),
   accountingControllerListMappings: () => listMappings(),
-  journalControllerList: () => ok({ items: listEntries.value, total: listEntries.value.length, page: 1, pageSize: 25 }),
+  journalControllerList: (...args: unknown[]) => {
+    listJournal(...args);
+    return ok({ items: listEntries.value, total: listEntries.value.length, page: 1, pageSize: 25 });
+  },
   journalControllerListVoucherKinds: () => ok([
     { id: null, code: 'JOURNAL', nameAr: 'قيد يومية', nameEn: 'Journal entry', isSystem: true, isActive: true },
     { id: '77', code: 'ADJ', nameAr: 'تسوية', nameEn: 'Adjustment', isSystem: false, isActive: true },
@@ -143,6 +147,7 @@ beforeEach(() => {
   postEntry.mockReset().mockResolvedValue(ok({}));
   listMappings.mockReset();
   listMappings.mockImplementation(() => ok([]));
+  listJournal.mockReset();
 });
 afterEach(() => {
   act(() => root?.unmount());
@@ -585,6 +590,35 @@ describe('JournalPage mobile list', () => {
     expect(card).not.toBeNull();
     expect(card?.textContent).toContain('JE-MOBILE');
     expect(card?.textContent).toContain('Mobile entry');
+  });
+});
+
+describe('JournalPage voucher-type filters', () => {
+  async function selectVoucherFilter(label: string) {
+    const input = host.querySelector<HTMLInputElement>(`input[placeholder="${i18n.t('journal.voucherType')}"]`);
+    if (!input) throw new Error('no voucher-type filter');
+    await pick(input, label);
+    await settle(50);
+  }
+
+  it('sends a system voucher type without a custom kind id', async () => {
+    await openPage('/journal');
+    listJournal.mockClear();
+    await selectVoucherFilter(i18n.t('journal.typeJournal'));
+
+    const params = listJournal.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(params.voucherType).toBe('JOURNAL');
+    expect(params.voucherKindId).toBeUndefined();
+  });
+
+  it('sends a custom voucher kind id without a system type', async () => {
+    await openPage('/journal');
+    listJournal.mockClear();
+    await selectVoucherFilter('Adjustment');
+
+    const params = listJournal.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(params.voucherKindId).toBe('77');
+    expect(params.voucherType).toBeUndefined();
   });
 });
 
