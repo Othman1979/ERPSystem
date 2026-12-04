@@ -408,7 +408,7 @@ export class PostingService {
       isClosing?: boolean;
       description?: string | null;
       descriptionKey?: string | null;
-      descriptionParams?: Prisma.InputJsonValue;
+      descriptionParams?: Prisma.InputJsonValue | null;
       postedBy?: bigint | null;
     },
   ) {
@@ -511,14 +511,99 @@ export class PostingService {
     });
   }
 
+  async assertNoReconciledStatementCoverage(
+    tx: Prisma.TransactionClient,
+    tenantId: bigint,
+    coverages: { entryDate: Date; accountIds: bigint[] }[],
+  ) {
+    const relevant = coverages
+      .map(({ entryDate, accountIds }) => ({ entryDate, accountIds: [...new Set(accountIds)] }))
+      .filter((coverage) => coverage.accountIds.length > 0);
+    if (relevant.length === 0) return;
+    const reconciled = await tx.bankStatement.count({
+      where: {
+        tenantId,
+        status: 'RECONCILED',
+        OR: relevant.map((coverage) => ({
+          endDate: { gte: coverage.entryDate },
+          bankAccount: { accountId: { in: coverage.accountIds } },
+        })),
+      },
+    });
+    if (reconciled > 0) {
+      throw new DomainError(
+        ErrorCode.CONFLICT,
+        'A reconciled bank statement covers this entry; reopen it before changing it',
+      );
+    }
+  }
+
   /** Finds the OPEN fiscal period covering `date` for the company. */
-  /**
-   * Edits a posted entry in place (ADR-039, owner decision 2026-11-20): same
-   * entry number, new date, description and lines. Both the old and the new
-   * date must fall in an OPEN period; a reversed entry, a reversal and closing
-   * entries are not edited. The caller audits the before/after.
-   */
-  async amendEntry(
+  private async lockAmendableEntry(
+    tx: Prisma.TransactionClient,
+    params: {
+      tenantId: bigint;
+      companyId: bigint;
+      entryId: bigint;
+      entryDate?: Date;
+      lines?: JournalLineInput[];
+    },
+  ) {
+    const { tenantId, companyId, entryId } = params;
+    const locked = (await tx.$queryRaw`
+      SELECT id FROM journal_entries
+      WHERE tenant_id = ${tenantId} AND company_id = ${companyId} AND id = ${entryId}
+      FOR UPDATE
+    `) as { id: bigint }[];
+    if (!locked[0]) throw DomainError.notFound('JournalEntry', entryId.toString());
+    const entry = await tx.journalEntry.findFirst({ where: { tenantId, companyId, id: entryId } });
+    if (!entry) throw DomainError.notFound('JournalEntry', entryId.toString());
+    if (entry.status !== 'POSTED') throw new DomainError(ErrorCode.ENTRY_NOT_POSTED, 'Only a posted entry can be changed');
+    if (entry.isClosing || entry.reversalOfId !== null) {
+      throw new DomainError(ErrorCode.CONFLICT, 'A closing or reversal entry cannot be changed');
+    }
+    const reversal = await tx.journalEntry.findFirst({
+      where: { tenantId, companyId, reversalOfId: entry.id },
+      select: { id: true },
+    });
+    if (reversal) throw new DomainError(ErrorCode.ENTRY_ALREADY_REVERSED, 'A reversed entry cannot be changed');
+
+    const matched = await tx.bankStatementMatch.count({ where: { tenantId, journalLine: { journalEntryId: entry.id } } });
+    if (matched > 0) {
+      throw new DomainError(ErrorCode.CONFLICT, 'Unmatch the bank reconciliation lines of this entry before changing it');
+    }
+    const oldAccountIds = [
+      ...new Set(
+        (await tx.journalLine.findMany({ where: { tenantId, journalEntryId: entry.id }, select: { accountId: true } }))
+          .map((line) => line.accountId),
+      ),
+    ];
+    const newAccountIds = params.lines
+      ? [...new Set(params.lines.map((line) => line.accountId))]
+      : oldAccountIds;
+    const newEntryDate = params.entryDate ?? entry.entryDate;
+    await this.assertNoReconciledStatementCoverage(tx, tenantId, [
+      { entryDate: entry.entryDate, accountIds: oldAccountIds },
+      { entryDate: newEntryDate, accountIds: newAccountIds },
+    ]);
+    await this.resolveOpenPeriod(tx, tenantId, companyId, entry.entryDate);
+    const period = await this.resolveOpenPeriod(tx, tenantId, companyId, newEntryDate);
+    return { entry, period };
+  }
+
+  async unpostEntry(
+    tx: Prisma.TransactionClient,
+    params: { tenantId: bigint; companyId: bigint; entryId: bigint },
+  ): Promise<{ id: bigint; entryNo: string | null }> {
+    const { entry } = await this.lockAmendableEntry(tx, params);
+    await tx.journalEntry.update({
+      where: { id: entry.id },
+      data: { status: 'DRAFT', postedAt: null, postedBy: null },
+    });
+    return { id: entry.id, entryNo: entry.entryNo };
+  }
+
+  async repostEntry(
     tx: Prisma.TransactionClient,
     params: {
       tenantId: bigint;
@@ -527,55 +612,46 @@ export class PostingService {
       entryDate: Date;
       description?: string | null;
       descriptionKey?: string | null;
-      descriptionParams?: Prisma.InputJsonValue | null;
+      descriptionParams?: Prisma.InputJsonValue;
       lines: JournalLineInput[];
       costCenterId?: bigint | null;
       requireCostCenters?: boolean;
+      postedBy?: bigint | null;
     },
-  ): Promise<{ id: bigint; entryNo: string; totalDebit: Decimal; totalCredit: Decimal }> {
+  ): Promise<{
+    id: bigint;
+    entryNo: string;
+    previousEntryNo: string | null;
+    totalDebit: Decimal;
+    totalCredit: Decimal;
+  }> {
     const { tenantId, companyId } = params;
     const locked = (await tx.$queryRaw`
       SELECT id FROM journal_entries
-      WHERE tenant_id = ${tenantId} AND id = ${params.entryId}
+      WHERE tenant_id = ${tenantId} AND company_id = ${companyId} AND id = ${params.entryId}
       FOR UPDATE
     `) as { id: bigint }[];
     if (!locked[0]) throw DomainError.notFound('JournalEntry', params.entryId.toString());
-    const entry = await tx.journalEntry.findFirst({ where: { tenantId, id: params.entryId } });
-    if (!entry) throw DomainError.notFound('JournalEntry', params.entryId.toString());
-    if (entry.status !== 'POSTED') throw new DomainError(ErrorCode.CONFLICT, 'Only a posted entry is edited');
-    if (entry.isClosing || entry.reversalOfId !== null) {
-      throw new DomainError(ErrorCode.CONFLICT, 'A closing or reversal entry cannot be edited');
-    }
-    const reversal = await tx.journalEntry.findFirst({ where: { tenantId, reversalOfId: entry.id }, select: { id: true } });
-    if (reversal) throw new DomainError(ErrorCode.ENTRY_ALREADY_REVERSED, 'A reversed entry cannot be edited');
-
-    const matched = await tx.bankStatementMatch.count({ where: { tenantId, journalLine: { journalEntryId: entry.id } } });
-    if (matched > 0) {
-      throw new DomainError(ErrorCode.CONFLICT, 'Unmatch the bank reconciliation lines of this entry before editing it');
-    }
-    // A reconciled statement keeps its totals; its outstanding list is rebuilt from the ledger.
-    // The old lines leave it from the old date, the new ones enter it from the new date.
-    const oldAccountIds = [
-      ...new Set(
-        (await tx.journalLine.findMany({ where: { tenantId, journalEntryId: entry.id }, select: { accountId: true } })).map((l) => l.accountId),
-      ),
-    ];
-    const newAccountIds = [...new Set(params.lines.map((l) => l.accountId))];
-    const reconciled = await tx.bankStatement.count({
-      where: {
-        tenantId,
-        status: 'RECONCILED',
-        OR: [
-          { endDate: { gte: entry.entryDate }, bankAccount: { accountId: { in: oldAccountIds } } },
-          { endDate: { gte: params.entryDate }, bankAccount: { accountId: { in: newAccountIds } } },
-        ],
-      },
+    const entry = await tx.journalEntry.findFirst({
+      where: { tenantId, companyId, id: params.entryId },
     });
-    if (reconciled > 0) {
-      throw new DomainError(ErrorCode.CONFLICT, 'A reconciled bank statement covers this entry; reopen it before editing');
+    if (!entry) throw DomainError.notFound('JournalEntry', params.entryId.toString());
+    if (entry.status !== 'DRAFT') throw new DomainError(ErrorCode.ENTRY_NOT_DRAFT, 'Only a draft entry can be reposted');
+    if (entry.isClosing || entry.isOpening || entry.reversalOfId !== null) {
+      throw new DomainError(ErrorCode.CONFLICT, 'A closing, opening or reversal entry cannot be reposted');
     }
-    await this.resolveOpenPeriod(tx, tenantId, companyId, entry.entryDate);
     const period = await this.resolveOpenPeriod(tx, tenantId, companyId, params.entryDate);
+    const previousPeriod = entry.fiscalPeriodId
+      ? await tx.fiscalPeriod.findFirst({
+          where: { tenantId, id: entry.fiscalPeriodId, fiscalYear: { tenantId, companyId } },
+          select: { fiscalYearId: true },
+        })
+      : null;
+    const keepEntryNo =
+      entry.entryNo !== null && previousPeriod?.fiscalYearId === period.fiscalYearId;
+    const entryNo = keepEntryNo
+      ? entry.entryNo!
+      : await this.allocateEntryNo(tx, tenantId, companyId, 'JOURNAL_ENTRY', params.entryDate);
 
     const normalized = await this.validateLines(tx, tenantId, companyId, params.lines, {
       costCenterId: params.costCenterId,
@@ -592,6 +668,12 @@ export class PostingService {
         ErrorCode.UNBALANCED_ENTRY,
         `Entry is unbalanced: debit ${totalDebit.toString()} != credit ${totalCredit.toString()}`,
       );
+    }
+
+    if (entry.entryNo !== null) {
+      await this.assertNoReconciledStatementCoverage(tx, tenantId, [
+        { entryDate: params.entryDate, accountIds: normalized.map((line) => line.line.accountId) },
+      ]);
     }
 
     await tx.journalLine.deleteMany({ where: { tenantId, journalEntryId: entry.id } });
@@ -614,8 +696,12 @@ export class PostingService {
     await tx.journalEntry.update({
       where: { id: entry.id },
       data: {
+        status: 'POSTED',
+        entryNo,
         entryDate: params.entryDate,
         fiscalPeriodId: period.id,
+        postedAt: new Date(),
+        postedBy: params.postedBy ?? null,
         description: params.description === undefined ? entry.description : params.description,
         descriptionKey:
           params.descriptionKey === undefined
@@ -633,7 +719,13 @@ export class PostingService {
         totalCredit,
       },
     });
-    return { id: entry.id, entryNo: entry.entryNo ?? '', totalDebit, totalCredit };
+    return {
+      id: entry.id,
+      entryNo,
+      previousEntryNo: entry.entryNo !== entryNo ? entry.entryNo : null,
+      totalDebit,
+      totalCredit,
+    };
   }
 
   async resolveOpenPeriod(
@@ -641,7 +733,7 @@ export class PostingService {
     tenantId: bigint,
     companyId: bigint,
     date: Date,
-  ): Promise<{ id: bigint; status: string }> {
+  ): Promise<{ id: bigint; status: string; fiscalYearId: bigint }> {
     const period = await tx.fiscalPeriod.findFirst({
       where: {
         tenantId,
@@ -672,7 +764,7 @@ export class PostingService {
         `Fiscal period ${period.periodNo} is closed`,
       );
     }
-    return { id: period.id, status: row.status };
+    return { id: period.id, status: row.status, fiscalYearId: period.fiscalYearId };
   }
 
   /**

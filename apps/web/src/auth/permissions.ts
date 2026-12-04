@@ -15,6 +15,7 @@ export const PERMISSIONS = {
   SETTINGS_MANAGE: 'settings.manage',
   JOURNAL_MANAGE: 'journal.manage',
   JOURNAL_POST: 'journal.post',
+  JOURNAL_UNPOST: 'journal.unpost',
   SALES_MANAGE: 'sales.manage',
   SALES_RETURN: 'sales.return',
   PURCHASE_MANAGE: 'purchase.manage',
@@ -22,6 +23,7 @@ export const PERMISSIONS = {
   /** Create, edit and submit purchase requests (ADR-025 §13). */
   PURCHASE_REQUEST_MANAGE: 'purchase_request.manage',
   TREASURY_MANAGE: 'treasury.manage',
+  TREASURY_UNPOST: 'treasury.unpost',
   DOCUMENT_UNLOCK: 'document.unlock',
   PAYROLL_VIEW: 'payroll.view',
   PAYROLL_MANAGE: 'payroll.manage',

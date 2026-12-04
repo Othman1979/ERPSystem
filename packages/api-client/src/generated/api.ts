@@ -1248,15 +1248,12 @@ export interface DeletedDto {
   deleted: true;
 }
 
-export interface AmendJournalEntryDto {
-  entryDate: string;
-  /** @maxLength 500 */
-  description?: string;
+export interface UnpostJournalEntryDto {
   /**
-     * @minItems 2
-     * @maxItems 200
+     * @minLength 3
+     * @maxLength 500
      */
-  lines: JournalLineDto[];
+  reason: string;
 }
 
 export interface ReverseJournalEntryDto {
@@ -2134,6 +2131,7 @@ export const CustomRolePermission = {
   cost_centermanage: 'cost_center.manage',
   journalmanage: 'journal.manage',
   journalpost: 'journal.post',
+  journalunpost: 'journal.unpost',
   fiscalmanage: 'fiscal.manage',
   fiscalclose: 'fiscal.close',
   itemmanage: 'item.manage',
@@ -2148,6 +2146,7 @@ export const CustomRolePermission = {
   purchasereturn: 'purchase.return',
   purchase_requestmanage: 'purchase_request.manage',
   treasurymanage: 'treasury.manage',
+  treasuryunpost: 'treasury.unpost',
   documentunlock: 'document.unlock',
   payrollview: 'payroll.view',
   payrollmanage: 'payroll.manage',
@@ -2180,7 +2179,7 @@ export interface TenantRoleDto {
 export interface SaveTenantRoleDto {
   /** @pattern ^[A-Z0-9_-]{2,50}$ */
   code: string;
-  /** @maxItems 32 */
+  /** @maxItems 34 */
   permissions: CustomRolePermission[];
   /**
      * @minLength 1
@@ -8361,7 +8360,15 @@ export interface ReverseVoucherDto {
   description?: string;
 }
 
-export interface AmendVoucherDto {
+export interface UnpostVoucherDto {
+  /**
+     * @minLength 3
+     * @maxLength 500
+     */
+  reason: string;
+}
+
+export interface UpdateVoucherDto {
   voucherDate: string;
   amount: string;
   cashAccountId?: string;
@@ -11017,6 +11024,7 @@ export const ErrorCode = {
   COMPANY_NOT_ALLOWED: 'COMPANY_NOT_ALLOWED',
   BRANCH_NOT_ALLOWED: 'BRANCH_NOT_ALLOWED',
   REVERSE_VIA_DOCUMENT: 'REVERSE_VIA_DOCUMENT',
+  VOUCHER_NOT_POSTED: 'VOUCHER_NOT_POSTED',
   VOUCHER_HAS_ALLOCATIONS: 'VOUCHER_HAS_ALLOCATIONS',
   PAYROLL_NEGATIVE_NET: 'PAYROLL_NEGATIVE_NET',
   PAYROLL_RUN_EXISTS: 'PAYROLL_RUN_EXISTS',
@@ -11045,6 +11053,7 @@ export const ErrorCode = {
   ENTRY_NOT_DRAFT: 'ENTRY_NOT_DRAFT',
   ENTRY_NOT_POSTED: 'ENTRY_NOT_POSTED',
   ENTRY_ALREADY_REVERSED: 'ENTRY_ALREADY_REVERSED',
+  UNPOSTED_ENTRY_NOT_DELETABLE: 'UNPOSTED_ENTRY_NOT_DELETABLE',
   REVERSAL_NOT_REVERSIBLE: 'REVERSAL_NOT_REVERSIBLE',
   REVERSAL_BEFORE_ORIGINAL: 'REVERSAL_BEFORE_ORIGINAL',
   OPENING_DATE_NOT_YEAR_START: 'OPENING_DATE_NOT_YEAR_START',
@@ -15863,36 +15872,33 @@ export const journalControllerPost = async (id: string, options?: Parameters<typ
 
 
 
-export type journalControllerAmendResponse201 = {
+export type journalControllerUnpostResponse201 = {
   data: JournalEntryDetailDto
   status: 201
 }
 
-export type journalControllerAmendResponseDefault = {
+export type journalControllerUnpostResponseDefault = {
   data: ErrorResponseDto
   status: Exclude<HTTPStatusCodes, 201>
 }
 
-export type journalControllerAmendResponseSuccess = (journalControllerAmendResponse201) & {
+export type journalControllerUnpostResponseSuccess = (journalControllerUnpostResponse201) & {
   headers: Headers;
 };
-export type journalControllerAmendResponseError = (journalControllerAmendResponseDefault) & {
+export type journalControllerUnpostResponseError = (journalControllerUnpostResponseDefault) & {
   headers: Headers;
 };
 
-export const getJournalControllerAmendUrl = (id: string,) => {
+export const getJournalControllerUnpostUrl = (id: string,) => {
 
 
 
 
-  return `/api/v1/journal-entries/${id}/amend`
+  return `/api/v1/journal-entries/${id}/unpost`
 }
 
-/**
- * @summary Direct edit of a posted manual entry while its periods are open (ADR-039).
- */
-export const journalControllerAmend = async (id: string,
-    amendJournalEntryDto: AmendJournalEntryDto, options?: Parameters<typeof apiFetch>[1]): Promise<journalControllerAmendResponseSuccess> => {
+export const journalControllerUnpost = async (id: string,
+    unpostJournalEntryDto: UnpostJournalEntryDto, options?: Parameters<typeof apiFetch>[1]): Promise<journalControllerUnpostResponseSuccess> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -15908,12 +15914,12 @@ export const journalControllerAmend = async (id: string,
     }
     return headers;
   };
-return apiFetch<journalControllerAmendResponseSuccess>(getJournalControllerAmendUrl(id),
+return apiFetch<journalControllerUnpostResponseSuccess>(getJournalControllerUnpostUrl(id),
   {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(amendJournalEntryDto)
+    body: JSON.stringify(unpostJournalEntryDto)
   }
 );}
 
@@ -26557,6 +26563,59 @@ export const treasuryControllerGetReceipt = async (id: string, options?: Paramet
 
 
 
+export type treasuryControllerUpdateReceiptResponse200 = {
+  data: ReceiptDetailDto
+  status: 200
+}
+
+export type treasuryControllerUpdateReceiptResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type treasuryControllerUpdateReceiptResponseSuccess = (treasuryControllerUpdateReceiptResponse200) & {
+  headers: Headers;
+};
+export type treasuryControllerUpdateReceiptResponseError = (treasuryControllerUpdateReceiptResponseDefault) & {
+  headers: Headers;
+};
+
+export const getTreasuryControllerUpdateReceiptUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/receipts/${id}`
+}
+
+export const treasuryControllerUpdateReceipt = async (id: string,
+    updateVoucherDto: UpdateVoucherDto, options?: Parameters<typeof apiFetch>[1]): Promise<treasuryControllerUpdateReceiptResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<treasuryControllerUpdateReceiptResponseSuccess>(getTreasuryControllerUpdateReceiptUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateVoucherDto)
+  }
+);}
+
+
+
 export type treasuryControllerReceiptPdfResponse200 = {
   data: Blob
   status: 200
@@ -26739,6 +26798,59 @@ export const treasuryControllerGetPayment = async (id: string, options?: Paramet
 
 
 
+export type treasuryControllerUpdatePaymentResponse200 = {
+  data: PaymentDetailDto
+  status: 200
+}
+
+export type treasuryControllerUpdatePaymentResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type treasuryControllerUpdatePaymentResponseSuccess = (treasuryControllerUpdatePaymentResponse200) & {
+  headers: Headers;
+};
+export type treasuryControllerUpdatePaymentResponseError = (treasuryControllerUpdatePaymentResponseDefault) & {
+  headers: Headers;
+};
+
+export const getTreasuryControllerUpdatePaymentUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/payments/${id}`
+}
+
+export const treasuryControllerUpdatePayment = async (id: string,
+    updateVoucherDto: UpdateVoucherDto, options?: Parameters<typeof apiFetch>[1]): Promise<treasuryControllerUpdatePaymentResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<treasuryControllerUpdatePaymentResponseSuccess>(getTreasuryControllerUpdatePaymentUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateVoucherDto)
+  }
+);}
+
+
+
 export type treasuryControllerPaymentPdfResponse200 = {
   data: Blob
   status: 200
@@ -26892,36 +27004,33 @@ return apiFetch<treasuryControllerReversePaymentResponseSuccess>(getTreasuryCont
 
 
 
-export type treasuryControllerAmendReceiptResponse201 = {
+export type treasuryControllerUnpostReceiptResponse201 = {
   data: ReceiptDetailDto
   status: 201
 }
 
-export type treasuryControllerAmendReceiptResponseDefault = {
+export type treasuryControllerUnpostReceiptResponseDefault = {
   data: ErrorResponseDto
   status: Exclude<HTTPStatusCodes, 201>
 }
 
-export type treasuryControllerAmendReceiptResponseSuccess = (treasuryControllerAmendReceiptResponse201) & {
+export type treasuryControllerUnpostReceiptResponseSuccess = (treasuryControllerUnpostReceiptResponse201) & {
   headers: Headers;
 };
-export type treasuryControllerAmendReceiptResponseError = (treasuryControllerAmendReceiptResponseDefault) & {
+export type treasuryControllerUnpostReceiptResponseError = (treasuryControllerUnpostReceiptResponseDefault) & {
   headers: Headers;
 };
 
-export const getTreasuryControllerAmendReceiptUrl = (id: string,) => {
+export const getTreasuryControllerUnpostReceiptUrl = (id: string,) => {
 
 
 
 
-  return `/api/v1/receipts/${id}/amend`
+  return `/api/v1/receipts/${id}/unpost`
 }
 
-/**
- * @summary Direct edit of a posted voucher while its periods are open (ADR-039).
- */
-export const treasuryControllerAmendReceipt = async (id: string,
-    amendVoucherDto: AmendVoucherDto, options?: Parameters<typeof apiFetch>[1]): Promise<treasuryControllerAmendReceiptResponseSuccess> => {
+export const treasuryControllerUnpostReceipt = async (id: string,
+    unpostVoucherDto: UnpostVoucherDto, options?: Parameters<typeof apiFetch>[1]): Promise<treasuryControllerUnpostReceiptResponseSuccess> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -26937,44 +27046,44 @@ export const treasuryControllerAmendReceipt = async (id: string,
     }
     return headers;
   };
-return apiFetch<treasuryControllerAmendReceiptResponseSuccess>(getTreasuryControllerAmendReceiptUrl(id),
+return apiFetch<treasuryControllerUnpostReceiptResponseSuccess>(getTreasuryControllerUnpostReceiptUrl(id),
   {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(amendVoucherDto)
+    body: JSON.stringify(unpostVoucherDto)
   }
 );}
 
 
 
-export type treasuryControllerAmendPaymentResponse201 = {
+export type treasuryControllerUnpostPaymentResponse201 = {
   data: PaymentDetailDto
   status: 201
 }
 
-export type treasuryControllerAmendPaymentResponseDefault = {
+export type treasuryControllerUnpostPaymentResponseDefault = {
   data: ErrorResponseDto
   status: Exclude<HTTPStatusCodes, 201>
 }
 
-export type treasuryControllerAmendPaymentResponseSuccess = (treasuryControllerAmendPaymentResponse201) & {
+export type treasuryControllerUnpostPaymentResponseSuccess = (treasuryControllerUnpostPaymentResponse201) & {
   headers: Headers;
 };
-export type treasuryControllerAmendPaymentResponseError = (treasuryControllerAmendPaymentResponseDefault) & {
+export type treasuryControllerUnpostPaymentResponseError = (treasuryControllerUnpostPaymentResponseDefault) & {
   headers: Headers;
 };
 
-export const getTreasuryControllerAmendPaymentUrl = (id: string,) => {
+export const getTreasuryControllerUnpostPaymentUrl = (id: string,) => {
 
 
 
 
-  return `/api/v1/payments/${id}/amend`
+  return `/api/v1/payments/${id}/unpost`
 }
 
-export const treasuryControllerAmendPayment = async (id: string,
-    amendVoucherDto: AmendVoucherDto, options?: Parameters<typeof apiFetch>[1]): Promise<treasuryControllerAmendPaymentResponseSuccess> => {
+export const treasuryControllerUnpostPayment = async (id: string,
+    unpostVoucherDto: UnpostVoucherDto, options?: Parameters<typeof apiFetch>[1]): Promise<treasuryControllerUnpostPaymentResponseSuccess> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -26990,12 +27099,88 @@ export const treasuryControllerAmendPayment = async (id: string,
     }
     return headers;
   };
-return apiFetch<treasuryControllerAmendPaymentResponseSuccess>(getTreasuryControllerAmendPaymentUrl(id),
+return apiFetch<treasuryControllerUnpostPaymentResponseSuccess>(getTreasuryControllerUnpostPaymentUrl(id),
   {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(amendVoucherDto)
+    body: JSON.stringify(unpostVoucherDto)
+  }
+);}
+
+
+
+export type treasuryControllerPostReceiptResponse201 = {
+  data: ReceiptDetailDto
+  status: 201
+}
+
+export type treasuryControllerPostReceiptResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type treasuryControllerPostReceiptResponseSuccess = (treasuryControllerPostReceiptResponse201) & {
+  headers: Headers;
+};
+export type treasuryControllerPostReceiptResponseError = (treasuryControllerPostReceiptResponseDefault) & {
+  headers: Headers;
+};
+
+export const getTreasuryControllerPostReceiptUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/receipts/${id}/post`
+}
+
+export const treasuryControllerPostReceipt = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<treasuryControllerPostReceiptResponseSuccess> => {
+
+  return apiFetch<treasuryControllerPostReceiptResponseSuccess>(getTreasuryControllerPostReceiptUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+export type treasuryControllerPostPaymentResponse201 = {
+  data: PaymentDetailDto
+  status: 201
+}
+
+export type treasuryControllerPostPaymentResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type treasuryControllerPostPaymentResponseSuccess = (treasuryControllerPostPaymentResponse201) & {
+  headers: Headers;
+};
+export type treasuryControllerPostPaymentResponseError = (treasuryControllerPostPaymentResponseDefault) & {
+  headers: Headers;
+};
+
+export const getTreasuryControllerPostPaymentUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/payments/${id}/post`
+}
+
+export const treasuryControllerPostPayment = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<treasuryControllerPostPaymentResponseSuccess> => {
+
+  return apiFetch<treasuryControllerPostPaymentResponseSuccess>(getTreasuryControllerPostPaymentUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
   }
 );}
 

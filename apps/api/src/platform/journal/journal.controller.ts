@@ -9,7 +9,6 @@ import { DomainError } from '../../common/errors/domain.error.js';
 import { ErrorCode } from '../../common/errors/error-codes.js';
 import { ParseIdPipe } from '../../common/pipes/parse-id.pipe.js';
 import {
-  AmendJournalEntryDto,
   CostCenterStatementQueryDto,
   CreateJournalEntryDto,
   CreateOpeningEntryDto,
@@ -17,6 +16,7 @@ import {
   ReportQueryDto,
   ReverseJournalEntryDto,
   StatementQueryDto,
+  UnpostJournalEntryDto,
 } from './dto/journal.dto.js';
 import {
   CostCenterStatementPageDto,
@@ -89,13 +89,12 @@ export class JournalController {
     return this.journal.postDraft(BigInt(id));
   }
 
-  /** Direct edit of a posted manual entry while its periods are open (ADR-039). */
-  @Post('journal-entries/:id/amend')
+  @Post('journal-entries/:id/unpost')
   @RequiresIdempotencyKey()
-  @RequirePermission(PERMISSIONS.JOURNAL_POST)
+  @RequirePermission(PERMISSIONS.JOURNAL_UNPOST)
   @ApiCreatedResponse({ type: JournalEntryDetailDto })
-  amend(@Param('id', ParseIdPipe) id: string, @Body() dto: AmendJournalEntryDto) {
-    return this.journal.amend(BigInt(id), dto);
+  unpost(@Param('id', ParseIdPipe) id: string, @Body() dto: UnpostJournalEntryDto) {
+    return this.journal.unpost(BigInt(id), dto);
   }
 
   @Post('journal-entries/:id/reverse')

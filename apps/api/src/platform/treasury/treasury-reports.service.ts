@@ -231,6 +231,7 @@ export class TreasuryReportsService {
             LEFT JOIN payments p ON p.tenant_id = a.tenant_id AND p.id = a.payment_id
            WHERE a.tenant_id = ${tenantId} AND a.company_id = ${companyId}
              AND a.document_type = ${documentType}
+             AND ((r.id IS NOT NULL AND r.status = 'POSTED') OR (p.id IS NOT NULL AND p.status = 'POSTED'))
              AND d.doc_date <= ${asOfIso}
              AND COALESCE(r.receipt_date, p.payment_date) <= ${asOfIso}
              AND (a.cancelled_at IS NULL OR a.cancelled_at >= ${new Date(asOf.getTime() - DAY_MS)})
@@ -283,7 +284,10 @@ export class TreasuryReportsService {
     const timeZone = company?.timezone || 'Asia/Amman';
     const asOfIso = asOf.toISOString().slice(0, 10);
     const voucherDated = {
-      OR: [{ receipt: { receiptDate: { lte: asOf } } }, { payment: { paymentDate: { lte: asOf } } }],
+      OR: [
+        { receipt: { is: { status: 'POSTED' as const, receiptDate: { lte: asOf } } } },
+        { payment: { is: { status: 'POSTED' as const, paymentDate: { lte: asOf } } } },
+      ],
     };
 
     const [later, cancelled] = await Promise.all([
@@ -293,7 +297,10 @@ export class TreasuryReportsService {
           companyId,
           documentType,
           cancelledAt: null,
-          OR: [{ receipt: { receiptDate: { gt: asOf } } }, { payment: { paymentDate: { gt: asOf } } }],
+          OR: [
+            { receipt: { is: { status: 'POSTED', receiptDate: { gt: asOf } } } },
+            { payment: { is: { status: 'POSTED', paymentDate: { gt: asOf } } } },
+          ],
         },
         _sum: { amount: true },
       }),

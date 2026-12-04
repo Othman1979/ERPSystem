@@ -16,12 +16,13 @@ import { SalesInvoicesService } from '../sales/sales-invoices.service.js';
 import { POSTING_TX_OPTIONS } from '../../prisma/transaction-options.js';
 import type {
   AllocateVoucherDto,
-  AmendVoucherDto,
   CreatePaymentDto,
   CreateReceiptDto,
   ListPaymentsQueryDto,
   ListReceiptsQueryDto,
   ReverseVoucherDto,
+  UnpostVoucherDto,
+  UpdateVoucherDto,
 } from './dto/treasury.dto.js';
 import { PartyUsageRegistry } from '../parties/party-usage.registry.js';
 import { CostCentersService } from '../cost-centers/cost-centers.service.js';
@@ -34,15 +35,23 @@ type VoucherKind = 'receipt' | 'payment';
 
 /** Adds allocatedAmount / unallocatedAmount (active allocations only). */
 function withAllocationTotals<
-  T extends { amount: { toString(): string }; allocations: { amount: { toString(): string }; cancelledAt: Date | null }[] },
+  T extends {
+    status: string;
+    amount: { toString(): string };
+    allocations: { amount: { toString(): string }; cancelledAt: Date | null }[];
+  },
 >(v: T) {
-  const allocated = v.allocations
-    .filter((a) => a.cancelledAt === null)
-    .reduce((s, a) => s.plus(a.amount.toString()), new Decimal(0));
+  const allocated =
+    v.status === 'POSTED'
+      ? v.allocations
+          .filter((a) => a.cancelledAt === null)
+          .reduce((s, a) => s.plus(a.amount.toString()), new Decimal(0))
+      : new Decimal(0);
   return {
     ...v,
     allocatedAmount: allocated.toFixed(3),
-    unallocatedAmount: new Decimal(v.amount.toString()).minus(allocated).toFixed(3),
+    unallocatedAmount:
+      v.status === 'POSTED' ? new Decimal(v.amount.toString()).minus(allocated).toFixed(3) : '0.000',
   };
 }
 
@@ -698,6 +707,7 @@ export class VouchersService implements OnModuleInit {
         const v = await this.lockVoucher(tx, tenantId, kind, id);
         assertBranchAllowed(v.branchId);
         await this.documentLocks.assertNotLockedByOther(tx, kind === 'receipt' ? 'RECEIPT' : 'PAYMENT', id);
+        if (v.status !== 'POSTED') throw new DomainError(ErrorCode.VOUCHER_NOT_POSTED, 'The voucher is not posted');
         if (v.reversedAt) throw new DomainError(ErrorCode.CONFLICT, 'The voucher is reversed');
         if (!v.partyId || !v.partyType) {
           throw new DomainError(ErrorCode.VALIDATION, 'Only vouchers with a party can be allocated');
@@ -750,6 +760,9 @@ export class VouchersService implements OnModuleInit {
         const voucher = await this.lockVoucher(tx, tenantId, kind, voucherId);
         assertBranchAllowed(voucher.branchId);
         await this.documentLocks.assertNotLockedByOther(tx, kind === 'receipt' ? 'RECEIPT' : 'PAYMENT', voucherId);
+        if (voucher.status !== 'POSTED') {
+          throw new DomainError(ErrorCode.VOUCHER_NOT_POSTED, 'The voucher is not posted');
+        }
         // Lock first, so the read below sees the latest state: two cancels of
         // the same allocation must not both decrement paid_amount.
         await tx.$queryRaw`SELECT id FROM allocations WHERE tenant_id = ${tenantId} ${currentCompanySqlFilter()} AND id = ${id} FOR UPDATE`;
@@ -797,6 +810,7 @@ export class VouchersService implements OnModuleInit {
         const v = await this.lockVoucher(tx, tenantId, kind, id);
         assertBranchAllowed(v.branchId);
         await this.documentLocks.assertNotLockedByOther(tx, kind === 'receipt' ? 'RECEIPT' : 'PAYMENT', id);
+        if (v.status !== 'POSTED') throw new DomainError(ErrorCode.VOUCHER_NOT_POSTED, 'The voucher is not posted');
         if (v.reversedAt) throw new DomainError(ErrorCode.CONFLICT, 'The voucher is already reversed');
         if ((await this.activeAllocated(tx, kind, id)).gt(0)) {
           throw new DomainError(
@@ -824,25 +838,17 @@ export class VouchersService implements OnModuleInit {
     return kind === 'receipt' ? this.getReceipt(id) : this.getPayment(id);
   }
 
-  /**
-   * Direct edit of a posted receipt or payment (ADR-039): the voucher keeps its
-   * number and journal entry; date, amount, accounts and texts change in place.
-   * Refused when reversed, allocated, bank-matched or its cheque has moved on.
-   */
-  async amendVoucher(kind: VoucherKind, id: bigint, dto: AmendVoucherDto) {
+  async unpostVoucher(kind: VoucherKind, id: bigint, dto: UnpostVoucherDto) {
     const { tenantId, db } = this.support.tenant();
     const companyId = await this.support.companyId(db);
-    const amount = new Decimal(dto.amount);
-    if (amount.lte(0)) throw new DomainError(ErrorCode.VALIDATION, 'amount must be > 0');
-    const date = new Date(dto.voucherDate);
 
     await this.support.withRetry(() =>
       db.$transaction(async (tx) => {
         const v = await this.lockVoucher(tx, tenantId, kind, id);
         assertBranchAllowed(v.branchId);
-        await this.documentLocks.requireHeld(tx, kind === 'receipt' ? 'RECEIPT' : 'PAYMENT', id);
-        if (v.reversedAt) throw new DomainError(ErrorCode.CONFLICT, 'A reversed voucher cannot be edited');
-        // Cancelled allocations count too: historical aging replays them at their old amounts.
+        await this.documentLocks.assertNotLockedByOther(tx, kind === 'receipt' ? 'RECEIPT' : 'PAYMENT', id);
+        if (v.status !== 'POSTED') throw new DomainError(ErrorCode.CONFLICT, 'Only a posted voucher can be unposted');
+        if (v.reversedAt) throw new DomainError(ErrorCode.CONFLICT, 'A reversed voucher cannot be unposted');
         const allocations = await tx.allocation.count({ where: kind === 'receipt' ? { receiptId: id } : { paymentId: id } });
         if (allocations > 0) {
           throw new DomainError(
@@ -856,6 +862,88 @@ export class VouchersService implements OnModuleInit {
             ? await tx.receipt.findFirst({ where: { id } })
             : await tx.payment.findFirst({ where: { id } });
         if (!full) throw DomainError.notFound(kind === 'receipt' ? 'Receipt' : 'Payment', id.toString());
+        const voucherDate =
+          kind === 'receipt'
+            ? (full as { receiptDate: Date }).receiptDate
+            : (full as { paymentDate: Date }).paymentDate;
+        await this.cheques.amendForVoucher(tx, tenantId, kind, id, {
+          amount: full.amount,
+          date: voucherDate,
+        });
+        const lines = await tx.journalLine.findMany({
+          where: { tenantId, journalEntryId: v.journalEntryId },
+          orderBy: { lineNo: 'asc' },
+          select: {
+            accountId: true,
+            debit: true,
+            credit: true,
+            partyType: true,
+            partyId: true,
+            costCenterId: true,
+          },
+        });
+        await this.posting.unpostEntry(tx, { tenantId, companyId, entryId: v.journalEntryId });
+        if (kind === 'receipt') await tx.receipt.update({ where: { id }, data: { status: 'DRAFT' } });
+        else await tx.payment.update({ where: { id }, data: { status: 'DRAFT' } });
+        await this.audit.log({
+          action: `${kind}.unpost`,
+          entityType: kind,
+          entityId: id,
+          before: {
+            number: kind === 'receipt' ? (full as { receiptNo: string }).receiptNo : (full as { paymentNo: string }).paymentNo,
+            date: voucherDate.toISOString().slice(0, 10),
+            amount: full.amount.toString(),
+            cashAccountId: full.cashAccountId.toString(),
+            expenseAccountId:
+              kind === 'payment' ? (full as { expenseAccountId: bigint | null }).expenseAccountId?.toString() ?? null : null,
+            costCenterId: full.costCenterId?.toString() ?? null,
+            referenceNo: full.referenceNo,
+            description: full.description,
+            lines: lines.map((line) => ({
+              accountId: line.accountId.toString(),
+              debit: line.debit.toString(),
+              credit: line.credit.toString(),
+              partyType: line.partyType,
+              partyId: line.partyId?.toString() ?? null,
+              costCenterId: line.costCenterId?.toString() ?? null,
+            })),
+          },
+          after: { reason: dto.reason },
+        }, tx);
+      }, POSTING_TX_OPTIONS),
+    );
+    return kind === 'receipt' ? this.getReceipt(id) : this.getPayment(id);
+  }
+
+  async updateDraftVoucher(kind: VoucherKind, id: bigint, dto: UpdateVoucherDto) {
+    const { tenantId, db } = this.support.tenant();
+    const companyId = await this.support.companyId(db);
+    const amount = new Decimal(dto.amount);
+    if (amount.lte(0)) throw new DomainError(ErrorCode.VALIDATION, 'amount must be > 0');
+    const date = new Date(dto.voucherDate);
+
+    await this.support.withRetry(() =>
+      db.$transaction(async (tx) => {
+        const v = await this.lockVoucher(tx, tenantId, kind, id);
+        assertBranchAllowed(v.branchId);
+        await this.documentLocks.requireHeld(tx, kind === 'receipt' ? 'RECEIPT' : 'PAYMENT', id);
+        if (v.status !== 'DRAFT') throw new DomainError(ErrorCode.CONFLICT, 'Only a draft voucher can be edited');
+        if (v.reversedAt) throw new DomainError(ErrorCode.CONFLICT, 'A reversed voucher cannot be edited');
+        if (!v.journalEntryId) throw new DomainError(ErrorCode.CONFLICT, 'The voucher has no journal entry');
+        const entry = await tx.journalEntry.findFirst({
+          where: { id: v.journalEntryId },
+          select: { status: true },
+        });
+        if (entry?.status !== 'DRAFT') throw new DomainError(ErrorCode.CONFLICT, 'The voucher journal entry is not a draft');
+        const full =
+          kind === 'receipt'
+            ? await tx.receipt.findFirst({ where: { id } })
+            : await tx.payment.findFirst({ where: { id } });
+        if (!full) throw DomainError.notFound(kind === 'receipt' ? 'Receipt' : 'Payment', id.toString());
+        const oldDate =
+          kind === 'receipt'
+            ? (full as { receiptDate: Date }).receiptDate
+            : (full as { paymentDate: Date }).paymentDate;
         const cheque = await tx.cheque.findFirst({
           where: kind === 'receipt' ? { receiptId: id } : { paymentId: id },
           select: { id: true },
@@ -869,87 +957,63 @@ export class VouchersService implements OnModuleInit {
           await this.assertCashAccount(tx, companyId, dto.cashAccountId);
           cashAccountId = BigInt(dto.cashAccountId);
         }
-        let expenseAccountId = kind === 'payment' ? (full as { expenseAccountId: bigint | null }).expenseAccountId : null;
+        let expenseAccountId =
+          kind === 'payment' ? (full as { expenseAccountId: bigint | null }).expenseAccountId : null;
         if (dto.expenseAccountId) {
           if (expenseAccountId === null) {
             throw new DomainError(ErrorCode.VALIDATION, 'Only a payment without a party has an expense account', { field: 'expenseAccountId' });
           }
-          const exp = await tx.account.findFirst({
+          const expense = await tx.account.findFirst({
             where: { companyId, id: BigInt(dto.expenseAccountId), isActive: true, isPostable: true },
             select: { id: true },
           });
-          if (!exp) throw DomainError.notFound('Account', dto.expenseAccountId);
-          expenseAccountId = exp.id;
+          if (!expense) throw DomainError.notFound('Account', dto.expenseAccountId);
+          expenseAccountId = expense.id;
         }
         const costCenterId =
           dto.costCenterId === undefined ? full.costCenterId : dto.costCenterId ? BigInt(dto.costCenterId) : null;
         if (costCenterId) await this.costCenters.assertUsable(tx, tenantId, companyId, costCenterId);
-
-        const lines: JournalLineInput[] = [];
-        if (full.partyId && full.partyType) {
-          const mapping = await this.support.mappingAccounts(tx, tenantId, companyId, [
-            'CUSTOMERS_CONTROL',
-            'SUPPLIERS_CONTROL',
-          ]);
-          const control = full.partyType === 'CUSTOMER' ? mapping.CUSTOMERS_CONTROL : mapping.SUPPLIERS_CONTROL;
-          const partyLine = { accountId: control, partyType: full.partyType, partyId: full.partyId };
-          if (kind === 'receipt') {
-            lines.push({ accountId: cashAccountId, debit: amount.toString() }, { ...partyLine, credit: amount.toString() });
-          } else {
-            lines.push({ ...partyLine, debit: amount.toString() }, { accountId: cashAccountId, credit: amount.toString() });
-          }
-        } else {
-          lines.push(
-            { accountId: expenseAccountId!, debit: amount.toString() },
-            { accountId: cashAccountId, credit: amount.toString() },
-          );
-        }
-
-        const no = kind === 'receipt' ? (full as { receiptNo: string }).receiptNo : (full as { paymentNo: string }).paymentNo;
         const description = dto.description === undefined ? full.description : dto.description;
-        const hasUserDescription = description !== null && description !== '';
-        const generatedDescription = `${kind === 'receipt' ? 'Receipt' : 'Payment'} ${no}`;
-        await this.posting.amendEntry(tx, {
-          tenantId,
-          companyId,
-          entryId: v.journalEntryId,
-          entryDate: date,
-          description: hasUserDescription ? description : generatedDescription,
-          descriptionKey: hasUserDescription ? null : `journal.auto.${kind}`,
-          descriptionParams: hasUserDescription ? null : { number: no },
-          lines,
-          costCenterId,
-          requireCostCenters: true,
-        });
         const data = {
           amount,
           cashAccountId,
           costCenterId,
           referenceNo: dto.referenceNo ?? full.referenceNo,
-          description: hasUserDescription ? description : null,
+          description: description || null,
         };
-        if (kind === 'receipt') await tx.receipt.update({ where: { id }, data: { ...data, receiptDate: date } });
-        else await tx.payment.update({ where: { id }, data: { ...data, paymentDate: date, expenseAccountId } });
+        if (kind === 'receipt') {
+          await tx.receipt.update({ where: { id }, data: { ...data, receiptDate: date } });
+        } else {
+          await tx.payment.update({ where: { id }, data: { ...data, paymentDate: date, expenseAccountId } });
+        }
+        const entryUpdated = await tx.journalEntry.updateMany({
+          where: { tenantId, id: v.journalEntryId, status: 'DRAFT' },
+          data: { entryDate: date },
+        });
+        if (entryUpdated.count !== 1) {
+          throw new DomainError(ErrorCode.CONFLICT, 'The voucher journal entry is not a draft');
+        }
         if (cheque) await this.cheques.amendForVoucher(tx, tenantId, kind, id, { amount, date });
         await this.audit.log({
-          action: `${kind}.amend`,
+          action: `${kind}.update`,
           entityType: kind,
           entityId: id,
           before: {
-            date: (kind === 'receipt' ? (full as { receiptDate: Date }).receiptDate : (full as { paymentDate: Date }).paymentDate)
-              .toISOString()
-              .slice(0, 10),
+            date: oldDate.toISOString().slice(0, 10),
             amount: full.amount.toString(),
             cashAccountId: full.cashAccountId.toString(),
             costCenterId: full.costCenterId?.toString() ?? null,
+            referenceNo: full.referenceNo,
             description: full.description,
           },
           after: {
             date: dto.voucherDate,
             amount: amount.toString(),
             cashAccountId: cashAccountId.toString(),
+            expenseAccountId: expenseAccountId?.toString() ?? null,
             costCenterId: costCenterId?.toString() ?? null,
-            description: hasUserDescription ? description : null,
+            referenceNo: dto.referenceNo ?? full.referenceNo,
+            description: description || null,
           },
         }, tx);
       }, POSTING_TX_OPTIONS),
@@ -957,9 +1021,145 @@ export class VouchersService implements OnModuleInit {
     return kind === 'receipt' ? this.getReceipt(id) : this.getPayment(id);
   }
 
+  async postVoucher(kind: VoucherKind, id: bigint) {
+    const { tenantId, db } = this.support.tenant();
+    const companyId = await this.support.companyId(db);
+    const userId = this.support.userId();
+
+    await this.support.withRetry(() =>
+      db.$transaction(async (tx) => {
+        const v = await this.lockVoucher(tx, tenantId, kind, id);
+        assertBranchAllowed(v.branchId);
+        await this.documentLocks.assertNotLockedByOther(tx, kind === 'receipt' ? 'RECEIPT' : 'PAYMENT', id);
+        if (v.status !== 'DRAFT') throw new DomainError(ErrorCode.CONFLICT, 'Only a draft voucher can be posted');
+        if (v.reversedAt) throw new DomainError(ErrorCode.CONFLICT, 'A reversed voucher cannot be posted');
+        if (!v.journalEntryId) throw new DomainError(ErrorCode.CONFLICT, 'The voucher has no journal entry');
+        const full =
+          kind === 'receipt'
+            ? await tx.receipt.findFirst({ where: { id } })
+            : await tx.payment.findFirst({ where: { id } });
+        if (!full) throw DomainError.notFound(kind === 'receipt' ? 'Receipt' : 'Payment', id.toString());
+        const journalEntry = await tx.journalEntry.findFirst({
+          where: { id: v.journalEntryId },
+          select: { entryNo: true, fiscalPeriodId: true },
+        });
+        if (!journalEntry) throw DomainError.notFound('Journal entry', v.journalEntryId.toString());
+        const previousPeriod = journalEntry.fiscalPeriodId
+          ? await tx.fiscalPeriod.findFirst({
+              where: { id: journalEntry.fiscalPeriodId },
+              select: { fiscalYearId: true },
+            })
+          : null;
+        const entryDate =
+          kind === 'receipt'
+            ? (full as { receiptDate: Date }).receiptDate
+            : (full as { paymentDate: Date }).paymentDate;
+        const period = await this.posting.resolveOpenPeriod(tx, tenantId, companyId, entryDate);
+        let voucherNo =
+          kind === 'receipt'
+            ? (full as { receiptNo: string }).receiptNo
+            : (full as { paymentNo: string }).paymentNo;
+        const previousVoucherNo = voucherNo;
+        if (!previousPeriod || previousPeriod.fiscalYearId !== period.fiscalYearId) {
+          voucherNo = await this.posting.allocateEntryNo(tx, tenantId, companyId, kind === 'receipt' ? 'RECEIPT' : 'PAYMENT', entryDate);
+        }
+        const description = full.description;
+        const hasUserDescription = description !== null && description !== '';
+        const lines = await this.buildVoucherLines(tx, tenantId, companyId, kind, {
+          amount: full.amount,
+          partyType: full.partyType,
+          partyId: full.partyId,
+          cashAccountId: full.cashAccountId,
+          expenseAccountId:
+            kind === 'payment' ? (full as { expenseAccountId: bigint | null }).expenseAccountId : null,
+        });
+        const postedEntry = await this.posting.repostEntry(tx, {
+          tenantId,
+          companyId,
+          entryId: v.journalEntryId,
+          entryDate,
+          description: hasUserDescription ? description : `${kind === 'receipt' ? 'Receipt' : 'Payment'} ${voucherNo}`,
+          descriptionKey: hasUserDescription ? null : `journal.auto.${kind}`,
+          descriptionParams: hasUserDescription ? undefined : { number: voucherNo },
+          lines,
+          costCenterId: full.costCenterId,
+          requireCostCenters: true,
+          postedBy: userId ?? null,
+        });
+        if (kind === 'receipt') {
+          await tx.receipt.update({
+            where: { id },
+            data: { status: 'POSTED', ...(voucherNo !== previousVoucherNo ? { receiptNo: voucherNo } : {}) },
+          });
+        } else {
+          await tx.payment.update({
+            where: { id },
+            data: { status: 'POSTED', ...(voucherNo !== previousVoucherNo ? { paymentNo: voucherNo } : {}) },
+          });
+        }
+        await this.audit.log({
+          action: `${kind}.post`,
+          entityType: kind,
+          entityId: id,
+          before: {
+            status: 'DRAFT',
+            number: previousVoucherNo,
+            date: entryDate.toISOString().slice(0, 10),
+            amount: full.amount.toString(),
+            journalEntryNo: journalEntry.entryNo,
+          },
+          after: {
+            status: 'POSTED',
+            number: voucherNo,
+            date: entryDate.toISOString().slice(0, 10),
+            journalEntryNo: postedEntry.entryNo,
+            ...(voucherNo !== previousVoucherNo ? { previousVoucherNo } : {}),
+            ...(postedEntry.previousEntryNo ? { previousEntryNo: postedEntry.previousEntryNo } : {}),
+          },
+        }, tx);
+      }, POSTING_TX_OPTIONS),
+    );
+    return kind === 'receipt' ? this.getReceipt(id) : this.getPayment(id);
+  }
+
+  private async buildVoucherLines(
+    tx: Prisma.TransactionClient,
+    tenantId: bigint,
+    companyId: bigint,
+    kind: VoucherKind,
+    voucher: {
+      amount: Prisma.Decimal;
+      partyType: 'CUSTOMER' | 'SUPPLIER' | null;
+      partyId: bigint | null;
+      cashAccountId: bigint;
+      expenseAccountId: bigint | null;
+    },
+  ): Promise<JournalLineInput[]> {
+    const amount = voucher.amount.toString();
+    if (voucher.partyId && voucher.partyType) {
+      const mapping = await this.support.mappingAccounts(tx, tenantId, companyId, [
+        'CUSTOMERS_CONTROL',
+        'SUPPLIERS_CONTROL',
+      ]);
+      const control = voucher.partyType === 'CUSTOMER' ? mapping.CUSTOMERS_CONTROL : mapping.SUPPLIERS_CONTROL;
+      const partyLine = { accountId: control, partyType: voucher.partyType, partyId: voucher.partyId };
+      return kind === 'receipt'
+        ? [{ accountId: voucher.cashAccountId, debit: amount }, { ...partyLine, credit: amount }]
+        : [{ ...partyLine, debit: amount }, { accountId: voucher.cashAccountId, credit: amount }];
+    }
+    if (kind !== 'payment' || !voucher.expenseAccountId) {
+      throw new DomainError(ErrorCode.VALIDATION, 'A payment without a party needs an expense account');
+    }
+    return [
+      { accountId: voucher.expenseAccountId, debit: amount },
+      { accountId: voucher.cashAccountId, credit: amount },
+    ];
+  }
+
   /** SELECT … FOR UPDATE on the voucher row, then its fields. */
   private async lockVoucher(tx: Prisma.TransactionClient, tenantId: bigint, kind: VoucherKind, id: bigint) {
     const select = {
+      status: true,
       amount: true,
       partyType: true,
       partyId: true,

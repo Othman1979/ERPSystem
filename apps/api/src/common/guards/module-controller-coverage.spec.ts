@@ -38,6 +38,7 @@ const CORE_CONTROLLERS = new Set([
   'platform/accounting/settings.controller.ts',
   'platform/admin/admin-plans.controller.ts',
   'platform/admin/admin.controller.ts',
+  'platform/admin/notification-settings.controller.ts',
   'platform/auth/auth.controller.ts',
   'platform/branches/branches.controller.ts',
   'platform/cost-centers/cost-centers.controller.ts',
