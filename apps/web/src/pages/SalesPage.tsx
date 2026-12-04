@@ -872,12 +872,7 @@ function InvoiceForm({
     },
     onError: (err) =>
       void apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, {
-              userName: String(err.details?.userName ?? ''),
-              defaultValue: err.message,
-            })
-          : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       ),
   });
 
@@ -1164,7 +1159,7 @@ function InvoiceForm({
         <Alert
           type="warning"
           showIcon
-          message={t(`errors.${preview.error.code}`, { defaultValue: preview.error.message })}
+          message={apiErrorText(t, preview.error)}
         />
       )}
     </DocLayout>
@@ -1454,9 +1449,7 @@ function ReturnsTab() {
   const invalidate = () => invalidateStockDocument(queryClient, 'salesReturn');
   const onError = (err: unknown) =>
     void apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+      apiErrorText(t, err),
     );
 
   const post = useMutation({
@@ -1747,9 +1740,7 @@ function ReturnForm({
     },
     onError: (err) =>
       void apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       ),
   });
 
@@ -1764,9 +1755,7 @@ function ReturnForm({
     },
     onError: (err) =>
       void apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       ),
   });
 

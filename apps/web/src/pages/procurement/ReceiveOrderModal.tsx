@@ -7,7 +7,6 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
-  ApiError,
   receivingControllerReceive,
   type PurchaseOrderDetailDto,
   type PurchaseOrderLineViewDto,
@@ -20,6 +19,7 @@ import { qtyCell } from '../../format/cells';
 import { dec, toDecimal } from '../../format/number';
 import { invalidateStockDocument } from '../../stockQueries';
 import { invalidateProcurement } from './queryKeys';
+import { apiErrorText } from '../../api/errors';
 
 /*
  * Receiving against an order (ADR-026): the user records how much of each line
@@ -67,9 +67,7 @@ export function planReceive(lines: PurchaseOrderLineViewDto[], qtys: Record<stri
 }
 
 function errorText(t: TFunction, err: unknown): string {
-  return err instanceof ApiError
-    ? t(`errors.${err.code}`, { defaultValue: err.message })
-    : t('errors.INTERNAL');
+  return apiErrorText(t, err);
 }
 
 export interface ReceiveOrderModalProps {

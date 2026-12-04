@@ -9,7 +9,6 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import type { TFunction } from 'i18next';
 import {
-  ApiError,
   catalogControllerListItems,
   goodsNotesControllerList,
   partiesControllerList,
@@ -76,6 +75,7 @@ import { ReceiveOrderModal } from './procurement/ReceiveOrderModal';
 import { BillOrderModal } from './procurement/BillOrderModal';
 import { ReasonModal } from '../components/ReasonModal';
 import { UnitCell } from '../components/UnitCell';
+import { apiErrorText } from '../api/errors';
 
 // ------------------------------------------------------------------ types
 
@@ -129,9 +129,7 @@ const OWNER_ROLE = 'OWNER';
 
 /** Message for a failed request: the API's code when it has one. */
 function errorText(t: TFunction, err: unknown): string {
-  return err instanceof ApiError
-    ? t(`errors.${err.code}`, { defaultValue: err.message })
-    : t('errors.INTERNAL');
+  return apiErrorText(t, err);
 }
 
 /** Item picker row for a line's item (the picker's search may not return it). */

@@ -3,7 +3,7 @@ import { SafetyCertificateOutlined } from '@ant-design/icons';
 import { App, Checkbox, Form, Input, Space, Typography } from 'antd';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ApiError, type UserMembershipDto, usersControllerUpdatePurchasePermissions } from '@erp/api-client';
+import { type UserMembershipDto, usersControllerUpdatePurchasePermissions } from '@erp/api-client';
 import { FormDialog, FormSection } from '../../components/FormDialog';
 import {
   APPROVE_CODE,
@@ -14,6 +14,7 @@ import {
   type PurchasePermissionsForm,
   toPurchaseForm,
 } from './purchasePermissions';
+import { apiErrorText } from '../../api/errors';
 
 /**
  * The owner's editor for one member's purchase permissions (ADR-024 §3): the
@@ -40,7 +41,7 @@ export function PurchasePermissionsDialog({ member, onClose }: { member: UserMem
       onClose();
     },
     onError: (err: unknown) =>
-      void message.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL')),
+      void message.error(apiErrorText(t, err)),
   });
 
   return (

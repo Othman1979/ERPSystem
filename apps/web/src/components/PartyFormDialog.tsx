@@ -4,7 +4,6 @@ import { Form, Input, InputNumber, Radio, Select, Space, Switch, message } from 
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   partiesControllerCreate,
   partiesControllerUpdate,
   type PartyDto,
@@ -14,6 +13,7 @@ import {
 } from '@erp/api-client';
 import { FormDialog, FormSection } from './FormDialog';
 import { partyCreateBody, partyUpdateBody, type PartyFormValues } from '../pages/parties/partyPayload';
+import { apiErrorText } from '../api/errors';
 
 export interface PartyFormDialogProps {
   open: boolean;
@@ -106,9 +106,7 @@ export function PartyFormDialog({
     },
     onError: (err) => {
       apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       );
     },
   });

@@ -7,7 +7,6 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import {
-  ApiError,
   accountingControllerListMappings,
   fiscalControllerListYears,
   journalControllerGet,
@@ -50,6 +49,7 @@ import { useNewFromUrl } from '../useNewFromUrl';
 import { openingPlug } from './opening/openingPlug';
 import { selectPostable, useAccounts } from '../hooks/useAccounts';
 import { usePagedQuery } from '../hooks/usePagedQuery';
+import { apiErrorText } from '../api/errors';
 
 /** A line of the opening form that has its account chosen (the lines the API receives). */
 type FilledLine = JournalLineDraft & { accountId: string };
@@ -160,9 +160,7 @@ export function OpeningBalancesPage() {
 
   const onError = (err: unknown) =>
     void apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+      apiErrorText(t, err),
     );
 
   const openNew = () => {

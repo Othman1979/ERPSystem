@@ -1,9 +1,10 @@
 import { FileExcelOutlined, FilePdfOutlined } from '@ant-design/icons';
 import { App, Button } from 'antd';
-import type { TFunction } from 'i18next';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ApiError, apiFetchBlob } from '@erp/api-client';
+import { apiFetchBlob } from '@erp/api-client';
+import { apiErrorText } from '../api/errors';
+export { apiErrorText };
 
 export type QueryParams = Record<string, string | null | undefined>;
 
@@ -18,19 +19,6 @@ export function queryString(params: QueryParams): string {
 /** The UI language as the API's `lang` for printouts and exports. */
 export function apiLang(language: string): 'ar' | 'en' {
   return language === 'en' ? 'en' : 'ar';
-}
-
-/** Translated text for a failed API call (the standard errors.<CODE> lookup). */
-export function apiErrorText(t: TFunction, err: unknown): string {
-  if (!(err instanceof ApiError)) return t('errors.INTERNAL');
-  const details = err.details ?? {};
-  const rawDate = details.date;
-  const match = typeof rawDate === 'string' ? /^(\d{4})-(\d{2})-(\d{2})/.exec(rawDate) : null;
-  return t(`errors.${err.code}`, {
-    ...details,
-    ...(match ? { year: match[1], date: `${match[3]}/${match[2]}/${match[1]}` } : {}),
-    defaultValue: err.message,
-  });
 }
 
 /** Saves a downloaded file through a temporary `<a download>`. */

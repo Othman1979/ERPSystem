@@ -9,7 +9,6 @@ import { Alert, Form, Input, InputNumber, Radio, Select, Switch, message } from 
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   catalogControllerCreateItem,
   catalogControllerListGroups,
   catalogControllerUpdateItem,
@@ -32,6 +31,7 @@ import {
   type ItemKindValue,
 } from '../pages/items/itemKinds';
 import { ItemFormulas } from '../pages/manufacturing/ItemFormulas';
+import { apiErrorText } from '../api/errors';
 
 export type ItemFormDialogSaved = ItemDetailDto | ItemDto;
 
@@ -128,9 +128,7 @@ export function ItemFormDialog({
     },
     onError: (err) => {
       apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       );
     },
   });

@@ -38,6 +38,7 @@ import { Num } from '../components/Num';
 import { PageHeader } from '../components/PageHeader';
 import { tableLocale } from '../components/QueryState';
 import { formatAmount } from '../format/number';
+import { apiErrorText } from '../api/errors';
 
 type FiscalPeriod = FiscalPeriodDto;
 
@@ -93,9 +94,7 @@ export function FiscalPage() {
     },
     onError: (err) => {
       apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       );
     },
   });
@@ -109,9 +108,7 @@ export function FiscalPage() {
     },
     onError: (err) => {
       apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       );
     },
   });
@@ -133,9 +130,7 @@ export function FiscalPage() {
     },
     onError: (err) => {
       apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       );
     },
   });
@@ -150,9 +145,7 @@ export function FiscalPage() {
     },
     onError: (err) => {
       apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       );
     },
   });
@@ -293,7 +286,7 @@ export function FiscalPage() {
         {closingPreview.isError && (
           <p>
             {closingPreview.error instanceof ApiError
-              ? t(`errors.${closingPreview.error.code}`, { defaultValue: closingPreview.error.message })
+              ? apiErrorText(t, closingPreview.error)
               : t('errors.INTERNAL')}
           </p>
         )}

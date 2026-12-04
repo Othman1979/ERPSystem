@@ -60,7 +60,6 @@ import { useCostCenters } from '../hooks/useCostCenters';
 import { CostCenterLabel, CostCenterSelect } from '../components/CostCenterField';
 import { PrintPdfButton } from '../components/PrintPdfButton';
 import {
-  ApiError,
   catalogControllerListItems,
   warehousesControllerList,
   partiesControllerList,
@@ -743,12 +742,7 @@ function PurchaseInvoiceForm({
     },
     onError: (err) =>
       void apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, {
-              userName: String(err.details?.userName ?? ''),
-              defaultValue: err.message,
-            })
-          : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       ),
   });
 
@@ -1088,7 +1082,7 @@ function PurchaseInvoiceView({
     },
     onError: (err) =>
       void apiMessage.error(
-        err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       ),
   });
   // Ctrl+Enter posts a draft, behind the same confirmation as the button.
@@ -1308,9 +1302,7 @@ function PurchaseReturnsTab() {
   const invalidate = () => invalidateStockDocument(queryClient, 'purchaseReturn');
   const onError = (err: unknown) =>
     void apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+      apiErrorText(t, err),
     );
 
   const post = useMutation({
@@ -1593,9 +1585,7 @@ function PurchaseReturnForm({
     },
     onError: (err) =>
       void apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       ),
   });
 
@@ -1610,9 +1600,7 @@ function PurchaseReturnForm({
     },
     onError: (err) =>
       void apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       ),
   });
 

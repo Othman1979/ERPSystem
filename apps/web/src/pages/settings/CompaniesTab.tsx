@@ -4,7 +4,6 @@ import { App, Button, Form, Input, Popconfirm, Space, Table, Tag } from 'antd';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   companiesControllerCreate,
   companiesControllerList,
   companiesControllerUpdate,
@@ -14,6 +13,7 @@ import { FormDialog, FormSection } from '../../components/FormDialog';
 import { tableLocale } from '../../components/QueryState';
 import { ActiveTag } from '../../components/StatusTag';
 import { useAuth } from '../../auth/AuthContext';
+import { apiErrorText } from '../../api/errors';
 
 const COMPANIES_QUERY_KEY = ['companies'];
 
@@ -37,7 +37,7 @@ export function CompaniesTab() {
   });
   const showError = (err: unknown) =>
     void message.error(
-      err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'),
+      apiErrorText(t, err),
     );
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: COMPANIES_QUERY_KEY });

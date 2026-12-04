@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import { message } from 'antd';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   catalogControllerGetItem,
   catalogControllerListItems,
   warehousesControllerList,
@@ -10,6 +9,7 @@ import {
 } from '@erp/api-client';
 import { PICKER_PAGE_SIZE, useRemoteOptions } from '../../hooks/useRemoteOptions';
 import { codeAndName } from '../../i18n/displayName';
+import { apiErrorText } from '../../api/errors';
 
 /** Message and error toasts of a stock screen, with the API's translated error text. */
 export function useApiMessage() {
@@ -17,9 +17,7 @@ export function useApiMessage() {
   const [apiMessage, contextHolder] = message.useMessage();
   const show = (err: unknown) =>
     void apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+      apiErrorText(t, err),
     );
   const ok = (key: string) => void apiMessage.success(t(key));
   return { apiMessage, contextHolder, show, ok };

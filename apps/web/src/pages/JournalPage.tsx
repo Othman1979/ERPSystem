@@ -97,6 +97,7 @@ import { formatDate } from '../format/date';
 import { Num } from '../components/Num';
 import { amountCell, amountOrBlankCell } from '../format/cells';
 import { formatMoney } from '../format/number';
+import { apiErrorText } from '../api/errors';
 
 type JournalEntry = JournalEntryDetailDto;
 
@@ -302,10 +303,7 @@ export function JournalPage() {
   // the party checks): say which one. `rowOf` maps it to the row on screen.
   const errorText = (err: unknown, rowOf?: (line: number) => number | undefined): string => {
     if (!(err instanceof ApiError)) return t('errors.INTERNAL');
-    const text = t(`errors.${err.code}`, {
-      userName: String(err.details?.userName ?? ''),
-      defaultValue: err.message,
-    });
+    const text = apiErrorText(t, err);
     const line = err.details?.line;
     return typeof line === 'number' ? t('journal.lineError', { line: rowOf?.(line) ?? line, error: text }) : text;
   };

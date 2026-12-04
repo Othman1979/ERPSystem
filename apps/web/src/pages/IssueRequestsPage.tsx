@@ -17,7 +17,6 @@ import { formatDate } from '../format/date';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   catalogControllerListItems,
   goodsNotesControllerPost,
   issueRequestsControllerApprove,
@@ -72,6 +71,7 @@ import {
   type IssueRequestLineInput,
   type IssueRowInput,
 } from './procurement/issueRequestPayload';
+import { apiErrorText } from '../api/errors';
 
 // ------------------------------------------------------------------ helpers
 
@@ -173,9 +173,7 @@ export function IssueRequestsPage() {
 
   const onError = (err: unknown) =>
     void apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+      apiErrorText(t, err),
     );
 
   // One mutation for the state changes on a submitted or approved request. Each user action
@@ -437,9 +435,7 @@ function IssueRequestEditor({
 
   const onError = (err: unknown) =>
     void apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+      apiErrorText(t, err),
     );
 
   const form = () => ({
@@ -817,9 +813,7 @@ function IssueDialog({ request, onClose }: { request: IssueRequestDetailDto; onC
 
   const onError = (err: unknown) =>
     void apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+      apiErrorText(t, err),
     );
 
   const create = useMutation({

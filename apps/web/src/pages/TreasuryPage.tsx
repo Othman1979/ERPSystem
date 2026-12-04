@@ -26,7 +26,6 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../auth/AuthContext';
 import { PERMISSIONS } from '../auth/permissions';
 import {
-  ApiError,
   branchesControllerList,
   partiesControllerList,
   purchasesControllerListInvoices as listPurchaseInvoices,
@@ -97,6 +96,7 @@ import { useDocumentLockStatus } from '../hooks/useDocumentLockStatus';
 import { DocumentLockBanner } from '../components/DocumentLockBanner';
 import { CostCenterLabel, CostCenterSelect } from '../components/CostCenterField';
 import { LIVE_REFRESH_MS, PICKER_FRESH_MS, refetchIfOlderThan } from '../liveRefresh';
+import { apiErrorText } from '../api/errors';
 
 // ------------------------------------------------------------- types
 
@@ -265,7 +265,7 @@ function CashBoxesTab() {
 
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['cash-boxes'] });
   const onError = (err: unknown) =>
-    void apiMessage.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
+    void apiMessage.error(apiErrorText(t, err));
 
   const openCreate = () => {
     setEditing(null);
@@ -424,7 +424,7 @@ function BankAccountsTab() {
 
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['bank-accounts'] });
   const onError = (err: unknown) =>
-    void apiMessage.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
+    void apiMessage.error(apiErrorText(t, err));
 
   const openCreate = () => {
     setEditing(null);
@@ -568,7 +568,7 @@ function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
   const costCenters = useCostCenters();
   const [api, contextHolder] = message.useMessage();
   const onError = (err: unknown) =>
-    void api.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
+    void api.error(apiErrorText(t, err));
 
   // Server-paged (ADR-022): search (number, party, cash account, description), sort and page go to the API.
   const numberKey = kind === 'receipt' ? 'receiptNo' : 'paymentNo';
@@ -1186,7 +1186,7 @@ function VoucherForm({
       onCreated();
     },
     onError: (err) =>
-      void apiMessage.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL')),
+      void apiMessage.error(apiErrorText(t, err)),
   });
 
   // Save stays enabled: a save attempt with gaps marks the missing fields instead.

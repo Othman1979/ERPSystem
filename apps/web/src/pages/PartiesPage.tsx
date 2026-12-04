@@ -12,7 +12,6 @@ import {
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   partiesControllerDeactivate,
   partiesControllerList,
   type PartiesControllerListPartyType,
@@ -28,6 +27,7 @@ import { PartyFormDialog } from '../components/PartyFormDialog';
 import { usePagedQuery } from '../hooks/usePagedQuery';
 import { displayName, type Named } from '../i18n/displayName';
 import { amountCell } from '../format/cells';
+import { apiErrorText } from '../api/errors';
 
 type Party = PartyDto;
 
@@ -59,9 +59,7 @@ export function PartiesPage() {
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['parties'] });
   const onError = (err: unknown) =>
     void apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+      apiErrorText(t, err),
     );
 
   const openCreate = () => {

@@ -7,7 +7,6 @@ import { formatDate } from '../../format/date';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   treasuryControllerCreateCashTransfer,
   treasuryControllerListCashTransfers,
   treasuryControllerReverseCashTransfer,
@@ -25,6 +24,7 @@ import { amountCell } from '../../format/cells';
 import { dec } from '../../format/number';
 import { codeAndName } from '../../i18n/displayName';
 import { idemHeaders } from '../../idempotency';
+import { apiErrorText } from '../../api/errors';
 
 type Transfer = CashTransferListItemDto;
 
@@ -45,7 +45,7 @@ export function TransfersTab({ cashAccounts }: { cashAccounts: { value: string; 
   const listQuery = list.query;
 
   const onError = (err: unknown) =>
-    void api.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
+    void api.error(apiErrorText(t, err));
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['cash-transfers'] });
     void queryClient.invalidateQueries({ queryKey: ['treasury-balances'] });
@@ -197,7 +197,7 @@ function TransferModal({
       onCreated();
     },
     onError: (err) =>
-      void api.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL')),
+      void api.error(apiErrorText(t, err)),
   });
 
   const canSave = !!fromAccountId && !!toAccountId && fromAccountId !== toAccountId && dec(amount).gt(0);

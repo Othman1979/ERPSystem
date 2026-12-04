@@ -1,11 +1,11 @@
 import { Alert, Button, Card, Form, Input, Typography } from 'antd';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ApiError } from '@erp/api-client';
 import { useAuth } from '../auth/AuthContext';
 import { BrandingDisplay } from '../components/CompanyBranding';
 import { EnterNav } from '../components/EnterNav';
 import { readLastBranding } from '../branding/lastBranding';
+import { apiErrorText } from '../api/errors';
 
 export function LoginPage({ onSwitchToRegister }: { onSwitchToRegister: () => void }) {
   const { t, i18n } = useTranslation();
@@ -20,11 +20,7 @@ export function LoginPage({ onSwitchToRegister }: { onSwitchToRegister: () => vo
     try {
       await login(values.email, values.password);
     } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
-      );
+      setError(apiErrorText(t, err));
     } finally {
       setLoading(false);
     }

@@ -3,7 +3,6 @@ import { App, Alert, Button, Form, InputNumber, Select, Switch } from 'antd';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   companyControllerUpdate,
   type SalesOrderApproval,
   type SalesReservation,
@@ -12,6 +11,7 @@ import {
 import { useCompany } from './CompanyProfileForm';
 import { EnterNav } from './EnterNav';
 import { WinGroup, WinPanel } from './WinForm';
+import { apiErrorText } from '../api/errors';
 
 const RESERVATIONS: readonly SalesReservation[] = ['NONE', 'SOFT', 'HARD'];
 const APPROVALS: readonly SalesOrderApproval[] = ['NONE', 'OVER_CREDIT_LIMIT', 'ALWAYS'];
@@ -55,7 +55,7 @@ export function SalesSettingsForm() {
       void queryClient.invalidateQueries({ queryKey: ['company'] });
     },
     onError: (err) =>
-      void message.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL')),
+      void message.error(apiErrorText(t, err)),
   });
 
   const direct = company.data?.directSalesDraftCount ?? 0;

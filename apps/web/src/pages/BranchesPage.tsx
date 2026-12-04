@@ -14,7 +14,6 @@ import {
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   branchesControllerCreate,
   branchesControllerDeactivate,
   branchesControllerList,
@@ -28,6 +27,7 @@ import { ListToolbar, matchesSearch } from '../components/ListToolbar';
 import { tableLocale } from '../components/QueryState';
 import { displayName } from '../i18n/displayName';
 import { branchCreateBody, branchUpdateBody, type BranchFormValues } from './branches/branchPayload';
+import { apiErrorText } from '../api/errors';
 
 type Branch = BranchDto;
 
@@ -62,7 +62,7 @@ export function BranchesPage() {
     },
     onError: (err) => {
       apiMessage.error(
-        err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       );
     },
   });

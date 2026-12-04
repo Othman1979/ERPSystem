@@ -2,9 +2,10 @@ import { Alert, Button, Card, Form, Input, Typography } from 'antd';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
-import { ApiError, type RegisterDto } from '@erp/api-client';
+import { type RegisterDto } from '@erp/api-client';
 import { useAuth } from '../auth/AuthContext';
 import { EnterNav } from '../components/EnterNav';
+import { apiErrorText } from '../api/errors';
 
 export function RegisterPage({ onSwitchToLogin }: { onSwitchToLogin: () => void }) {
   const { t } = useTranslation();
@@ -34,11 +35,7 @@ export function RegisterPage({ onSwitchToLogin }: { onSwitchToLogin: () => void 
       // A new company starts with the setup wizard (§13.4).
       navigate('/setup', { replace: true });
     } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
-      );
+      setError(apiErrorText(t, err));
     } finally {
       setLoading(false);
     }

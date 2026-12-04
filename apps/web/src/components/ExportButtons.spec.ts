@@ -39,4 +39,13 @@ describe('report export helpers', () => {
       'Fiscal year 2026 is not defined for the document date 04/12/2026. Create it from Accounting → Fiscal years',
     );
   });
+
+  it('allows callers to add interpolation parameters', async () => {
+    await i18n.changeLanguage('en');
+    const error = new ApiError(409, 'DOCUMENT_LOCKED', 'Document is locked', { userName: 'Nadia' });
+    expect(apiErrorText(i18n.t, error)).toBe('The document is being edited by Nadia');
+    expect(apiErrorText(i18n.t, error, { userName: 'Omar' })).toBe(
+      'The document is being edited by Omar',
+    );
+  });
 });

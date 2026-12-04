@@ -5,7 +5,6 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   purchasesControllerBill,
   purchasesControllerBillable,
   type BillableLineDto,
@@ -29,6 +28,7 @@ import {
   type BillIssue,
   type BillRow,
 } from './billPayload';
+import { apiErrorText } from '../../api/errors';
 
 export interface BillOrderModalProps {
   order: PurchaseOrderDetailDto;
@@ -114,7 +114,7 @@ export function BillOrderModal({ order, open, onClose, onBilled }: BillOrderModa
     },
     onError: (err) =>
       void apiMessage.error(
-        err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       ),
   });
 

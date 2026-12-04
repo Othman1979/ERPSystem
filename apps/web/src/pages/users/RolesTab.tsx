@@ -15,7 +15,6 @@ import {
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   type CustomRolePermission,
   type SaveTenantRoleDto,
   type TenantRoleDto,
@@ -27,6 +26,7 @@ import {
 } from '@erp/api-client';
 import { FormDialog, FormSection } from '../../components/FormDialog';
 import { tableLocale } from '../../components/QueryState';
+import { apiErrorText } from '../../api/errors';
 
 /** The module a permission belongs to, by its code prefix, for the editor's groups. */
 const GROUP_BY_PREFIX: Record<string, string> = {
@@ -81,9 +81,7 @@ export function RolesTab() {
 
   const onError = (err: unknown) =>
     void apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+      apiErrorText(t, err),
     );
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['tenant-roles'] });
