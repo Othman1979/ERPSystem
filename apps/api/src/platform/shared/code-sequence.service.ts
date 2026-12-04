@@ -135,7 +135,12 @@ export class CodeSequenceService {
       };
       const updated = await tx.codeSequence.update({
         where: { tenantId_id: { tenantId, id: sequence.id } },
-        data: dto,
+        data: {
+          ...dto,
+          ...(dto.prefix !== undefined && dto.nextNumber === undefined && sequence.nextNumber <= highestUsed
+            ? { nextNumber: highestUsed + 1 }
+            : {}),
+        },
       });
       return {
         before,
