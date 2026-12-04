@@ -145,6 +145,42 @@ describe('company-scoped master-data code sequences', () => {
       'CONFLICT',
       'nextNumber',
     ]);
+
+    const nextYear = await h.api().post('/api/v1/fiscal-years').set(h.auth(tenantA.token)).send({
+      code: `FY2-${RUN}`,
+      startDate: '2051-01-01',
+      endDate: '2051-12-31',
+    });
+    expect(nextYear.status).toBe(201);
+    const nextYearSequences = await h.api().get(`/api/v1/document-sequences?fiscalYearId=${nextYear.body.id}`)
+      .set(h.auth(tenantA.token));
+    expect(nextYearSequences.status).toBe(200);
+    const firstYearSales = (sequences.body as Array<{
+      id: string;
+      documentType: string;
+      prefix: string;
+      nextNumber: number;
+      padding: number;
+    }>).find((row) => row.documentType === 'SALES_INVOICE')!;
+    const nextYearSales = (nextYearSequences.body as Array<{
+      id: string;
+      documentType: string;
+      prefix: string;
+      nextNumber: number;
+      padding: number;
+    }>).find((row) => row.documentType === 'SALES_INVOICE')!;
+    const duplicatePrefix = await h.api().put(`/api/v1/document-sequences/${nextYearSales.id}`)
+      .set(h.auth(tenantA.token))
+      .send({
+        prefix: firstYearSales.prefix,
+        nextNumber: nextYearSales.nextNumber,
+        padding: nextYearSales.padding,
+      });
+    expect([duplicatePrefix.status, duplicatePrefix.body.error?.code, duplicatePrefix.body.error?.details?.field]).toEqual([
+      409,
+      'CONFLICT',
+      'prefix',
+    ]);
   }, 60_000);
 
   it('maintains independent sequence counters for companies in one tenant', async () => {

@@ -293,6 +293,12 @@ export class FiscalService {
     const result = await db.$transaction(async (tx) => {
       await tx.$queryRaw`
         SELECT id
+        FROM companies
+        WHERE tenant_id = ${tenantId} AND id = ${companyId}
+        FOR UPDATE
+      `;
+      await tx.$queryRaw`
+        SELECT id
         FROM document_sequences
         WHERE tenant_id = ${tenantId} AND company_id = ${companyId} AND id = ${id}
         FOR UPDATE
@@ -305,6 +311,26 @@ export class FiscalService {
           'nextNumber cannot be lower than the current document sequence',
           { field: 'nextNumber', currentNextNumber: sequence.nextNumber },
         );
+      }
+      if (dto.prefix !== sequence.prefix) {
+        const duplicatePrefix = await tx.documentSequence.findFirst({
+          where: {
+            tenantId,
+            companyId,
+            documentType: sequence.documentType,
+            fiscalYearId: { not: sequence.fiscalYearId },
+            prefix: dto.prefix,
+            id: { not: id },
+          },
+          select: { id: true },
+        });
+        if (duplicatePrefix) {
+          throw new DomainError(
+            ErrorCode.CONFLICT,
+            'Document sequence prefix is already used for this document type in another fiscal year',
+            { field: 'prefix' },
+          );
+        }
       }
       const updated = await tx.documentSequence.update({
         where: { tenantId_id: { tenantId, id } },
