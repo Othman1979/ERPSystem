@@ -1,8 +1,9 @@
 /**
- * Journal draft edits use the same document lock as posted journal amendments.
+ * Journal draft edits use the document lock before updating a saved draft.
  * Run `pnpm --filter api build` first; this boots the built API against real MariaDB.
  */
 import 'dotenv/config';
+import { Decimal } from 'decimal.js';
 import { randomUUID } from 'node:crypto';
 import { withDocumentEditLock } from './support/document-locks.js';
 import { addMember } from './support/members.js';
@@ -15,6 +16,7 @@ let h: ReturnType<typeof kit>;
 let tokenA = '';
 let tokenB = '';
 let viewerToken = '';
+let tenantId = '';
 const accountsA: Record<string, string> = {};
 const accountsB: Record<string, string> = {};
 
@@ -69,6 +71,10 @@ beforeAll(async () => {
   h = kit(boot.base, `journal-draft-${RUN}`);
   tokenA = await register('a');
   tokenB = await register('b');
+  const [tenant] = (await boot.db.query('SELECT id FROM tenants WHERE name = ?', [
+    `Journal draft a ${RUN}`,
+  ])) as { id: bigint }[];
+  tenantId = tenant!.id.toString();
   const viewer = await addMember(boot.base, tokenA, {
     email: `journal-draft-viewer-${RUN}@test.dev`,
     roleCode: 'VIEWER',
@@ -196,5 +202,110 @@ describe('journal draft editing', () => {
     expect(otherTenant.status).toBe(404);
     expect((await h.get(tokenB, `journal-entries/${draft.id}`)).status).toBe(404);
     expect(h.ok(await h.get(tokenA, `journal-entries/${draft.id}`), 200, 'unchanged A draft')).toEqual(before);
+  });
+
+  it('unposts with an audited reason, retains the number, then edits and reposts the draft', async () => {
+    const trialBalanceDebit = async () => {
+      const trialBalance = h.ok(
+        await h.get(tokenA, 'reports/trial-balance?from=2032-01-01&to=2032-12-31'),
+        200,
+        'trial balance',
+      ) as { rows: { code: string; totalDebit: string }[] };
+      return trialBalance.rows.find((row) => row.code === '5204')?.totalDebit ?? '0';
+    };
+    const startingDebit = new Decimal(await trialBalanceDebit());
+    const draft = await createDraft(tokenA, accountsA, 'Unpost test');
+    const posted = h.ok(
+      await h.act(tokenA, `journal-entries/${draft.id}/post`),
+      201,
+      'post before unposting',
+    ) as { entryNo: string };
+    expect(new Decimal(await trialBalanceDebit()).eq(startingDebit.plus(100))).toBe(true);
+
+    const missingReason = await h.api()
+      .post(`/api/v1/journal-entries/${draft.id}/unpost`)
+      .set(h.auth(tokenA))
+      .set('Idempotency-Key', randomUUID())
+      .send({});
+    expect(h.err(missingReason)).toEqual([400, 'VALIDATION']);
+
+    const denied = await h.api()
+      .post(`/api/v1/journal-entries/${draft.id}/unpost`)
+      .set(h.auth(viewerToken))
+      .set('Idempotency-Key', randomUUID())
+      .send({ reason: 'Correct the posted entry' });
+    expect(denied.status).toBe(403);
+    const isolated = await h.api()
+      .post(`/api/v1/journal-entries/${draft.id}/unpost`)
+      .set(h.auth(tokenB))
+      .set('Idempotency-Key', randomUUID())
+      .send({ reason: 'Correct the posted entry' });
+    expect(isolated.status).toBe(404);
+
+    const unposted = h.ok(
+      await h.api()
+        .post(`/api/v1/journal-entries/${draft.id}/unpost`)
+        .set(h.auth(tokenA))
+        .set('Idempotency-Key', randomUUID())
+        .send({ reason: 'Correct the posted entry' }),
+      201,
+      'unpost entry',
+    ) as { entryNo: string; status: string; postedAt: string | null; lines: unknown[] };
+    expect(unposted).toMatchObject({ entryNo: posted.entryNo, status: 'DRAFT', postedAt: null });
+    expect(unposted.lines).toHaveLength(2);
+    expect(new Decimal(await trialBalanceDebit()).eq(startingDebit)).toBe(true);
+
+    const deleted = await h.api()
+      .delete(`/api/v1/journal-entries/${draft.id}`)
+      .set(h.auth(tokenA));
+    expect(h.err(deleted)).toEqual([409, 'UNPOSTED_ENTRY_NOT_DELETABLE']);
+
+    const audits = (await boot.db.query(
+      `SELECT CAST(before_json AS CHAR) AS before_json, CAST(after_json AS CHAR) AS after_json
+         FROM audit_logs
+        WHERE tenant_id = ? AND action = 'journal.unpost' AND entity_id = ?`,
+      [tenantId, draft.id],
+    )) as { before_json: string; after_json: string }[];
+    expect(audits).toHaveLength(1);
+    expect(JSON.parse(audits[0]!.after_json)).toEqual({ reason: 'Correct the posted entry' });
+    expect(JSON.parse(audits[0]!.before_json)).toMatchObject({
+      entryNo: posted.entryNo,
+      lines: [{ accountId: accountsA['5204'] }, { accountId: accountsA['1101'] }],
+    });
+
+    const amendRoute = await h.api()
+      .post(`/api/v1/journal-entries/${draft.id}/amend`)
+      .set(h.auth(tokenA))
+      .send(editedBody(accountsA));
+    expect(amendRoute.status).toBe(404);
+
+    const update = await withDocumentEditLock(
+      boot.base,
+      tokenA,
+      'JOURNAL_ENTRY',
+      draft.id,
+      (holderToken) =>
+        h.api()
+          .put(`/api/v1/journal-entries/${draft.id}`)
+          .set(h.auth(tokenA))
+          .set('X-Edit-Lock', holderToken)
+          .send(editedBody(accountsA)),
+    );
+    expect(update.status).toBe(200);
+    const reposted = h.ok(
+      await h.act(tokenA, `journal-entries/${draft.id}/post`),
+      201,
+      'repost edited entry',
+    ) as { entryNo: string; status: string };
+    expect(reposted).toMatchObject({ entryNo: posted.entryNo, status: 'POSTED' });
+    const tb = h.ok(
+      await h.get(tokenA, 'reports/trial-balance?from=2032-01-01&to=2032-12-31'),
+      200,
+      'trial balance after repost',
+    ) as { balanced: boolean; rows: { code: string; totalDebit: string }[] };
+    expect(tb.balanced).toBe(true);
+    expect(
+      new Decimal(tb.rows.find((row) => row.code === '5204')?.totalDebit ?? 0).eq(startingDebit.plus(250)),
+    ).toBe(true);
   });
 });

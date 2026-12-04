@@ -224,11 +224,15 @@ export class BankReconciliationService {
   private async references(tx: Tx, tenantId: bigint, entryIds: bigint[]): Promise<Map<bigint, string>> {
     const out = new Map<bigint, string>();
     if (entryIds.length === 0) return out;
-    const where = { tenantId, journalEntryId: { in: [...new Set(entryIds)] }, referenceNo: { not: null } };
+    const where = {
+      tenantId,
+      journalEntryId: { in: [...new Set(entryIds)] },
+      referenceNo: { not: null },
+    };
     const select = { journalEntryId: true, referenceNo: true } as const;
     const [receipts, payments, transfers] = await Promise.all([
-      tx.receipt.findMany({ where, select }),
-      tx.payment.findMany({ where, select }),
+      tx.receipt.findMany({ where: { ...where, status: 'POSTED' }, select }),
+      tx.payment.findMany({ where: { ...where, status: 'POSTED' }, select }),
       tx.cashTransfer.findMany({ where, select }),
     ]);
     for (const row of [...receipts, ...payments, ...transfers]) {

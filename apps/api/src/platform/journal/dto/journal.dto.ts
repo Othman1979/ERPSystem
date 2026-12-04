@@ -11,6 +11,7 @@ import {
   IsString,
   Matches,
   MaxLength,
+  MinLength,
   ValidateNested,
 } from 'class-validator';
 import { ExportQueryDto } from '../../printing/dto/export.dto.js';
@@ -85,23 +86,12 @@ export class CreateJournalEntryDto {
   lines!: JournalLineDto[];
 }
 
-/** Direct edit of a posted manual entry (ADR-039): same number, new date and lines. */
-export class AmendJournalEntryDto {
-  @Matches(DATE_PATTERN, { message: '$property must be a yyyy-mm-dd date' })
-  @IsDateString({ strict: true })
-  entryDate!: string;
-
-  @IsOptional()
+export class UnpostJournalEntryDto {
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
   @IsString()
+  @MinLength(3)
   @MaxLength(500)
-  description?: string;
-
-  @IsArray()
-  @ArrayMinSize(2)
-  @ArrayMaxSize(200)
-  @ValidateNested({ each: true })
-  @Type(() => JournalLineDto)
-  lines!: JournalLineDto[];
+  reason!: string;
 }
 
 export class ReverseJournalEntryDto {

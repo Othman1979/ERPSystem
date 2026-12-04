@@ -3,6 +3,8 @@
  * Golden results K1–K3 in BUILD_PLAN §18. Real MariaDB + built API. Run `pnpm --filter api build` first.
  */
 import 'dotenv/config';
+import { withDocumentEditLock } from './support/document-locks.js';
+import { addMember } from './support/members.js';
 import { bootApi, kit, m3, PASS, stopApi, type Booted } from './support/sales-order-kit.js';
 
 const RUN = Date.now().toString(36);
@@ -11,6 +13,7 @@ let boot: Booted;
 let h: ReturnType<typeof kit>;
 let token = '';
 let tokenB = '';
+let viewerToken = '';
 let tenantId: bigint;
 const accounts: Record<string, string> = {};
 let customerId = '';
@@ -101,6 +104,13 @@ beforeAll(async () => {
   h = kit(boot.base, `chq-${RUN}`);
   token = await register('a');
   tokenB = await register('b');
+  viewerToken = (
+    await addMember(boot.base, token, {
+      email: `cheques-viewer-${RUN}@test.dev`,
+      roleCode: 'VIEWER',
+      password: PASS,
+    })
+  ).token;
   const [tenant] = (await boot.db.query('SELECT id FROM tenants WHERE name = ?', [`Cheques a ${RUN}`])) as { id: bigint }[];
   tenantId = tenant!.id;
   h.ok(
@@ -307,5 +317,97 @@ describe('concurrency, listing, reports and isolation', () => {
     const ch = await chequeOf(`CH-200-${RUN}`);
     const res = await h.api().post(`/api/v1/cheques/${ch.id}/deposit`).set(h.auth(token)).send({ date: '2031-04-01', bankAccountId: accounts['1102'] });
     expect(res.status).toBe(400);
+  });
+});
+
+describe('voucher unposting', () => {
+  it('keeps a draft cheque out of outstanding lists and updates it before reposting', async () => {
+    const chequeNo = `CH-UNPOST-${RUN}`;
+    const receipt = h.ok(
+      await receiptByCheque('2031-05-10', '80.000', chequeNo, '2031-06-15'),
+      201,
+      'create receipt for unposting',
+    ) as { id: string; receiptNo: string };
+    const cheque = await chequeOf(chequeNo);
+    for (const kind of ['receipts', 'payments']) {
+      const amendRoute = await h.api()
+        .post(`/api/v1/${kind}/${receipt.id}/amend`)
+        .set(h.auth(token))
+        .send({ voucherDate: '2031-05-10', amount: '80.000' });
+      expect(amendRoute.status).toBe(404);
+    }
+    expect(
+      h.err(
+        await h.act(token, `receipts/${receipt.id}/unpost`, {}),
+      ),
+    ).toEqual([400, 'VALIDATION']);
+    expect(
+      h.err(
+        await h.act(viewerToken, `receipts/${receipt.id}/unpost`, { reason: 'Correct receipt amount' }),
+      )[0],
+    ).toBe(403);
+    expect(
+      h.err(
+        await h.act(tokenB, `receipts/${receipt.id}/unpost`, { reason: 'Correct receipt amount' }),
+      )[0],
+    ).toBe(404);
+    const draft = h.ok(
+      await h.act(token, `receipts/${receipt.id}/unpost`, { reason: 'Correct receipt amount' }),
+      201,
+      'unpost receipt',
+    ) as { status: string; receiptNo: string };
+    expect(draft).toMatchObject({ status: 'DRAFT', receiptNo: receipt.receiptNo });
+
+    expect(
+      h.err(
+        await h.act(token, `cheques/${cheque.id}/deposit`, {
+          date: '2031-05-11',
+          bankAccountId: accounts['1102'],
+        }),
+      ),
+    ).toEqual([409, 'VOUCHER_NOT_POSTED']);
+    expect(
+      h.err(await h.act(token, `receipts/${receipt.id}/allocations`, { auto: true })),
+    ).toEqual([409, 'VOUCHER_NOT_POSTED']);
+    expect(
+      h.err(await h.act(token, `receipts/${receipt.id}/reverse`, { reversalDate: '2031-05-11' })),
+    ).toEqual([409, 'VOUCHER_NOT_POSTED']);
+    const open = h.ok(
+      await h.get(token, 'cheques?open=true&direction=INCOMING'),
+      200,
+      'open cheques after unposting',
+    ) as { items: Cheque[] };
+    expect(open.items.some((item) => item.chequeNo === chequeNo)).toBe(false);
+
+    const update = await withDocumentEditLock(
+      boot.base,
+      token,
+      'RECEIPT',
+      receipt.id,
+      (holderToken) =>
+        h.api()
+          .put(`/api/v1/receipts/${receipt.id}`)
+          .set(h.auth(token))
+          .set('X-Edit-Lock', holderToken)
+          .send({ voucherDate: '2031-05-12', amount: '125.000' }),
+    );
+    expect(update.status).toBe(200);
+    const reposted = h.ok(
+      await h.act(token, `receipts/${receipt.id}/post`),
+      201,
+      'repost updated receipt',
+    ) as { status: string; receiptNo: string; amount: string };
+    expect(reposted).toMatchObject({ status: 'POSTED', receiptNo: receipt.receiptNo, amount: '125' });
+    const updatedCheque = await chequeOf(chequeNo);
+    expect(m3(updatedCheque.amount)).toBe('125.000');
+    h.ok(
+      await h.act(token, `cheques/${updatedCheque.id}/deposit`, {
+        date: '2031-05-13',
+        bankAccountId: accounts['1102'],
+      }),
+      201,
+      'deposit updated cheque',
+    );
+    await expectBalanced();
   });
 });
