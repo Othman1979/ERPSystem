@@ -96,7 +96,7 @@ export class CodeSequenceService {
           type,
           prefix,
           padding,
-          Math.max(row?.nextNumber ?? 1, highestUsed + 1),
+          row ? row.nextNumber : highestUsed + 1,
         );
 
         return {

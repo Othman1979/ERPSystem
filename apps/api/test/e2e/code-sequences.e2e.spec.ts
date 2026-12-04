@@ -79,6 +79,14 @@ describe('company-scoped master-data code sequences', () => {
       createParty(tenant.token, 'CUSTOMER'),
     ]);
     expect(parallel.map((party) => party.code).sort()).toEqual(['CUS-004', 'CUS-005']);
+
+    await createParty(tenant.token, 'CUSTOMER', 'CUS-100');
+    const preview = await h.api().get('/api/v1/code-sequences').set(h.auth(tenant.token));
+    const customerSequence = preview.body.find((row: { entityType: string }) => row.entityType === 'CUSTOMER') as {
+      preview: string;
+    };
+    expect(customerSequence.preview).toBe('CUS-006');
+    expect((await createParty(tenant.token, 'CUSTOMER')).code).toBe(customerSequence.preview);
   }, 60_000);
 
   it('guards settings updates, audits changes, and isolates sequence settings by tenant', async () => {
