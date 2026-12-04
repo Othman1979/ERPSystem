@@ -65,6 +65,7 @@ pnpm --filter api job:db-pool-fill [--count n] # يدوي: تعبئة مخزون
 pnpm --filter api job:db-pool-status # يدوي: عدد القواعد المتاحة والمطالب بها والمتأخرة
 pnpm --filter api job:migrate-all [--tenant id] # نشر isolated: ترحيل التحكم ثم قواعد المستأجرين المتأخرة
 pnpm --filter api job:provision-resume # Cron: استكمال تهيئة المستأجرين المتوقفة بعد دقيقتين
+pnpm --filter api job:notify-send # Cron كل دقيقة: إرسال إشعارات المنصة (ADR-053)
 pnpm --filter api ledger:check               # يدوي، للقراءة فقط: بيانات تخالف قواعد ADR-014؛ قبل migrate deploy
 ```
 
