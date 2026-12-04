@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router';
 import { Modal } from 'antd';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@erp/api-client';
+import { openSelect } from '../components/GridSelect';
 import i18n from '../i18n';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -643,7 +644,18 @@ describe('JournalPage draft edit', () => {
     ).toBe(true);
     const voucherType = host.querySelector<HTMLInputElement>('.doc-field[data-field="voucherType"] input');
     expect(voucherType).not.toBeNull();
-    await pick(voucherType!, 'Payment');
+    const voucherTypeSelect = voucherType!.closest<HTMLElement>('.ant-select');
+    expect(voucherTypeSelect).not.toBeNull();
+    expect(voucherTypeSelect!.classList.contains('ant-select-disabled')).toBe(false);
+    act(() => openSelect(voucherTypeSelect!));
+    await settle(50);
+    const dropdown = document.querySelector('.ant-select-dropdown:not(.ant-select-dropdown-hidden)');
+    const payment = [...(dropdown?.querySelectorAll<HTMLElement>('.ant-select-item-option') ?? [])].find((option) =>
+      option.textContent?.includes('Payment'),
+    );
+    expect(payment).toBeDefined();
+    act(() => payment!.click());
+    await settle(50);
     const save = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
       button.textContent?.includes(i18n.t('journal.saveDraft')),
     );
