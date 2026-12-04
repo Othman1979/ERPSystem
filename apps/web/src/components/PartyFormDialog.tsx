@@ -4,6 +4,7 @@ import { Form, Input, InputNumber, Radio, Select, Space, Switch, message } from 
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  ApiError,
   partiesControllerCreate,
   partiesControllerUpdate,
   type PartyDto,
@@ -48,6 +49,7 @@ export function PartyFormDialog({
     form.resetFields();
     if (editing) {
       form.setFieldsValue({
+        code: editing.code,
         nameAr: editing.nameAr,
         nameEn: editing.nameEn ?? undefined,
         partyType: editing.partyType,
@@ -105,9 +107,12 @@ export function PartyFormDialog({
       onSaved(created);
     },
     onError: (err) => {
-      apiMessage.error(
-        apiErrorText(t, err),
-      );
+      const field = err instanceof ApiError ? err.details?.field : undefined;
+      if (field === 'code') {
+        form.setFields([{ name: 'code', errors: [apiErrorText(t, err)] }]);
+      } else {
+        apiMessage.error(apiErrorText(t, err));
+      }
     },
   });
 
@@ -161,11 +166,9 @@ export function PartyFormDialog({
               </>
             }
           >
-            {!editing && (
-              <Form.Item name="code" label={t('parties.code')} rules={[{ required: true }]}>
-                <Input maxLength={50} />
-              </Form.Item>
-            )}
+            <Form.Item name="code" label={t('parties.code')} rules={[{ required: true }]}>
+              <Input maxLength={50} />
+            </Form.Item>
             <Form.Item
               name="partyType"
               label={t('parties.type')}

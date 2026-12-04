@@ -188,10 +188,21 @@ describe('PartyFormDialog persistence', () => {
 
   it('sends all edit fields, closes, and invalidates the parties list', async () => {
     await renderDialog(editingParty);
+    const codeField = [...document.querySelectorAll('.ant-form-item')].find((field) =>
+      field.textContent?.includes(i18n.t('parties.code')),
+    );
+    const codeInput = codeField?.querySelector('input');
+    expect(codeInput?.disabled).toBe(false);
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    await act(async () => {
+      setter?.call(codeInput, 'SUP-EDITED');
+      codeInput?.dispatchEvent(new Event('input', { bubbles: true }));
+    });
     await act(async () => saveButton().click());
 
     await until(() => expect(api.update).toHaveBeenCalledTimes(1));
     expect(api.update).toHaveBeenCalledWith('party-existing', {
+      code: 'SUP-EDITED',
       nameAr: 'المورد الحالي',
       nameEn: 'Existing supplier',
       partyType: 'SUPPLIER',

@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMinSize,
   IsArray,
@@ -11,6 +11,7 @@ import {
   MaxLength,
   MinLength,
   ValidateNested,
+  ValidateIf,
 } from 'class-validator';
 import { ITEM_KINDS } from '../../../common/inventory/item-kind.js';
 
@@ -144,6 +145,21 @@ export class CreateItemDto {
 }
 
 export class UpdateItemDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(50)
+  code?: string;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(ITEM_KINDS)
+  itemKind?: (typeof ITEM_KINDS)[number];
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString()
+  baseUnitId?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(191)
@@ -426,4 +442,3 @@ export class BarcodeDto {
   @IsString()
   itemUnitId?: string;
 }
-

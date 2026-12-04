@@ -23,8 +23,9 @@ const emptied: PartyFormValues = {
 const sent = (body: object) => JSON.parse(JSON.stringify(body)) as Record<string, unknown>;
 
 describe('party form bodies', () => {
-  it('an edit sends every emptied optional field as null, so it is cleared, and never the code', () => {
+  it('an edit sends the editable code and every emptied optional field as null', () => {
     expect(sent(partyUpdateBody(emptied))).toEqual({
+      code: 'C1',
       nameAr: 'عميل',
       nameEn: null,
       partyType: 'CUSTOMER',

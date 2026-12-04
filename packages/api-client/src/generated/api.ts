@@ -1742,6 +1742,11 @@ export const UpdatePartyDtoNationalIdKind = {
 export interface UpdatePartyDto {
   /**
      * @minLength 1
+     * @maxLength 50
+     */
+  code?: string;
+  /**
+     * @minLength 1
      * @maxLength 191
      */
   nameAr?: string;
@@ -2624,7 +2629,24 @@ export interface CreateItemDto {
   units?: ItemUnitInputDto[];
 }
 
+export type UpdateItemDtoItemKind = typeof UpdateItemDtoItemKind[keyof typeof UpdateItemDtoItemKind];
+
+
+export const UpdateItemDtoItemKind = {
+  STOCK: 'STOCK',
+  SERVICE: 'SERVICE',
+  MANUFACTURED: 'MANUFACTURED',
+  RECIPE: 'RECIPE',
+} as const;
+
 export interface UpdateItemDto {
+  /**
+     * @minLength 1
+     * @maxLength 50
+     */
+  code?: string;
+  itemKind?: UpdateItemDtoItemKind;
+  baseUnitId?: string;
   /** @maxLength 191 */
   nameAr?: string;
   /**
@@ -11063,6 +11085,7 @@ export const ErrorCode = {
   PARTY_REQUIRED: 'PARTY_REQUIRED',
   PARTY_TYPE_MISMATCH: 'PARTY_TYPE_MISMATCH',
   PARTY_ON_NON_CONTROL_ACCOUNT: 'PARTY_ON_NON_CONTROL_ACCOUNT',
+  ITEM_IN_USE: 'ITEM_IN_USE',
   MAPPING_ACCOUNT_INVALID: 'MAPPING_ACCOUNT_INVALID',
   MAPPING_LOCKED: 'MAPPING_LOCKED',
   FISCAL_YEAR_OVERLAP: 'FISCAL_YEAR_OVERLAP',
