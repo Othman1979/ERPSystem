@@ -95,6 +95,18 @@ describe('company-scoped master-data code sequences', () => {
     expect((await createParty(tenant.token, 'CUSTOMER')).code).toBe(customerSequence.preview);
   }, 60_000);
 
+  it('advances nextNumber when a prefix-only update follows a higher manual code', async () => {
+    const tenant = await registerTenant('Prefix-only sequence update', 'e');
+    await createParty(tenant.token, 'CUSTOMER', 'NEW-005');
+
+    const updated = await h.api().put('/api/v1/code-sequences/CUSTOMER')
+      .set(h.auth(tenant.token))
+      .send({ prefix: 'NEW-' });
+    expect([updated.status, updated.body.nextNumber]).toEqual([200, 6]);
+
+    expect((await createParty(tenant.token, 'CUSTOMER')).code).toBe('NEW-006');
+  }, 60_000);
+
   it('guards settings updates, audits changes, and isolates sequence settings by tenant', async () => {
     const tenantA = await registerTenant('Code settings A', 'b');
     const tenantB = await registerTenant('Code settings B', 'c');
