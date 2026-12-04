@@ -111,12 +111,16 @@ export class CodeSequenceService {
     );
   }
 
-  async update(entityType: CodeSequenceEntityType, dto: { prefix: string; nextNumber: number; padding: number }) {
+  async update(entityType: CodeSequenceEntityType, dto: { prefix?: string; nextNumber?: number; padding?: number }) {
+    if (dto.prefix === undefined && dto.nextNumber === undefined && dto.padding === undefined) {
+      throw new DomainError(ErrorCode.VALIDATION, 'At least one sequence field must be provided');
+    }
     const { tenantId, companyId, db } = await this.context();
     const result = await db.$transaction(async (tx) => {
       const sequence = await this.ensureSequence(tx, tenantId, companyId, entityType);
-      const highestUsed = await this.highestUsed(tx, tenantId, companyId, entityType, dto.prefix);
-      if (dto.nextNumber <= highestUsed) {
+      const prefix = dto.prefix ?? sequence.prefix;
+      const highestUsed = await this.highestUsed(tx, tenantId, companyId, entityType, prefix);
+      if (dto.nextNumber !== undefined && dto.nextNumber <= highestUsed) {
         throw new DomainError(
           ErrorCode.CONFLICT,
           'nextNumber must be greater than the highest code already used with this prefix',

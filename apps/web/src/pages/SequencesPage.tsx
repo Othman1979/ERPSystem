@@ -7,6 +7,7 @@ import { PageHeader } from '../components/PageHeader';
 import { apiErrorText } from '../api/errors';
 
 type SequenceValues = { prefix: string; nextNumber: number; padding: number };
+type SequenceUpdate = Partial<SequenceValues>;
 type SequenceRow = SequenceValues & { key: string; label: string; highestUsed?: number };
 type FieldError = { field: keyof SequenceValues; text: string };
 
@@ -18,7 +19,7 @@ function EditableSequenceTable({
 }: {
   rows: SequenceRow[];
   loading: boolean;
-  save: (key: string, values: SequenceValues) => Promise<unknown>;
+  save: (key: string, values: SequenceUpdate) => Promise<unknown>;
   onSaved: () => void;
 }) {
   const { t } = useTranslation();
@@ -55,9 +56,15 @@ function EditableSequenceTable({
 
   const submit = async (row: SequenceRow) => {
     const values = edits[row.key] ?? { prefix: row.prefix, nextNumber: row.nextNumber, padding: row.padding };
+    const changed = Object.fromEntries(
+      (['prefix', 'nextNumber', 'padding'] as const)
+        .filter((field) => values[field] !== row[field])
+        .map((field) => [field, values[field]]),
+    ) as SequenceUpdate;
+    if (Object.keys(changed).length === 0) return;
     setSaving(row.key);
     try {
-      await save(row.key, values);
+      await save(row.key, changed);
       setEdits((previous) => {
         const next = { ...previous };
         delete next[row.key];
@@ -215,11 +222,11 @@ export function SequencesPage() {
   });
 
   const updateCodes = useMutation({
-    mutationFn: ({ key, values }: { key: string; values: SequenceValues }) =>
+    mutationFn: ({ key, values }: { key: string; values: SequenceUpdate }) =>
       codeSequencesControllerUpdate(key as CodeSequenceDto['entityType'], values),
   });
   const updateDocuments = useMutation({
-    mutationFn: ({ key, values }: { key: string; values: SequenceValues }) =>
+    mutationFn: ({ key, values }: { key: string; values: SequenceUpdate }) =>
       fiscalControllerUpdateSequence(key, values),
   });
 

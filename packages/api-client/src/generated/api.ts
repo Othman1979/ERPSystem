@@ -695,17 +695,17 @@ export interface UpdateDocumentSequenceDto {
      * @maxLength 20
      * @pattern ^\S+$
      */
-  prefix: string;
+  prefix?: string;
   /**
      * @minimum 1
      * @maximum 2147483647
      */
-  nextNumber: number;
+  nextNumber?: number;
   /**
      * @minimum 1
      * @maximum 10
      */
-  padding: number;
+  padding?: number;
 }
 
 export interface UnitDto {
@@ -1046,17 +1046,17 @@ export interface UpdateCodeSequenceDto {
      * @maxLength 20
      * @pattern ^\S+$
      */
-  prefix: string;
+  prefix?: string;
   /**
      * @minimum 1
      * @maximum 2147483647
      */
-  nextNumber: number;
+  nextNumber?: number;
   /**
      * @minimum 1
      * @maximum 10
      */
-  padding: number;
+  padding?: number;
 }
 
 export type JournalPostingKind = typeof JournalPostingKind[keyof typeof JournalPostingKind];

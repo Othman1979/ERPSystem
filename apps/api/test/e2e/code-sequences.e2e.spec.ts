@@ -65,6 +65,12 @@ describe('company-scoped master-data code sequences', () => {
 
     await createParty(tenant.token, 'SUPPLIER', 'SUP-007');
     expect((await createParty(tenant.token, 'SUPPLIER')).code).toBe('SUP-008');
+    await createParty(tenant.token, 'SUPPLIER', 'SUP-100');
+    const paddingOnly = await h.api().put('/api/v1/code-sequences/SUPPLIER')
+      .set(h.auth(tenant.token))
+      .send({ padding: 4 });
+    expect(paddingOnly.status).toBe(200);
+    expect(paddingOnly.body).toMatchObject({ prefix: 'SUP-', nextNumber: 9, padding: 4, highestUsed: 100 });
 
     const configured = await h.api().put('/api/v1/code-sequences/CUSTOMER')
       .set(h.auth(tenant.token))
@@ -93,6 +99,11 @@ describe('company-scoped master-data code sequences', () => {
     const tenantA = await registerTenant('Code settings A', 'b');
     const tenantB = await registerTenant('Code settings B', 'c');
     await createParty(tenantA.token, 'CUSTOMER', 'CUS-010');
+
+    const emptyCodeUpdate = await h.api().put('/api/v1/code-sequences/CUSTOMER')
+      .set(h.auth(tenantA.token))
+      .send({});
+    expect(emptyCodeUpdate.status).toBe(400);
 
     const conflict = await h.api().put('/api/v1/code-sequences/CUSTOMER')
       .set(h.auth(tenantA.token))
@@ -137,6 +148,10 @@ describe('company-scoped master-data code sequences', () => {
       .set(h.auth(tenantA.token));
     expect(sequences.status).toBe(200);
     const sequence = sequences.body[0] as { id: string; prefix: string; nextNumber: number; padding: number };
+    const emptyDocumentUpdate = await h.api().put(`/api/v1/document-sequences/${sequence.id}`)
+      .set(h.auth(tenantA.token))
+      .send({});
+    expect(emptyDocumentUpdate.status).toBe(400);
     const foreignUpdate = await h.api().put(`/api/v1/document-sequences/${sequence.id}`)
       .set(h.auth(tenantB.token))
       .send({ prefix: sequence.prefix, nextNumber: sequence.nextNumber + 1, padding: sequence.padding });

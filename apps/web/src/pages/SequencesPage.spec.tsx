@@ -116,7 +116,7 @@ describe('SequencesPage', () => {
     api.listCodes.mockImplementation(async () => ({
       data: savedRows.map((row) => ({ ...row })),
     }));
-    api.updateCodes.mockImplementation(async (entityType: string, values: { prefix: string; nextNumber: number; padding: number }) => {
+    api.updateCodes.mockImplementation(async (entityType: string, values: Partial<{ prefix: string; nextNumber: number; padding: number }>) => {
       savedRows = savedRows.map((row) => row.entityType === entityType ? { ...row, ...values } : row);
       return { data: {} };
     });
@@ -138,6 +138,20 @@ describe('SequencesPage', () => {
 
     await until(() => expect(api.listCodes).toHaveBeenCalledTimes(2));
     await until(() => expect(rowFor('Supplier')?.querySelector<HTMLInputElement>('input.ant-input')?.value).toBe('VEND-'));
+  });
+
+  it('sends only padding when a row padding is changed', async () => {
+    await renderPage();
+    const customerRow = [...host!.querySelectorAll<HTMLTableRowElement>('.ant-table-row')]
+      .find((row) => row.textContent?.includes('Customer'));
+    const paddingInput = [...(customerRow?.querySelectorAll<HTMLInputElement>('.ant-input-number-input') ?? [])].at(-1);
+    const saveButton = customerRow?.querySelector<HTMLButtonElement>('button.ant-btn-primary');
+    if (!customerRow || !paddingInput || !saveButton) throw new Error('Missing customer sequence row controls');
+
+    setInputValue(paddingInput, '4');
+    act(() => saveButton.click());
+
+    await until(() => expect(api.updateCodes).toHaveBeenCalledWith('CUSTOMER', { padding: 4 }));
   });
 });
 

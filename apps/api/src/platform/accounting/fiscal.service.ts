@@ -287,7 +287,10 @@ export class FiscalService {
     });
   }
 
-  async updateSequence(id: bigint, dto: { prefix: string; nextNumber: number; padding: number }) {
+  async updateSequence(id: bigint, dto: { prefix?: string; nextNumber?: number; padding?: number }) {
+    if (dto.prefix === undefined && dto.nextNumber === undefined && dto.padding === undefined) {
+      throw new DomainError(ErrorCode.VALIDATION, 'At least one sequence field must be provided');
+    }
     const { tenantId, db } = this.tenant();
     const companyId = await this.companyId(db);
     const result = await db.$transaction(async (tx) => {
@@ -305,14 +308,14 @@ export class FiscalService {
       `;
       const sequence = await tx.documentSequence.findFirst({ where: { tenantId, companyId, id } });
       if (!sequence) throw DomainError.notFound('DocumentSequence', id.toString());
-      if (dto.nextNumber < sequence.nextNumber) {
+      if (dto.nextNumber !== undefined && dto.nextNumber < sequence.nextNumber) {
         throw new DomainError(
           ErrorCode.CONFLICT,
           'nextNumber cannot be lower than the current document sequence',
           { field: 'nextNumber', currentNextNumber: sequence.nextNumber },
         );
       }
-      if (dto.prefix !== sequence.prefix) {
+      if (dto.prefix !== undefined && dto.prefix !== sequence.prefix) {
         const duplicatePrefix = await tx.documentSequence.findFirst({
           where: {
             tenantId,

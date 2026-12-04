@@ -1,28 +1,31 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsInt, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsInt, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 
 export class UpdateCodeSequenceDto {
-  @ApiProperty({ minLength: 1, maxLength: 20, example: 'CUS-' })
+  @ApiPropertyOptional({ minLength: 1, maxLength: 20, example: 'CUS-' })
+  @ValidateIf((_dto, value) => value !== undefined)
   @IsString()
   @MinLength(1)
   @MaxLength(20)
   @Matches(/^\S+$/)
-  prefix!: string;
+  prefix?: string;
 
-  @ApiProperty({ type: 'integer', minimum: 1, maximum: 2_147_483_647 })
+  @ApiPropertyOptional({ type: 'integer', minimum: 1, maximum: 2_147_483_647 })
+  @ValidateIf((_dto, value) => value !== undefined)
   @Type(() => Number)
   @IsInt()
   @Min(1)
   @Max(2_147_483_647)
-  nextNumber!: number;
+  nextNumber?: number;
 
-  @ApiProperty({ type: 'integer', minimum: 1, maximum: 10 })
+  @ApiPropertyOptional({ type: 'integer', minimum: 1, maximum: 10 })
+  @ValidateIf((_dto, value) => value !== undefined)
   @Type(() => Number)
   @IsInt()
   @Min(1)
   @Max(10)
-  padding!: number;
+  padding?: number;
 }
 
 export class UpdateDocumentSequenceDto extends UpdateCodeSequenceDto {}
