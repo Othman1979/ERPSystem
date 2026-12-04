@@ -481,6 +481,50 @@ describe('journal unpost refusal guards', () => {
     expect(await unpostError(covered.id)).toEqual([409, 'CONFLICT']);
   });
 
+  it('refuses to repost a numbered entry into reconciled bank coverage', async () => {
+    const [statement] = (await boot.db.query(
+      `SELECT id FROM bank_statements
+       WHERE tenant_id = ? AND bank_account_id = ? AND status = 'RECONCILED'
+       ORDER BY id DESC LIMIT 1`,
+      [tenantId, bankAccountId],
+    )) as { id: bigint }[];
+    expect(statement).toBeDefined();
+
+    const entry = await postManual(tokenA, '2032-05-02', [
+      { accountId: accountsA['1102'], debit: '23.000' },
+      { accountId: accountsA['4101'], credit: '23.000' },
+    ]);
+    h.ok(
+      await h.act(tokenA, `journal-entries/${entry.id}/unpost`, { reason: 'Move into reconciled coverage' }),
+      201,
+      'unpost bank entry',
+    );
+    const updateDate = (entryDate: string) =>
+      withDocumentEditLock(
+        boot.base,
+        tokenA,
+        'JOURNAL_ENTRY',
+        entry.id,
+        (holderToken) =>
+          h.api()
+            .put(`/api/v1/journal-entries/${entry.id}`)
+            .set(h.auth(tokenA))
+            .set('X-Edit-Lock', holderToken)
+            .send({
+              entryDate,
+              lines: [
+                { accountId: accountsA['1102'], debit: '23.000' },
+                { accountId: accountsA['4101'], credit: '23.000' },
+              ],
+            }),
+      );
+    expect((await updateDate('2032-04-15')).status).toBe(200);
+    expect(h.err(await h.act(tokenA, `journal-entries/${entry.id}/post`))).toEqual([409, 'CONFLICT']);
+
+    expect((await updateDate('2032-05-02')).status).toBe(200);
+    h.ok(await h.act(tokenA, `journal-entries/${entry.id}/post`), 201, 'repost outside reconciled coverage');
+  });
+
   it('refuses entries in closed periods', async () => {
     const entry = await postManual(tokenA, '2032-05-04', [
       { accountId: accountsA['5204'], debit: '22.000' },

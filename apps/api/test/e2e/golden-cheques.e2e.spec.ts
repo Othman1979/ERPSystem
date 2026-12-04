@@ -18,6 +18,7 @@ let viewerToken = '';
 let branchCashierToken = '';
 let tenantId: bigint;
 let branchB2Id = '';
+let bankStatementId = '';
 const accounts: Record<string, string> = {};
 let customerId = '';
 let supplierId = '';
@@ -226,7 +227,8 @@ describe('K2 — outgoing cheque: issue, clear and bank reconciliation', () => {
       }),
       201,
       'statement',
-    ) as { outstandingPayments: { amount: string; entryDate: string }[] };
+    ) as { id: string; outstandingPayments: { amount: string; entryDate: string }[] };
+    bankStatementId = statement.id;
     expect(statement.outstandingPayments).toEqual(
       expect.arrayContaining([expect.objectContaining({ amount: '-900.000', entryDate: '2031-02-20' })]),
     );
@@ -496,6 +498,53 @@ describe('voucher unposting', () => {
     expect(
       new Decimal(after.rows.find((row) => row.code === '5204')?.totalDebit ?? 0).eq(priorNewExpense.plus('95.500')),
     ).toBe(true);
+    await expectBalanced();
+  });
+
+  it('refuses to repost a numbered receipt into reconciled bank coverage', async () => {
+    await boot.db.query(
+      "UPDATE bank_statements SET status = 'RECONCILED' WHERE tenant_id = ? AND id = ?",
+      [tenantId, bankStatementId],
+    );
+    const receipt = h.ok(
+      await h.act(token, 'receipts', {
+        receiptDate: '2031-05-23',
+        partyType: 'CUSTOMER',
+        partyId: customerId,
+        cashAccountId: accounts['1102'],
+        amount: '25.000',
+      }),
+      201,
+      'create receipt outside reconciled coverage',
+    ) as { id: string };
+    h.ok(
+      await h.act(token, `receipts/${receipt.id}/unpost`, { reason: 'Move receipt into reconciled coverage' }),
+      201,
+      'unpost receipt',
+    );
+    const updateDate = (voucherDate: string) =>
+      withDocumentEditLock(
+        boot.base,
+        token,
+        'RECEIPT',
+        receipt.id,
+        (holderToken) =>
+          h.api()
+            .put(`/api/v1/receipts/${receipt.id}`)
+            .set(h.auth(token))
+            .set('X-Edit-Lock', holderToken)
+            .send({ voucherDate, amount: '25.000' }),
+      );
+    expect((await updateDate('2031-02-15')).status).toBe(200);
+    expect(h.err(await h.act(token, `receipts/${receipt.id}/post`))).toEqual([409, 'CONFLICT']);
+    const [stillDraft] = (await boot.db.query(
+      'SELECT status FROM receipts WHERE tenant_id = ? AND id = ?',
+      [tenantId, receipt.id],
+    )) as { status: string }[];
+    expect(stillDraft!.status).toBe('DRAFT');
+
+    expect((await updateDate('2031-05-23')).status).toBe(200);
+    h.ok(await h.act(token, `receipts/${receipt.id}/post`), 201, 'repost outside reconciled coverage');
     await expectBalanced();
   });
 

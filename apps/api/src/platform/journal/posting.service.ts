@@ -511,6 +511,33 @@ export class PostingService {
     });
   }
 
+  async assertNoReconciledStatementCoverage(
+    tx: Prisma.TransactionClient,
+    tenantId: bigint,
+    coverages: { entryDate: Date; accountIds: bigint[] }[],
+  ) {
+    const relevant = coverages
+      .map(({ entryDate, accountIds }) => ({ entryDate, accountIds: [...new Set(accountIds)] }))
+      .filter((coverage) => coverage.accountIds.length > 0);
+    if (relevant.length === 0) return;
+    const reconciled = await tx.bankStatement.count({
+      where: {
+        tenantId,
+        status: 'RECONCILED',
+        OR: relevant.map((coverage) => ({
+          endDate: { gte: coverage.entryDate },
+          bankAccount: { accountId: { in: coverage.accountIds } },
+        })),
+      },
+    });
+    if (reconciled > 0) {
+      throw new DomainError(
+        ErrorCode.CONFLICT,
+        'A reconciled bank statement covers this entry; reopen it before changing it',
+      );
+    }
+  }
+
   /** Finds the OPEN fiscal period covering `date` for the company. */
   private async lockAmendableEntry(
     tx: Prisma.TransactionClient,
@@ -555,19 +582,10 @@ export class PostingService {
       ? [...new Set(params.lines.map((line) => line.accountId))]
       : oldAccountIds;
     const newEntryDate = params.entryDate ?? entry.entryDate;
-    const reconciled = await tx.bankStatement.count({
-      where: {
-        tenantId,
-        status: 'RECONCILED',
-        OR: [
-          { endDate: { gte: entry.entryDate }, bankAccount: { accountId: { in: oldAccountIds } } },
-          { endDate: { gte: newEntryDate }, bankAccount: { accountId: { in: newAccountIds } } },
-        ],
-      },
-    });
-    if (reconciled > 0) {
-      throw new DomainError(ErrorCode.CONFLICT, 'A reconciled bank statement covers this entry; reopen it before changing it');
-    }
+    await this.assertNoReconciledStatementCoverage(tx, tenantId, [
+      { entryDate: entry.entryDate, accountIds: oldAccountIds },
+      { entryDate: newEntryDate, accountIds: newAccountIds },
+    ]);
     await this.resolveOpenPeriod(tx, tenantId, companyId, entry.entryDate);
     const period = await this.resolveOpenPeriod(tx, tenantId, companyId, newEntryDate);
     return { entry, period };
@@ -650,6 +668,12 @@ export class PostingService {
         ErrorCode.UNBALANCED_ENTRY,
         `Entry is unbalanced: debit ${totalDebit.toString()} != credit ${totalCredit.toString()}`,
       );
+    }
+
+    if (entry.entryNo !== null) {
+      await this.assertNoReconciledStatementCoverage(tx, tenantId, [
+        { entryDate: params.entryDate, accountIds: normalized.map((line) => line.line.accountId) },
+      ]);
     }
 
     await tx.journalLine.deleteMany({ where: { tenantId, journalEntryId: entry.id } });

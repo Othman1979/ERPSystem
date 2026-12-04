@@ -608,6 +608,12 @@ export class JournalService implements OnModuleInit {
           );
         }
 
+        if (draft.entry_no !== null) {
+          await this.posting.assertNoReconciledStatementCoverage(tx, tenantId, [
+            { entryDate, accountIds: normalized.map((line) => line.line.accountId) },
+          ]);
+        }
+
         if (draft.voucher_type !== 'JOURNAL') {
           await this.assertVoucherRules(tx, tenantId, companyId, draft.voucher_type, normalized);
         }
