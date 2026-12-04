@@ -150,7 +150,7 @@ function LookupTable({ kind, title }: { kind: LookupKind; title: string }) {
   const { data, isLoading } = lookupQuery;
 
   const showError = (err: unknown) =>
-    apiMessage.error(
+    void apiMessage.error(
       err instanceof ApiError
         ? t(`errors.${err.code}`, { defaultValue: err.message })
         : t('errors.INTERNAL'),

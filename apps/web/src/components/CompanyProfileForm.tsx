@@ -79,7 +79,7 @@ export function CompanyProfileForm({
   }, [company.data, form]);
 
   const onError = (err: unknown) =>
-    message.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
+    void message.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ['company'] });
 
   const save = useMutation({

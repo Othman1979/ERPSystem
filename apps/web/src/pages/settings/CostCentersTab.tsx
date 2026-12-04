@@ -55,7 +55,7 @@ export function CostCentersTab() {
   const expandedKeys = groupIds.filter((id) => !collapsed.has(id));
 
   const showError = (err: unknown) =>
-    message.error(
+    void message.error(
       err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'),
     );
   const refresh = () => void queryClient.invalidateQueries({ queryKey: COST_CENTERS_QUERY_KEY });

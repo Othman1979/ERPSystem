@@ -377,7 +377,7 @@ function EmployeesTab() {
               .then(async () => {
                 setDetail((await payrollControllerGetEmployee(editing!.id)).data);
                 void queryClient.invalidateQueries({ queryKey: ['payroll'] });
-              }).catch(() => message.error(t('payroll.saveError')))} />
+              }).catch(() => void message.error(t('payroll.saveError')))} />
           </Space>)}
         </FormSection>
       </Form>
@@ -404,7 +404,7 @@ function ElementsTab() {
     const payload = buildElementPayload(value, Boolean(editing));
     if (editing) await payrollControllerUpdateElement(editing.id, payload as never);
     else await payrollControllerCreateElement(payload as never);
-  }, onSuccess: () => { void client.invalidateQueries({ queryKey: ['payroll', 'elements'] }); setOpen(false); }, onError: () => message.error(t('payroll.saveError')) });
+  }, onSuccess: () => { void client.invalidateQueries({ queryKey: ['payroll', 'elements'] }); setOpen(false); }, onError: () => void message.error(t('payroll.saveError')) });
   return <>
     {can(PERMISSIONS.PAYROLL_MANAGE) && <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(undefined); form.resetFields(); setOpen(true); }}>{t('payroll.addElement')}</Button>}
     <Table rowKey="id" dataSource={elements.data as PayrollElementDto[] | undefined} onRow={(row) => ({ onDoubleClick: () => { setEditing(row); form.setFieldsValue(row); setOpen(true); } })} columns={[
@@ -470,7 +470,7 @@ function MovementsTab() {
       form.resetFields();
       setOpen(false);
     },
-    onError: () => message.error(t('payroll.saveError')),
+    onError: () => void message.error(t('payroll.saveError')),
   });
   const reverse = useMutation({
     mutationFn: ({ id, date }: { id: string; date: string }) => payrollControllerReverseMovement(
@@ -483,7 +483,7 @@ function MovementsTab() {
       setReversing(undefined);
       reverseForm.resetFields();
     },
-    onError: () => message.error(t('payroll.saveError')),
+    onError: () => void message.error(t('payroll.saveError')),
   });
   const startNew = () => {
     form.resetFields();
@@ -576,7 +576,7 @@ function RunsTab({
     mutationFn: () => payrollControllerCreateRun({ period }),
     onSuccess: (r) => setRunId(r.data.id),
     onSettled: () => { void qc.invalidateQueries({ queryKey: ['payroll'] }); },
-    onError: (err) => message.error(`${t('payroll.saveError')}: ${apiErrorText(t, err)}`),
+    onError: (err) => void message.error(`${t('payroll.saveError')}: ${apiErrorText(t, err)}`),
   });
   const { mutate: createRun } = create;
   const createdFromQuickAction = useRef(false);
@@ -606,7 +606,7 @@ function RunsTab({
     if (action === 'reverse') await payrollControllerReverseRun(runId, { date: dateOnly(actionDate)! }, options);
     if (action === 'recompute') await (await import('@erp/api-client')).payrollControllerRecomputeRun(runId);
     if (action === 'delete') await payrollControllerDeleteRun(runId);
-  }, onSuccess: (_result, action) => { if (action === 'delete') setRunId(undefined); }, onSettled: () => { void qc.invalidateQueries({ queryKey: ['payroll'] }); }, onError: (err) => message.error(`${t('payroll.saveError')}: ${apiErrorText(t, err)}`) });
+  }, onSuccess: (_result, action) => { if (action === 'delete') setRunId(undefined); }, onSettled: () => { void qc.invalidateQueries({ queryKey: ['payroll'] }); }, onError: (err) => void message.error(`${t('payroll.saveError')}: ${apiErrorText(t, err)}`) });
   const data = run.data as (PayrollRunDto & { lines?: Array<{ id: string; employeeName: string; basic: string; earnings: string; gross: string; sscBase: string; sscEmployee: string; sscEmployer: string; taxableIncome: string; incomeTax: string; taxManual: boolean; deductions: string; net: string }> }) | undefined;
   const available = runAvailability(data?.status ?? '');
   const runActionPending = mutate.isPending || create.isPending;
@@ -678,13 +678,13 @@ function RunsTab({
         const save = payrollControllerSetIncomeTax(data.id, row.id, { incomeTax: e.target.value });
         pendingIncomeTaxSaves.current.add(save);
         void save.then(() => qc.invalidateQueries({ queryKey: ['payroll', 'run', runId] }))
-          .catch((err) => message.error(`${t('payroll.saveError')}: ${apiErrorText(t, err)}`))
+          .catch((err) => void message.error(`${t('payroll.saveError')}: ${apiErrorText(t, err)}`))
           .finally(() => pendingIncomeTaxSaves.current.delete(save));
       }} />
         {row.taxManual && <><Tag>{t('payroll.manual')}</Tag><Button disabled={runActionPending} icon={<ReloadOutlined />} title={t('payroll.resetTax')} onClick={() => {
           const currentRun = qc.getQueryData<PayrollRunDto>(['payroll', 'run', runId]);
           if (mutate.isPending || !runAvailability(currentRun?.status ?? '').taxEditable) return;
-          void payrollControllerClearIncomeTax(data.id, row.id).then(() => qc.invalidateQueries({ queryKey: ['payroll', 'run', runId] })).catch((err) => message.error(`${t('payroll.saveError')}: ${apiErrorText(t, err)}`));
+          void payrollControllerClearIncomeTax(data.id, row.id).then(() => qc.invalidateQueries({ queryKey: ['payroll', 'run', runId] })).catch((err) => void message.error(`${t('payroll.saveError')}: ${apiErrorText(t, err)}`));
         }} /></>}
       </Space> : <Space>{formatAmount(v)}{row.taxManual && <Tag>{t('payroll.manual')}</Tag>}</Space> , className: 'num'},
       { title: t('payroll.deductions'), dataIndex: 'deductions', render: (v: string) => formatAmount(v) , className: 'num'},
@@ -702,7 +702,7 @@ function SettingsTab() {
   const settings = useQuery({ queryKey: ['payroll', 'settings'], queryFn: async () => (await payrollControllerListSettings()).data });
   const [form] = Form.useForm();
   const { message } = App.useApp();
-  const save = useMutation({ mutationFn: (v: Record<string, unknown> & { effectiveFrom?: DateFormValue }) => payrollControllerCreateSettings(buildSettingsPayload(v) as never), onSuccess: () => { void qc.invalidateQueries({ queryKey: ['payroll', 'settings'] }); form.resetFields(); }, onError: () => message.error(t('payroll.saveError')) });
+  const save = useMutation({ mutationFn: (v: Record<string, unknown> & { effectiveFrom?: DateFormValue }) => payrollControllerCreateSettings(buildSettingsPayload(v) as never), onSuccess: () => { void qc.invalidateQueries({ queryKey: ['payroll', 'settings'] }); form.resetFields(); }, onError: () => void message.error(t('payroll.saveError')) });
   return <>
     {can(PERMISSIONS.PAYROLL_MANAGE) && <EnterNav><Form form={form} layout="horizontal" colon={false} initialValues={{
       taxPersonalExemption: '9000.000', taxDependantsExemption: '9000.000', taxNationalThreshold: '16666.000',

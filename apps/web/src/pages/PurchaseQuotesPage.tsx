@@ -237,7 +237,7 @@ function QuotesTab({ initialRequestId }: { initialRequestId?: string }) {
   });
 
   const onError = (err: unknown) =>
-    apiMessage.error(
+    void apiMessage.error(
       err instanceof ApiError
         ? t(`errors.${err.code}`, { defaultValue: err.message })
         : t('errors.INTERNAL'),
@@ -560,7 +560,7 @@ function QuoteForm({
       onSaved(res.data.id);
     },
     onError: (err) =>
-      apiMessage.error(
+      void apiMessage.error(
         err instanceof ApiError
           ? t(`errors.${err.code}`, { defaultValue: err.message })
           : t('errors.INTERNAL'),
@@ -1105,7 +1105,7 @@ function ComparisonTab({ initialRequestId }: { initialRequestId?: string }) {
       await invalidateProcurement(queryClient);
     },
     onError: (err) =>
-      apiMessage.error(
+      void apiMessage.error(
         err instanceof ApiError
           ? t(`errors.${err.code}`, { defaultValue: err.message })
           : t('errors.INTERNAL'),

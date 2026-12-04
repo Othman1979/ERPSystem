@@ -53,7 +53,7 @@ export function SetupWizardPage() {
   const [step, setStep] = useState(0);
 
   const onError = (err: unknown) =>
-    message.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
+    void message.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
 
   const years = useQuery({
     queryKey: ['fiscal-years'],

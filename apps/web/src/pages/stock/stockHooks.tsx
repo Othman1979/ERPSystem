@@ -16,12 +16,12 @@ export function useApiMessage() {
   const { t } = useTranslation();
   const [apiMessage, contextHolder] = message.useMessage();
   const show = (err: unknown) =>
-    apiMessage.error(
+    void apiMessage.error(
       err instanceof ApiError
         ? t(`errors.${err.code}`, { defaultValue: err.message })
         : t('errors.INTERNAL'),
     );
-  const ok = (key: string) => apiMessage.success(t(key));
+  const ok = (key: string) => void apiMessage.success(t(key));
   return { apiMessage, contextHolder, show, ok };
 }
 

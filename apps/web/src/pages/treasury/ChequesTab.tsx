@@ -232,7 +232,7 @@ export function ChequesTab({ bankAccounts }: { bankAccounts: { value: string; la
             void qc.invalidateQueries({ queryKey: ['cheques'] });
           }}
           onError={(err) =>
-            api.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'))
+            void api.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'))
           }
         />
       )}

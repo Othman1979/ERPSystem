@@ -93,7 +93,7 @@ function useApiError() {
   const { t } = useTranslation();
   const [apiMessage, contextHolder] = message.useMessage();
   const show = (err: unknown) =>
-    apiMessage.error(
+    void apiMessage.error(
       err instanceof ApiError
         ? t(`errors.${err.code}`, { defaultValue: err.message })
         : t('errors.INTERNAL'),

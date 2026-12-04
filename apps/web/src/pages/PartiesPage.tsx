@@ -58,7 +58,7 @@ export function PartiesPage() {
 
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['parties'] });
   const onError = (err: unknown) =>
-    apiMessage.error(
+    void apiMessage.error(
       err instanceof ApiError
         ? t(`errors.${err.code}`, { defaultValue: err.message })
         : t('errors.INTERNAL'),

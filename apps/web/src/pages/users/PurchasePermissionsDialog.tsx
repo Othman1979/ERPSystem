@@ -40,7 +40,7 @@ export function PurchasePermissionsDialog({ member, onClose }: { member: UserMem
       onClose();
     },
     onError: (err: unknown) =>
-      message.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL')),
+      void message.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL')),
   });
 
   return (

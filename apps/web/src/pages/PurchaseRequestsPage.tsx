@@ -160,7 +160,7 @@ export function PurchaseRequestsPage() {
   const request = detail.data;
 
   const onError = (err: unknown) =>
-    apiMessage.error(
+    void apiMessage.error(
       err instanceof ApiError
         ? t(`errors.${err.code}`, { defaultValue: err.message })
         : t('errors.INTERNAL'),
@@ -423,7 +423,7 @@ function RequestEditor({
   const itemOptions = rows;
 
   const onError = (err: unknown) =>
-    apiMessage.error(
+    void apiMessage.error(
       err instanceof ApiError
         ? t(`errors.${err.code}`, { defaultValue: err.message })
         : t('errors.INTERNAL'),
@@ -464,7 +464,7 @@ function RequestEditor({
       const id = await persist();
       await procurementControllerSubmitRequest(id, { headers: idemHeaders() });
     },
-    onSuccess: () => apiMessage.success(t('procurement.submitted')),
+    onSuccess: () => void apiMessage.success(t('procurement.submitted')),
     onError,
     onSettled: () => invalidateProcurement(queryClient),
   });

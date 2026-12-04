@@ -45,7 +45,7 @@ export function TransfersTab({ cashAccounts }: { cashAccounts: { value: string; 
   const listQuery = list.query;
 
   const onError = (err: unknown) =>
-    api.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
+    void api.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['cash-transfers'] });
     void queryClient.invalidateQueries({ queryKey: ['treasury-balances'] });
@@ -197,7 +197,7 @@ function TransferModal({
       onCreated();
     },
     onError: (err) =>
-      api.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL')),
+      void api.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL')),
   });
 
   const canSave = !!fromAccountId && !!toAccountId && fromAccountId !== toAccountId && dec(amount).gt(0);

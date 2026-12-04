@@ -18,6 +18,7 @@ import {
   message,
 } from 'antd';
 import { DatePicker } from '../components/DatePicker';
+import { apiErrorText } from '../components/ExportButtons';
 import dayjs, { type Dayjs } from 'dayjs';
 import { formatDate } from '../format/date';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -325,15 +326,7 @@ function InvoicesTab() {
     invalidateStockDocument(queryClient, 'salesInvoice');
     void invalidateSalesCycle(queryClient);
   };
-  const onError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, {
-            userName: String(err.details?.userName ?? ''),
-            defaultValue: err.message,
-          })
-        : t('errors.INTERNAL'),
-    );
+  const onError = (err: unknown) => void apiMessage.error(apiErrorText(t, err));
 
   const post = useMutation({
     mutationFn: (id: string) =>
@@ -427,28 +420,32 @@ function InvoicesTab() {
 
   if (screen === 'form') {
     return (
-      <InvoiceForm
-        lookups={lookups}
-        invoice={invoiceId ? detail : undefined}
-        loading={detailLoading}
-        isNew={!invoiceId}
-        onLockBlocked={() => setScreen('view')}
-        onBack={() => {
-          setScreen('list');
-          setInvoiceId(null);
-        }}
-        onSaved={(id) => {
-          invalidate();
-          setInvoiceId(id);
-          setScreen('view');
-        }}
-      />
+      <>
+        {contextHolder}
+        <InvoiceForm
+          lookups={lookups}
+          invoice={invoiceId ? detail : undefined}
+          loading={detailLoading}
+          isNew={!invoiceId}
+          onLockBlocked={() => setScreen('view')}
+          onBack={() => {
+            setScreen('list');
+            setInvoiceId(null);
+          }}
+          onSaved={(id) => {
+            invalidate();
+            setInvoiceId(id);
+            setScreen('view');
+          }}
+        />
+      </>
     );
   }
 
   if (screen === 'view' && invoiceId) {
     return (
       <div>
+        {contextHolder}
         <DocumentLockBanner docType="SALES_INVOICE" id={invoiceId} query={lockStatus} />
         <InvoiceView
           invoice={detail}
@@ -874,7 +871,7 @@ function InvoiceForm({
       onSaved(res.data.id);
     },
     onError: (err) =>
-      apiMessage.error(
+      void apiMessage.error(
         err instanceof ApiError
           ? t(`errors.${err.code}`, {
               userName: String(err.details?.userName ?? ''),
@@ -1456,7 +1453,7 @@ function ReturnsTab() {
 
   const invalidate = () => invalidateStockDocument(queryClient, 'salesReturn');
   const onError = (err: unknown) =>
-    apiMessage.error(
+    void apiMessage.error(
       err instanceof ApiError
         ? t(`errors.${err.code}`, { defaultValue: err.message })
         : t('errors.INTERNAL'),
@@ -1561,13 +1558,16 @@ function ReturnsTab() {
   // A new return and an existing return each open as a full document page.
   if (modalOpen) {
     return (
-      <ReturnForm
-        onClose={() => setModalOpen(false)}
-        onCreated={() => {
-          setModalOpen(false);
-          invalidate();
-        }}
-      />
+      <>
+        {contextHolder}
+        <ReturnForm
+          onClose={() => setModalOpen(false)}
+          onCreated={() => {
+            setModalOpen(false);
+            invalidate();
+          }}
+        />
+      </>
     );
   }
 
@@ -1746,7 +1746,7 @@ function ReturnForm({
       onCreated();
     },
     onError: (err) =>
-      apiMessage.error(
+      void apiMessage.error(
         err instanceof ApiError
           ? t(`errors.${err.code}`, { defaultValue: err.message })
           : t('errors.INTERNAL'),
@@ -1763,7 +1763,7 @@ function ReturnForm({
       onCreated();
     },
     onError: (err) =>
-      apiMessage.error(
+      void apiMessage.error(
         err instanceof ApiError
           ? t(`errors.${err.code}`, { defaultValue: err.message })
           : t('errors.INTERNAL'),

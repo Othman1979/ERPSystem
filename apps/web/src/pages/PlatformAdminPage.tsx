@@ -107,7 +107,7 @@ function useApiError() {
   const { t } = useTranslation();
   const { message } = App.useApp();
   return (err: unknown) =>
-    message.error(
+    void message.error(
       err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'),
     );
 }

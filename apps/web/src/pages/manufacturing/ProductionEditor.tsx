@@ -228,7 +228,7 @@ export function ProductionEditor({
     const res = await productionVouchersControllerCreate(productionCreateBody(form));
     return res.data.id;
   };
-  const onError = (err: unknown) => apiMessage.error(apiErrorText(t, err));
+  const onError = (err: unknown) => void apiMessage.error(apiErrorText(t, err));
 
   const save = useMutation({
     mutationFn: persist,

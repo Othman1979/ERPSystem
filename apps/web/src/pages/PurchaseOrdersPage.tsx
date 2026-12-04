@@ -463,7 +463,7 @@ function OrderEditor({
 
   // ---- saving
 
-  const onError = (err: unknown) => apiMessage.error(errorText(t, err));
+  const onError = (err: unknown) => void apiMessage.error(errorText(t, err));
 
   /** Creates the order, or updates the saved draft; returns its id. */
   const persist = async (): Promise<string> => {
@@ -900,7 +900,7 @@ function OrderView({ order, onBack }: { order: PurchaseOrderDetailDto; onBack: (
           ? t('procurement.noApproval')
           : null;
 
-  const onError = (err: unknown) => apiMessage.error(errorText(t, err));
+  const onError = (err: unknown) => void apiMessage.error(errorText(t, err));
 
   const approveMut = useMutation({
     mutationFn: () => procurementControllerApproveOrder(order.id, { headers: idemHeaders() }),

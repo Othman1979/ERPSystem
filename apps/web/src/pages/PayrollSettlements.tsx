@@ -94,7 +94,7 @@ export function PayrollSettlementsTab() {
       return { value: row.id, label: identifier ? `${row.bankName} — ${identifier}` : row.bankName };
     });
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['payroll', 'settlements'] });
-  const showError = () => message.error(t('payroll.saveError'));
+  const showError = () => void message.error(t('payroll.saveError'));
   const create = useMutation({
     mutationFn: async (values: { employeeId: string }) =>
       payrollSettlementControllerCreate({ employeeId: values.employeeId }),

@@ -45,7 +45,7 @@ export function BankReconciliationTab() {
   const [bankAccountId, setBankAccountId] = useState<string>();
   const [selected, setSelected] = useState<string>();
   const onError = (err: unknown) =>
-    api.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
+    void api.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
 
   const banksQuery = useQuery({
     queryKey: ['treasury-bank-accounts'],

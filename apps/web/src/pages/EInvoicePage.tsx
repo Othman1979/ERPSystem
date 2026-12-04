@@ -282,7 +282,7 @@ function SubmissionDrawer({ id, open, onClose }: { id: string | null; open: bool
       void queryClient.invalidateQueries({ queryKey: ['sales-return'] });
     },
     onError: (err) =>
-      apiMessage.error(
+      void apiMessage.error(
         err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'),
       ),
   });

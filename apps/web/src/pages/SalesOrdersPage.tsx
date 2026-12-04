@@ -421,7 +421,7 @@ function OrderEditor({
     return res.data.id;
   };
 
-  const onError = (err: unknown) => apiMessage.error(errorText(t, err));
+  const onError = (err: unknown) => void apiMessage.error(errorText(t, err));
   const save = useMutation({
     mutationFn: persist,
     onSuccess: (id) => {
@@ -681,7 +681,7 @@ function OrderView({ order, onBack }: { order: SalesCycleOrderDetailDto; onBack:
   const remainingOf = new Map((invoiceable.data?.lines ?? []).map((l) => [l.orderLineId, l]));
 
   const refresh = () => void invalidateSalesCycle(queryClient);
-  const onError = (err: unknown) => apiMessage.error(errorText(t, err));
+  const onError = (err: unknown) => void apiMessage.error(errorText(t, err));
 
   const approve = useMutation({
     mutationFn: () => salesCycleControllerApproveOrder(order.id, { headers: idemHeaders() }),

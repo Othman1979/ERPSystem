@@ -172,7 +172,7 @@ export function IssueRequestsPage() {
   const request = detail.data;
 
   const onError = (err: unknown) =>
-    apiMessage.error(
+    void apiMessage.error(
       err instanceof ApiError
         ? t(`errors.${err.code}`, { defaultValue: err.message })
         : t('errors.INTERNAL'),
@@ -436,7 +436,7 @@ function IssueRequestEditor({
   }
 
   const onError = (err: unknown) =>
-    apiMessage.error(
+    void apiMessage.error(
       err instanceof ApiError
         ? t(`errors.${err.code}`, { defaultValue: err.message })
         : t('errors.INTERNAL'),
@@ -480,7 +480,7 @@ function IssueRequestEditor({
       const id = await persist();
       await issueRequestsControllerSubmit(id, { headers: idemHeaders() });
     },
-    onSuccess: () => apiMessage.success(t('procurement.submitted')),
+    onSuccess: () => void apiMessage.success(t('procurement.submitted')),
     onError,
     onSettled: () => invalidateIssueRequests(queryClient),
   });
@@ -816,7 +816,7 @@ function IssueDialog({ request, onClose }: { request: IssueRequestDetailDto; onC
   const body = issueFromRequestBody(noteDate.format('YYYY-MM-DD'), rows);
 
   const onError = (err: unknown) =>
-    apiMessage.error(
+    void apiMessage.error(
       err instanceof ApiError
         ? t(`errors.${err.code}`, { defaultValue: err.message })
         : t('errors.INTERNAL'),

@@ -103,7 +103,7 @@ export function ReceiveOrderModal({ order, open, onClose, onDone }: ReceiveOrder
       invalidateStockDocument(queryClient, 'goodsNote');
       onDone();
     },
-    onError: (err) => apiMessage.error(errorText(t, err)),
+    onError: (err) => void apiMessage.error(errorText(t, err)),
   });
 
   const submit = () => {

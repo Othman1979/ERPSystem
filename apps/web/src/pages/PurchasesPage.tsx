@@ -21,6 +21,7 @@ import { PartyFormDialog } from '../components/PartyFormDialog';
 import { ItemFormDialog } from '../components/ItemFormDialog';
 import { PurchasePriceHint, PurchasePriceHintsProvider } from '../components/PurchasePriceHints';
 import { DatePicker } from '../components/DatePicker';
+import { apiErrorText } from '../components/ExportButtons';
 import { useCompany } from '../components/CompanyProfileForm';
 import dayjs, { type Dayjs } from 'dayjs';
 import { formatDate } from '../format/date';
@@ -279,15 +280,7 @@ function PurchaseInvoicesTab() {
   }, [companyId, currentUser?.currentTenant?.tenantId, currentUser?.user.id, detail, detailLoading, invoiceId, screen]);
 
   const invalidate = () => invalidateStockDocument(queryClient, 'purchaseInvoice');
-  const onError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, {
-            userName: String(err.details?.userName ?? ''),
-            defaultValue: err.message,
-          })
-        : t('errors.INTERNAL'),
-    );
+  const onError = (err: unknown) => void apiMessage.error(apiErrorText(t, err));
 
   const post = useMutation({
     mutationFn: (id: string) =>
@@ -376,6 +369,8 @@ function PurchaseInvoicesTab() {
 
   if (screen === 'form') {
     return (
+      <>
+        {contextHolder}
       <PurchaseInvoiceForm
         lookups={lookups}
         invoice={invoiceId ? detail : undefined}
@@ -392,12 +387,14 @@ function PurchaseInvoicesTab() {
           setScreen('view');
         }}
       />
+      </>
     );
   }
 
   if (screen === 'view' && invoiceId) {
     return (
       <div>
+        {contextHolder}
         <DocumentLockBanner docType="PURCHASE_INVOICE" id={invoiceId} query={lockStatus} />
         <PurchaseInvoiceView
           invoice={detail}
@@ -745,7 +742,7 @@ function PurchaseInvoiceForm({
       onSaved(res.data.id);
     },
     onError: (err) =>
-      apiMessage.error(
+      void apiMessage.error(
         err instanceof ApiError
           ? t(`errors.${err.code}`, {
               userName: String(err.details?.userName ?? ''),
@@ -1090,7 +1087,7 @@ function PurchaseInvoiceView({
       void invalidateProcurement(queryClient);
     },
     onError: (err) =>
-      apiMessage.error(
+      void apiMessage.error(
         err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'),
       ),
   });
@@ -1310,7 +1307,7 @@ function PurchaseReturnsTab() {
 
   const invalidate = () => invalidateStockDocument(queryClient, 'purchaseReturn');
   const onError = (err: unknown) =>
-    apiMessage.error(
+    void apiMessage.error(
       err instanceof ApiError
         ? t(`errors.${err.code}`, { defaultValue: err.message })
         : t('errors.INTERNAL'),
@@ -1415,6 +1412,8 @@ function PurchaseReturnsTab() {
   // A new return and an existing return each open as a full document page.
   if (modalOpen) {
     return (
+      <>
+      {contextHolder}
       <PurchaseReturnForm
         onClose={() => setModalOpen(false)}
         onCreated={() => {
@@ -1422,6 +1421,7 @@ function PurchaseReturnsTab() {
           invalidate();
         }}
       />
+      </>
     );
   }
 
@@ -1592,7 +1592,7 @@ function PurchaseReturnForm({
       onCreated();
     },
     onError: (err) =>
-      apiMessage.error(
+      void apiMessage.error(
         err instanceof ApiError
           ? t(`errors.${err.code}`, { defaultValue: err.message })
           : t('errors.INTERNAL'),
@@ -1609,7 +1609,7 @@ function PurchaseReturnForm({
       onCreated();
     },
     onError: (err) =>
-      apiMessage.error(
+      void apiMessage.error(
         err instanceof ApiError
           ? t(`errors.${err.code}`, { defaultValue: err.message })
           : t('errors.INTERNAL'),

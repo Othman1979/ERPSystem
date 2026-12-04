@@ -55,7 +55,7 @@ export function SalesSettingsForm() {
       void queryClient.invalidateQueries({ queryKey: ['company'] });
     },
     onError: (err) =>
-      message.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL')),
+      void message.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL')),
   });
 
   const direct = company.data?.directSalesDraftCount ?? 0;

@@ -82,7 +82,7 @@ export function AmendVoucherButton({
       onDone();
     },
     onError: (err) =>
-      api.error(
+      void api.error(
         err instanceof ApiError
           ? t(`errors.${err.code}`, {
               userName: String(err.details?.userName ?? ''),

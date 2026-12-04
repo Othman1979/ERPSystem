@@ -265,7 +265,7 @@ function CashBoxesTab() {
 
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['cash-boxes'] });
   const onError = (err: unknown) =>
-    apiMessage.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
+    void apiMessage.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
 
   const openCreate = () => {
     setEditing(null);
@@ -424,7 +424,7 @@ function BankAccountsTab() {
 
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['bank-accounts'] });
   const onError = (err: unknown) =>
-    apiMessage.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
+    void apiMessage.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
 
   const openCreate = () => {
     setEditing(null);
@@ -568,7 +568,7 @@ function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
   const costCenters = useCostCenters();
   const [api, contextHolder] = message.useMessage();
   const onError = (err: unknown) =>
-    api.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
+    void api.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
 
   // Server-paged (ADR-022): search (number, party, cash account, description), sort and page go to the API.
   const numberKey = kind === 'receipt' ? 'receiptNo' : 'paymentNo';
@@ -729,6 +729,8 @@ function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
   // A new voucher and an existing voucher each open as a full document page.
   if (modalOpen) {
     return (
+      <>
+      {contextHolder}
       <VoucherForm
         kind={kind}
         onClose={() => setModalOpen(false)}
@@ -737,6 +739,7 @@ function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
           invalidate();
         }}
       />
+      </>
     );
   }
 
@@ -1183,7 +1186,7 @@ function VoucherForm({
       onCreated();
     },
     onError: (err) =>
-      apiMessage.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL')),
+      void apiMessage.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL')),
   });
 
   // Save stays enabled: a save attempt with gaps marks the missing fields instead.
