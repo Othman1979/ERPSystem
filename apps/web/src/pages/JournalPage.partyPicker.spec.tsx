@@ -595,9 +595,18 @@ describe('JournalPage mobile list', () => {
 
 describe('JournalPage voucher-type filters', () => {
   async function selectVoucherFilter(label: string) {
-    const input = host.querySelector<HTMLInputElement>(`input[placeholder="${i18n.t('journal.voucherType')}"]`);
-    if (!input) throw new Error('no voucher-type filter');
-    await pick(input, label);
+    const filter = [...host.querySelectorAll<HTMLElement>('.ant-select')].find((select) =>
+      select.querySelector('.ant-select-selection-placeholder')?.textContent?.trim() === i18n.t('journal.voucherType'),
+    );
+    const selector = filter?.querySelector<HTMLElement>('.ant-select-selector');
+    if (!selector) throw new Error('no voucher-type filter');
+    act(() => selector.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
+    await settle(50);
+    const open = document.querySelector('.ant-select-dropdown:not(.ant-select-dropdown-hidden):not([class*="-leave"])');
+    const option = [...(open?.querySelectorAll<HTMLElement>('.ant-select-item-option') ?? [])]
+      .find((item) => item.textContent?.includes(label));
+    expect(option).toBeDefined();
+    act(() => option!.click());
     await settle(50);
   }
 

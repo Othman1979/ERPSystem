@@ -734,7 +734,7 @@ describe('journal unpost refusal guards', () => {
   it('supports configured starts, audits updates, and prevents edits to used numbering fields', async () => {
     const kind = h.ok(
       await h.api().post('/api/v1/journal-voucher-kinds').set(h.auth(tokenA)).send({
-        code: 'START50', nameAr: 'خمسون', prefix: 'ST', startNumber: 50, padding: 4,
+        code: 'START50', nameAr: 'خمسون', prefix: 'S50', startNumber: 50, padding: 4,
       }),
       201,
       'create start-at-50 kind',
@@ -752,7 +752,7 @@ describe('journal unpost refusal guards', () => {
       'create start-at-50 draft',
     ) as { id: string };
     expect((h.ok(await h.act(tokenA, `journal-entries/${draft.id}/post`), 201, 'post start-at-50') as { entryNo: string }).entryNo)
-      .toBe('ST-2032-0050');
+      .toBe('S50-2032-0050');
     const updated = await h.api().put(`/api/v1/journal-voucher-kinds/${kind.id}`).set(h.auth(tokenA))
       .send({ nameAr: 'خمسون معدّل', isActive: true });
     expect(updated.status).toBe(200);
@@ -799,11 +799,11 @@ describe('journal unpost refusal guards', () => {
       'create editable prefix kind',
     ) as { id: string };
     const updateDuplicatePrefix = await h.api().put(`/api/v1/journal-voucher-kinds/${editable.id}`).set(h.auth(tokenA))
-      .send({ prefix: 'ADJ' });
+      .send({ nameAr: 'تعديل البادئة', isActive: true, prefix: 'ADJ' });
     expect(updateDuplicatePrefix.status).toBe(409);
     expect(updateDuplicatePrefix.body.error.details).toMatchObject({ field: 'prefix' });
     const updateReservedPrefix = await h.api().put(`/api/v1/journal-voucher-kinds/${editable.id}`).set(h.auth(tokenA))
-      .send({ prefix: 'JV' });
+      .send({ nameAr: 'تعديل البادئة', isActive: true, prefix: 'JV' });
     expect(updateReservedPrefix.status).toBe(409);
     expect(updateReservedPrefix.body.error.details).toMatchObject({ field: 'prefix' });
     const forbidden = await h.api().post('/api/v1/journal-voucher-kinds').set(h.auth(viewerToken))
