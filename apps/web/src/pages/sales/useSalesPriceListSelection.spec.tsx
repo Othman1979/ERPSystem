@@ -24,8 +24,22 @@ const lists: SalesPriceList[] = [
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
 
-function Harness({ initialId, customerId }: { initialId?: string; customerId?: string }) {
+function Harness({
+  initialId,
+  customerId,
+  restoreListId,
+}: {
+  initialId?: string;
+  customerId?: string;
+  restoreListId?: string;
+}) {
   const selection = useSalesPriceListSelection(initialId, customerId);
+  const restored = useRef(false);
+  useEffect(() => {
+    if (!restoreListId || restored.current) return;
+    selection.setPriceListId(restoreListId);
+    restored.current = true;
+  }, [restoreListId, selection.setPriceListId]);
   const [lines, setLines] = useState([{ itemId: 'item-1', unitPrice: '1.000' }]);
   const previous = useRef(new Map([['item-1:', '1.000']]));
   useEffect(() => {
@@ -49,7 +63,7 @@ function Harness({ initialId, customerId }: { initialId?: string; customerId?: s
   );
 }
 
-async function renderHarness(props: { initialId?: string; customerId?: string }) {
+async function renderHarness(props: { initialId?: string; customerId?: string; restoreListId?: string }) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -160,5 +174,25 @@ describe('sales customer price-list selection', () => {
     expect(saved.container.querySelector('[data-testid="price-list"]')?.textContent).toBe('PROMO');
     await saved.settle();
     expect(saved.container.querySelector('[data-testid="price-list"]')?.textContent).toBe('PROMO');
+  });
+
+  it('keeps a restored draft list when the customer default arrives later', async () => {
+    vi.mocked(apiFetchData).mockResolvedValue(lists as never);
+    let resolveParty!: (response: { data: { id: string; defaultPriceListId: string } }) => void;
+    vi.mocked(partiesControllerGet).mockReturnValue(
+      new Promise((resolve) => {
+        resolveParty = resolve;
+      }) as never,
+    );
+    const { container, rerender, settle } = await renderHarness({});
+    rerender({ customerId: 'customer-1', restoreListId: 'manual' });
+    await settle();
+    expect(container.querySelector('[data-testid="price-list"]')?.textContent).toBe('PROMO');
+
+    await act(async () => {
+      resolveParty({ data: { id: 'customer-1', defaultPriceListId: 'wholesale' } });
+    });
+    await settle();
+    expect(container.querySelector('[data-testid="price-list"]')?.textContent).toBe('PROMO');
   });
 });

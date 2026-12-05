@@ -142,6 +142,7 @@ interface SalesInvoiceDraft {
   dueDate: string | null;
   customerId: string | null;
   customerOption: { value: string; label: string } | null;
+  priceListId: string | null;
   warehouseId: string | null;
   paymentType: 'CASH' | 'CREDIT';
   cashAccountId: string | null;
@@ -816,6 +817,7 @@ function InvoiceForm({
     dueDate: dueDate?.format('YYYY-MM-DD') ?? null,
     customerId: customerId ?? null,
     customerOption: customerOption ?? null,
+    priceListId: priceList.priceListId ?? null,
     warehouseId: warehouseId ?? null,
     paymentType,
     cashAccountId: cashAccountId ?? null,
@@ -833,6 +835,7 @@ function InvoiceForm({
     invoiceDate: initialDraft.current.invoiceDate,
     dueDate: initialDraft.current.dueDate,
     customerId: initialDraft.current.customerId,
+    priceListId: initialDraft.current.priceListId,
     warehouseId: initialDraft.current.warehouseId,
     paymentType: initialDraft.current.paymentType,
     cashAccountId: initialDraft.current.cashAccountId,
@@ -854,6 +857,7 @@ function InvoiceForm({
       invoiceDate: draftValue.invoiceDate,
       dueDate: draftValue.dueDate,
       customerId: draftValue.customerId,
+      priceListId: draftValue.priceListId,
       warehouseId: draftValue.warehouseId,
       paymentType: draftValue.paymentType,
       cashAccountId: draftValue.cashAccountId,
@@ -870,6 +874,7 @@ function InvoiceForm({
       setDueDate(draft.dueDate ? dayjs(draft.dueDate) : null);
       setCustomerId(draft.customerId ?? undefined);
       setCreatedCustomer(draft.customerOption ?? undefined);
+      priceList.setPriceListId(draft.priceListId ?? undefined);
       setWarehouseId(draft.warehouseId ?? undefined);
       setPaymentType(draft.paymentType);
       setCashAccountId(draft.cashAccountId ?? undefined);
