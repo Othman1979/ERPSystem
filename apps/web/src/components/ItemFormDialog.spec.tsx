@@ -23,11 +23,12 @@ window.requestAnimationFrame ??= (callback) => window.setTimeout(() => callback(
 window.cancelAnimationFrame ??= (handle) => window.clearTimeout(handle);
 
 const ok = <T,>(data: T) => Promise.resolve({ data, status: 200, headers: new Headers() });
-const api = vi.hoisted(() => ({ update: vi.fn(), fetch: vi.fn() }));
+const api = vi.hoisted(() => ({ update: vi.fn(), create: vi.fn(), fetch: vi.fn() }));
 const auth = vi.hoisted(() => ({ canManagePrices: true }));
 vi.mock('@erp/api-client', async (original) => ({
   ...(await original<typeof import('@erp/api-client')>()),
   catalogControllerUpdateItem: (...args: unknown[]) => api.update(...args),
+  catalogControllerCreateItem: (...args: unknown[]) => api.create(...args),
   apiFetchData: (...args: unknown[]) => api.fetch(...args),
   catalogControllerListGroups: () => ok([]),
   settingsControllerListTaxCategories: () => ok([]),
@@ -97,6 +98,26 @@ const renderDialog = async (
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 };
 
+function setInputValue(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+  act(() => {
+    setter.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+
+async function chooseSelectOption(selector: Element, label: string) {
+  act(() => selector.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  const option = [...document.querySelectorAll<HTMLElement>('.ant-select-item-option')].find((row) =>
+    row.textContent?.includes(label),
+  );
+  expect(option).toBeDefined();
+  act(() => option!.click());
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+}
+
 describe('ItemFormDialog kind exclusions', () => {
   it('omits excluded kinds from the selector', async () => {
     await renderDialog(['RECIPE']);
@@ -122,6 +143,54 @@ describe('ItemFormDialog kind exclusions', () => {
     expect(priceInput).toBeDefined();
     expect(priceInput?.disabled).toBe(true);
   });
+
+  it('clears price rows after Save & new', async () => {
+    const lists = [
+      { id: 'retail', code: 'RETAIL', nameAr: 'التجزئة', nameEn: 'Retail', isActive: true, isSystem: true },
+      { id: 'wholesale', code: 'WHOLESALE', nameAr: 'الجملة', nameEn: 'Wholesale', isActive: true, isSystem: true },
+    ];
+    api.fetch.mockImplementation((path: string) =>
+      Promise.resolve(path.includes('/prices')
+        ? { baseUnitId: 'unit-pcs', salePrice: null, lists, units: [], items: [], resolved: [] }
+        : lists),
+    );
+    api.create.mockReset().mockResolvedValue(ok({
+      id: 'created-1',
+      code: 'AUTO-1',
+      nameAr: 'First item',
+      nameEn: null,
+      itemKind: 'STOCK',
+      salePrice: null,
+      taxCategoryId: null,
+      baseUnitId: 'unit-pcs',
+    } as never));
+    await renderDialog(undefined, undefined, { baseUnitId: 'unit-pcs' });
+
+    const wholesaleRow = [...document.querySelectorAll('tr')].find((row) => row.textContent?.includes('WHOLESALE'));
+    const wholesaleInput = wholesaleRow?.querySelector<HTMLInputElement>('input');
+    expect(wholesaleInput).toBeDefined();
+    setInputValue(wholesaleInput!, '3.500');
+    const nameInput = [...document.querySelectorAll('.ant-form-item')].find((row) =>
+      row.textContent?.includes(i18n.t('items.nameAr')),
+    )?.querySelector<HTMLInputElement>('input');
+    setInputValue(nameInput!, 'First item');
+    const saveAndNew = [...document.querySelectorAll<HTMLButtonElement>('.form-dialog-footer button')].find((button) =>
+      button.textContent?.includes(i18n.t('common.saveAndNew')),
+    );
+    await act(async () => saveAndNew?.click());
+    for (let attempt = 0; attempt < 50 && !api.create.mock.calls.length; attempt++) {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+    }
+
+    const baseUnit = [...document.querySelectorAll('.ant-form-item')].find((row) =>
+      row.textContent?.includes(i18n.t('items.baseUnit')),
+    )?.querySelector('.ant-select-selector');
+    await chooseSelectOption(baseUnit!, 'PCS');
+    const resetWholesaleRow = [...document.querySelectorAll('tr')].find((row) => row.textContent?.includes('WHOLESALE'));
+    expect(resetWholesaleRow?.querySelector<HTMLInputElement>('input')?.value).not.toBe('3.5');
+    expect(resetWholesaleRow?.querySelector<HTMLInputElement>('input')?.value).not.toBe('3.500');
+  });
+
 
   it('keeps code, kind and base unit editable and includes them in an edit request', async () => {
     const item: ItemListItemDto = {

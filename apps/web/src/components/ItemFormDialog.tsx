@@ -277,6 +277,8 @@ export function ItemFormDialog({
       }
       if (saveAndNew.current) {
         saveAndNew.current = false;
+        setRetainedItem(null);
+        setPriceRows({});
         form.resetFields();
         form.setFieldsValue({ itemKind: 'STOCK', salePriceIncludesTax: false });
         requestAnimationFrame(() => form.getFieldInstance('code')?.focus?.());
