@@ -331,7 +331,11 @@ export function SettingsPage() {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const activeTab =
-    location.pathname === '/settings/voucher-types' ? 'voucherKinds' : searchParams.get('tab') ?? 'company';
+    location.pathname === '/settings/voucher-types'
+      ? 'voucherKinds'
+      : location.pathname === '/settings/price-lists'
+        ? 'priceLists'
+        : searchParams.get('tab') ?? 'company';
   const { can, hasModule, me } = useAuth();
   return (
     <div>

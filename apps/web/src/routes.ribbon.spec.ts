@@ -13,6 +13,15 @@ describe('system reports in one ribbon group', () => {
     expect(APP_GROUPS.find((group) => group.routes.includes(route))?.label).toBe('nav.groupAdmin');
   });
 
+  it('places price list settings in the company settings section for Trade', () => {
+    const route = routeOf('priceListSettings');
+    expect(route.path).toBe('/settings/price-lists');
+    expect(route.permission).toBe('settings.manage');
+    expect(route.module).toBe('TRADE');
+    expect(route.section).toBe('nav.sectionCompany');
+    expect(APP_GROUPS.find((group) => group.routes.includes(route))?.label).toBe('nav.groupAdmin');
+  });
+
   it('places report routes and route buttons in the Reports group after Inventory', () => {
     const labels = APP_GROUPS.map((group) => group.label);
     const inventoryIndex = labels.indexOf('nav.groupInventory');
