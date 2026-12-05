@@ -1,6 +1,6 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { currentCompanySqlFilter } from '../../common/cls/current-company.js';
-import { Decimal, round3, round6, sum } from '../../common/decimal/decimal.utils.js';
+import { Decimal, round3, round6, round6Down, sum } from '../../common/decimal/decimal.utils.js';
 import {
   assertBranchAllowed,
   branchSql,
@@ -13,10 +13,11 @@ import { withLineCounts } from '../../common/paging/line-counts.js';
 import { orderByOf, pageWindow } from '../../common/paging/page-query.dto.js';
 import { DomainError } from '../../common/errors/domain.error.js';
 import { ErrorCode } from '../../common/errors/error-codes.js';
-import { Prisma } from '../../generated/prisma/client.js';
+import { Prisma, type SupplierTaxTreatment } from '../../generated/prisma/client.js';
 import type { PrismaService } from '../../prisma/prisma.service.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { DocumentSupportService } from '../shared/document-support.service.js';
+import { convertPriceHintToUnit } from '../shared/price-hint-units.js';
 import {
   dayKey,
   foldMonths,
@@ -54,9 +55,12 @@ import type {
   CreatePurchaseInvoiceDto,
   ListPurchaseInvoicesQueryDto,
   PurchaseInvoiceLineDto,
+  PurchasePriceHintsRequestDto,
 } from './dto/purchases.dto.js';
+import type { PurchasePriceHintHistoryDto } from './dto/purchases-response.dto.js';
 import { POSTING_TX_OPTIONS } from '../../prisma/transaction-options.js';
 import { PartyUsageRegistry } from '../parties/party-usage.registry.js';
+import { PartiesService } from '../parties/parties.service.js';
 import { CostCentersService } from '../cost-centers/cost-centers.service.js';
 import { CostCenterUsageRegistry } from '../cost-centers/cost-center-usage.registry.js';
 import { assertCanApprove, assertDirectPurchaseAllowed, isAuthor, readApprover } from '../../common/procurement/approval.js';
@@ -73,6 +77,8 @@ import { clearedThrough } from '../shared/receipt-clearing.js';
 import { isStocked, ItemKindValue, assertNotRecipe } from '../../common/inventory/item-kind.js';
 import { YearClosingDraftRegistry, yearClosingDraft, yearClosingDraftText } from '../accounting/year-closing-draft.registry.js';
 import { DocumentLocksService } from '../document-locks/document-locks.service.js';
+import { ensureSupplierTaxCategory, isZeroTaxSupplier, supplierTaxCategoryCode } from '../shared/supplier-tax.js';
+import { treasuryOpenInvoiceListOnly } from '../shared/treasury-open-invoice-list.js';
 
 const SOURCE = 'PURCHASE_INVOICE';
 
@@ -85,6 +91,18 @@ interface AbovePrice {
   grnLineId: string;
   invoiceNetUnitPrice: string;
   orderNetUnitPrice: string;
+}
+
+interface PurchasePriceHintHistoryRow {
+  itemId: bigint;
+  supplierId: bigint;
+  invoiceDate: Date;
+  invoiceNo: string | null;
+  supplierNameAr: string;
+  supplierNameEn: string | null;
+  netAmount: Decimal;
+  taxAmount: Decimal;
+  qtyBase: Decimal;
 }
 
 type Num = { toString(): string };
@@ -113,6 +131,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
     private readonly audit: AuditService,
     private readonly goodsNotes: GoodsNotesService,
     private readonly partyUsage: PartyUsageRegistry,
+    private readonly parties: PartiesService,
     private readonly costCenters: CostCentersService,
     private readonly costCenterUsage: CostCenterUsageRegistry,
     private readonly orders: PurchaseOrderReceiptsService,
@@ -348,6 +367,25 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
     );
   }
 
+  async taxTreatmentSummary(range: SummaryRange) {
+    const { db } = this.support.tenant();
+    const companyId = await this.support.companyId(db);
+    const groups = await db.purchaseInvoice.groupBy({
+      by: ['supplierTaxTreatment'],
+      where: {
+        companyId,
+        status: 'POSTED',
+        invoiceDate: { gte: range.from, lte: range.to },
+        AND: [branchWhere()],
+      },
+      _sum: { netTotal: true },
+    });
+    return groups.map((group) => ({
+      treatment: group.supplierTaxTreatment,
+      base: new Decimal(group._sum.netTotal?.toString() ?? '0'),
+    }));
+  }
+
   // --------------------------------------------- settlement (treasury, ADR-004)
 
   /** SELECT … FOR UPDATE on the invoices, ascending id (§10.1 fixed lock order). */
@@ -439,6 +477,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
    * code and names. Branch: the invoice's own branch (ADR-003 §10).
    */
   async list(query: ListPurchaseInvoicesQueryDto) {
+    const treasuryOnly = treasuryOpenInvoiceListOnly(query, 'supplierId');
     const { db } = this.support.tenant();
     const companyId = await this.support.companyId(db);
     if (query.from && query.to && query.from > query.to) {
@@ -447,10 +486,14 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
     const q = query.q;
     const where: Prisma.PurchaseInvoiceWhereInput = {
       companyId,
-      ...(query.status ? { status: query.status } : {}),
-      ...(query.paymentType ? { paymentType: query.paymentType } : {}),
-      ...(query.supplierId ? { supplierId: BigInt(query.supplierId) } : {}),
-      ...(query.purchaseOrderId ? { purchaseOrderId: BigInt(query.purchaseOrderId) } : {}),
+      ...(treasuryOnly
+        ? { status: 'POSTED' as const, paymentType: 'CREDIT' as const, supplierId: BigInt(query.supplierId!) }
+        : {
+            ...(query.status ? { status: query.status } : {}),
+            ...(query.paymentType ? { paymentType: query.paymentType } : {}),
+            ...(query.supplierId ? { supplierId: BigInt(query.supplierId) } : {}),
+            ...(query.purchaseOrderId ? { purchaseOrderId: BigInt(query.purchaseOrderId) } : {}),
+          }),
       ...(query.from || query.to
         ? {
             invoiceDate: {
@@ -487,8 +530,34 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
       },
       (dir) => ({ id: dir }),
     );
+    const window = pageWindow(query);
+    if (treasuryOnly) {
+      return db.$transaction(async (tx) => {
+        const invoices = await tx.purchaseInvoice.findMany({
+          where,
+          include: {
+            supplier: { select: { id: true, code: true, nameAr: true, nameEn: true } },
+          },
+          orderBy,
+        });
+        const rows = await withLineCounts(invoices, 'invoiceId', (ids) =>
+          tx.purchaseInvoiceLine.groupBy({ by: ['invoiceId'], where: { invoiceId: { in: ids } }, _count: { _all: true } }),
+        );
+        const credited = await this.creditedFor(tx, rows.map((r) => r.id));
+        const outstanding = rows
+          .map((r) => withBalance(r, credited))
+          .filter((r) => new Decimal(r.outstanding).gt(0));
+        const skip = (window.page - 1) * window.pageSize;
+        return {
+          items: outstanding.slice(skip, skip + window.pageSize),
+          page: window.page,
+          pageSize: window.pageSize,
+          total: outstanding.length,
+        };
+      });
+    }
     // The rows, their credited returns and the total read on one snapshot (ADR-022 §3).
-    return findPage(db, pageWindow(query), {
+    return findPage(db, window, {
       rows: async (tx, window) => {
         const page = await tx.purchaseInvoice.findMany({
           where,
@@ -506,6 +575,154 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         return rows.map((r) => withBalance(r, credited));
       },
       count: (tx) => tx.purchaseInvoice.count({ where }),
+    });
+  }
+
+  async priceHints(dto: PurchasePriceHintsRequestDto) {
+    const { tenantId, db } = this.support.tenant();
+    const companyId = await this.support.companyId(db);
+    const itemIds = [...new Set(dto.lines.map((line) => BigInt(line.itemId)))];
+    const supplierId = dto.supplierId ? BigInt(dto.supplierId) : null;
+    const warehouseId = dto.warehouseId ? BigInt(dto.warehouseId) : null;
+
+    return db.$transaction(async (tx) => {
+      const items = await tx.item.findMany({
+        where: { tenantId, companyId, id: { in: itemIds } },
+        select: {
+          id: true,
+          baseUnitId: true,
+          units: { select: { id: true, unitId: true, factorToBase: true } },
+        },
+      });
+      const itemsById = new Map(items.map((item) => [item.id.toString(), item]));
+      const missingItem = itemIds.find((id) => !itemsById.has(id.toString()));
+      if (missingItem) throw DomainError.notFound('Item', missingItem.toString());
+
+      if (supplierId !== null) {
+        const supplier = await tx.party.findFirst({
+          where: { tenantId, companyId, id: supplierId },
+          select: { id: true },
+        });
+        if (!supplier) throw DomainError.notFound('Supplier', supplierId.toString());
+        await this.parties.assertActiveSupplier(supplierId, tx);
+      }
+
+      let poolWarehouseId = 0n;
+      if (warehouseId !== null) {
+        const warehouse = await tx.warehouse.findFirst({
+          where: { tenantId, companyId, id: warehouseId },
+          select: { id: true },
+        });
+        if (!warehouse) throw DomainError.notFound('Warehouse', warehouseId.toString());
+        await assertWarehouseBranchAllowed(tx, warehouseId);
+        const consignmentSupplierId = await this.ledger.consignmentSupplierOf(tx, companyId, warehouseId);
+        if (consignmentSupplierId !== null) poolWarehouseId = warehouseId;
+      }
+
+      const costs = await tx.itemCost.findMany({
+        where: { tenantId, companyId, itemId: { in: itemIds }, poolWarehouseId },
+        select: { itemId: true, avgCost: true },
+      });
+      const costByItem = new Map(costs.map((cost) => [cost.itemId.toString(), cost.avgCost]));
+
+      const historyFor = async (forSupplier: boolean) => {
+        const supplierFilter =
+          forSupplier && supplierId !== null ? Prisma.sql`AND pi.supplier_id = ${supplierId}` : Prisma.empty;
+        return tx.$queryRaw<PurchasePriceHintHistoryRow[]>`
+          WITH ranked AS (
+            SELECT
+              pil.item_id,
+              pi.supplier_id,
+              pi.invoice_date,
+              pi.invoice_no,
+              p.name_ar AS supplier_name_ar,
+              p.name_en AS supplier_name_en,
+              pil.net_amount,
+              pil.tax_amount,
+              pil.qty_base,
+              ROW_NUMBER() OVER (
+                PARTITION BY pil.item_id
+                ORDER BY pi.invoice_date DESC, pi.id DESC, pil.id DESC
+              ) AS price_rank
+            FROM purchase_invoice_lines pil
+            JOIN purchase_invoices pi
+              ON pi.id = pil.invoice_id AND pi.tenant_id = pil.tenant_id
+            JOIN parties p
+              ON p.id = pi.supplier_id AND p.tenant_id = pi.tenant_id
+            WHERE pil.tenant_id = ${tenantId}
+              AND pi.tenant_id = ${tenantId}
+              AND p.tenant_id = ${tenantId}
+              AND pi.company_id = ${companyId}
+              AND pi.status = 'POSTED'
+              AND pil.qty_base > 0
+              AND pil.item_id IN (${Prisma.join(itemIds)})
+              AND ${branchSql(Prisma.raw('pi.branch_id'))}
+              ${supplierFilter}
+          )
+          SELECT
+            item_id AS itemId,
+            supplier_id AS supplierId,
+            invoice_date AS invoiceDate,
+            invoice_no AS invoiceNo,
+            supplier_name_ar AS supplierNameAr,
+            supplier_name_en AS supplierNameEn,
+            net_amount AS netAmount,
+            tax_amount AS taxAmount,
+            qty_base AS qtyBase
+          FROM ranked
+          WHERE price_rank = 1
+        `;
+      };
+
+      const latestHistory = await historyFor(false);
+      const supplierHistory = supplierId === null ? [] : await historyFor(true);
+      const latestByItem = new Map(latestHistory.map((row) => [row.itemId.toString(), row]));
+      const supplierHistoryByItem = new Map(supplierHistory.map((row) => [row.itemId.toString(), row]));
+      const toHistoryHint = (
+        row: PurchasePriceHintHistoryRow | undefined,
+        factorToBase: Decimal,
+      ): PurchasePriceHintHistoryDto | null => {
+        if (!row) return null;
+        const prices = convertPriceHintToUnit(row.netAmount, row.taxAmount, row.qtyBase, factorToBase);
+        return {
+          ...prices,
+          date: row.invoiceDate.toISOString().slice(0, 10),
+          supplierName: row.supplierNameAr,
+          supplierNameEn: row.supplierNameEn,
+          invoiceDocNo: row.invoiceNo,
+        };
+      };
+
+      return {
+        lines: dto.lines.map((line) => {
+          const item = itemsById.get(line.itemId);
+          if (!item) throw DomainError.notFound('Item', line.itemId);
+          const key = item.id.toString();
+          const unit = line.itemUnitId
+            ? item.units.find((itemUnit) => itemUnit.id.toString() === line.itemUnitId)
+            : undefined;
+          if (line.itemUnitId && !unit) {
+            return {
+              itemId: key,
+              itemUnitId: line.itemUnitId,
+              lastPurchase: null,
+              lastFromSupplier: null,
+              avgCost: null,
+            };
+          }
+          const factorToBase = unit?.factorToBase ?? new Decimal(1);
+          const latest = latestByItem.get(key);
+          const fromSupplier = supplierHistoryByItem.get(key);
+          const avgCost = costByItem.get(key);
+          return {
+            itemId: key,
+            itemUnitId: line.itemUnitId ?? null,
+            lastPurchase: toHistoryHint(latest, factorToBase),
+            lastFromSupplier: toHistoryHint(fromSupplier, factorToBase),
+            avgCost: avgCost === undefined ? null : round6(new Decimal(avgCost).mul(factorToBase)).toString(),
+          };
+        }),
+      };
     });
   }
 
@@ -550,7 +767,22 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
     // ADR-026 §7: an invoice on a purchase order; another tenant's or branch's order answers 404.
     const order = dto.purchaseOrderId ? await this.orders.forBilling(BigInt(dto.purchaseOrderId)) : null;
     const pricesIncludeTax = await this.support.pricesIncludeTax(db);
-    const lines = await this.resolveInvoiceLines(db, tenantId, companyId, dto, pricesIncludeTax);
+    if (!order && !dto.consignmentSettlement) {
+      await this.support.withRetry(() =>
+        db.$transaction((tx) => assertDirectPurchaseAllowed(tx, tenantId, companyId), POSTING_TX_OPTIONS),
+      );
+    }
+    const supplierTaxTreatment = await this.parties.assertActiveSupplier(BigInt(dto.supplierId));
+    const supplierTaxCategory = await ensureSupplierTaxCategory(db, tenantId, supplierTaxTreatment);
+    const lines = await this.resolveInvoiceLines(
+      db,
+      tenantId,
+      companyId,
+      dto,
+      pricesIncludeTax,
+      supplierTaxTreatment,
+      supplierTaxCategory?.id ?? null,
+    );
     await this.assertHeader(db, companyId, dto, lines);
     this.assertReceiptLinksNeedOrder(order, lines);
     if (order) this.assertOrderHeader(order, dto);
@@ -584,6 +816,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
           invoiceDate: new Date(dto.invoiceDate),
           dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
           supplierId: BigInt(dto.supplierId),
+          supplierTaxTreatment,
           supplierInvoiceNo: dto.supplierInvoiceNo ?? null,
           supplierInvoiceDate: dto.supplierInvoiceDate ? new Date(dto.supplierInvoiceDate) : null,
           warehouseId: dto.warehouseId ? BigInt(dto.warehouseId) : null,
@@ -642,7 +875,17 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
     if (dto.consignmentSettlement !== undefined && dto.consignmentSettlement !== inv.consignmentSettlement) {
       throw new DomainError(ErrorCode.VALIDATION, 'The temporary-receipt settlement type cannot be changed');
     }
-    const lines = await this.resolveInvoiceLines(db, tenantId, companyId, headerDto, pricesIncludeTax);
+    const supplierTaxTreatment = await this.parties.assertActiveSupplier(BigInt(dto.supplierId));
+    const supplierTaxCategory = await ensureSupplierTaxCategory(db, tenantId, supplierTaxTreatment);
+    const lines = await this.resolveInvoiceLines(
+      db,
+      tenantId,
+      companyId,
+      headerDto,
+      pricesIncludeTax,
+      supplierTaxTreatment,
+      supplierTaxCategory?.id ?? null,
+    );
     await this.assertHeader(db, companyId, headerDto, lines);
     this.assertReceiptLinksNeedOrder(order, lines);
     if (order) this.assertOrderHeader(order, dto);
@@ -682,6 +925,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
           invoiceDate: new Date(dto.invoiceDate),
           dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
           supplierId: BigInt(dto.supplierId),
+          supplierTaxTreatment,
           supplierInvoiceNo: dto.supplierInvoiceNo ?? null,
           supplierInvoiceDate: dto.supplierInvoiceDate ? new Date(dto.supplierInvoiceDate) : null,
           warehouseId: dto.warehouseId ? BigInt(dto.warehouseId) : null,
@@ -764,6 +1008,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         if (draft.status !== 'DRAFT') {
           throw new DomainError(ErrorCode.CONFLICT, 'Invoice is not a draft');
         }
+        await this.assertCurrentSupplierTaxTreatment(tx, draft);
         if (draft.lines.length === 0) {
           throw new DomainError(ErrorCode.VALIDATION, 'Invoice has no lines');
         }
@@ -973,6 +1218,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         if (draft.status !== 'DRAFT') {
           throw new DomainError(ErrorCode.CONFLICT, 'Invoice is not a draft');
         }
+        await this.assertCurrentSupplierTaxTreatment(tx, draft);
         if (draft.lines.length === 0 || draft.lines.some((line) => line.consignmentSaleId === null)) {
           throw new DomainError(ErrorCode.VALIDATION, 'Every settlement invoice line must reference a temporary-receipt sale');
         }
@@ -1154,6 +1400,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         if (draft.status !== 'DRAFT') {
           throw new DomainError(ErrorCode.CONFLICT, 'Invoice is not a draft');
         }
+        await this.assertCurrentSupplierTaxTreatment(tx, draft);
         if (draft.lines.length === 0) {
           throw new DomainError(ErrorCode.VALIDATION, 'Invoice has no lines');
         }
@@ -1389,6 +1636,8 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
   async bill(orderId: bigint, dto: BillPurchaseOrderDto) {
     const { db } = this.support.tenant();
     const order = await this.orders.forBilling(orderId);
+    const supplierTaxTreatment = await this.parties.assertActiveSupplier(order.supplierId);
+    const supplierTreatmentChanged = order.supplierTaxTreatment !== supplierTaxTreatment;
     const received = await this.goodsNotes.receiptLinesOf(db, { lineIds: dto.lines.map((l) => BigInt(l.grnLineId)) });
     return this.create({
       invoiceDate: dto.invoiceDate,
@@ -1411,7 +1660,7 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
           qty: l.qty,
           unitCost: l.unitCost,
           discountPct: l.discountPct,
-          ...(poLine?.taxCategoryId ? { taxCategoryId: poLine.taxCategoryId.toString() } : {}),
+          ...(!supplierTreatmentChanged && poLine?.taxCategoryId ? { taxCategoryId: poLine.taxCategoryId.toString() } : {}),
           grnLineId: l.grnLineId,
         };
       }),
@@ -1424,23 +1673,60 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
    * per base unit (the order's, never above it), for the «Bill» screen.
    */
   async billable(orderId: bigint) {
-    const { db } = this.support.tenant();
+    const { db, tenantId } = this.support.tenant();
     const order = await this.orders.forBilling(orderId);
+    const supplierTaxTreatment = await this.parties.assertActiveSupplier(order.supplierId);
+    const supplierTreatmentChanged = order.supplierTaxTreatment !== supplierTaxTreatment;
     const pricesIncludeTax = await this.support.pricesIncludeTax(db);
     const received = await this.goodsNotes.receiptLinesOf(db, { orderId });
     const items = await db.item.findMany({
       where: { id: { in: [...new Set([...received.values()].map((r) => r.itemId))] } },
-      select: { id: true, code: true, nameAr: true, nameEn: true },
+      select: {
+        id: true,
+        code: true,
+        nameAr: true,
+        nameEn: true,
+        taxCategoryId: true,
+        taxCategory: { select: { rate: true } },
+      },
     });
     const itemById = new Map(items.map((i) => [i.id, i]));
+    const defaultTax =
+      supplierTreatmentChanged && supplierTaxTreatment === 'STANDARD'
+        ? await db.taxCategory.findFirst({
+            where: { tenantId, isDefault: true, isActive: true },
+            select: { id: true, rate: true },
+          })
+        : null;
+    const systemCategoryCode = supplierTreatmentChanged ? supplierTaxCategoryCode(supplierTaxTreatment) : null;
+    const systemCategory =
+      systemCategoryCode !== null
+        ? await db.taxCategory.findUnique({
+            where: { tenantId_code: { tenantId, code: systemCategoryCode } },
+            select: { id: true },
+          })
+        : null;
     const lines = [...received.values()].map((r) => {
       const poLine = r.poLineId !== null ? order.lines.get(r.poLineId) : undefined;
+      const item = itemById.get(r.itemId)!;
       const unbilled = r.qty.minus(r.billedQty);
+      const itemTaxCategory = item.taxCategoryId !== null ? item.taxCategory : defaultTax;
+      const zeroTax = supplierTreatmentChanged && isZeroTaxSupplier(supplierTaxTreatment);
+      const currentTaxRate = zeroTax
+        ? new Decimal(0)
+        : supplierTreatmentChanged
+          ? (itemTaxCategory?.rate ?? new Decimal(0))
+          : (poLine?.taxRate ?? new Decimal(0));
+      const defaultUnitCost = poLine
+        ? supplierTreatmentChanged
+          ? this.reclassifiedDefaultUnitCost(order, poLine, pricesIncludeTax, currentTaxRate)
+          : this.defaultUnitCost(order, poLine, pricesIncludeTax)
+        : r.unitCost;
       return {
         grnLineId: r.id.toString(),
         grnId: r.noteId.toString(),
         grnDocNo: r.docNo,
-        item: itemById.get(r.itemId)!,
+        item: { id: item.id, code: item.code, nameAr: item.nameAr, nameEn: item.nameEn },
         poLineId: poLine?.id.toString() ?? null,
         poLineNo: poLine?.lineNo ?? null,
         receivedQty: r.qty.toString(),
@@ -1450,10 +1736,16 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         orderUnitPrice: poLine?.unitPrice.toString() ?? null,
         orderDiscountPct: poLine?.discountPct.toString() ?? null,
         orderNetUnitPrice: poLine ? round6(this.orderNetUnitPrice(order, poLine)).toString() : null,
-        defaultUnitCost: poLine ? this.defaultUnitCost(order, poLine, pricesIncludeTax).toString() : r.unitCost.toString(),
+        defaultUnitCost: defaultUnitCost.toString(),
         defaultDiscountPct: poLine?.discountPct.toString() ?? '0',
-        taxCategoryId: poLine?.taxCategoryId?.toString() ?? null,
-        taxRate: poLine?.taxRate.toString() ?? '0',
+        taxCategoryId: supplierTreatmentChanged
+          ? zeroTax
+            ? systemCategory?.id.toString() ?? null
+            : (item.taxCategoryId ?? defaultTax?.id)?.toString() ?? null
+          : poLine?.taxCategoryId?.toString() ?? null,
+        taxRate: supplierTreatmentChanged
+          ? currentTaxRate.toString()
+          : poLine?.taxRate.toString() ?? '0',
       };
     });
     return {
@@ -1719,17 +2011,25 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
     return out;
   }
 
-  /**
-   * The invoice price per base unit an order line suggests: its price per
-   * base unit, on the company's current tax basis, rounded DOWN to 6 dp so
-   * the default is never above the order (ADR-026 §2).
-   */
   private defaultUnitCost(order: { pricesIncludeTax: boolean }, poLine: LockedOrderLine, pricesIncludeTax: boolean): Decimal {
     let price = poLine.unitPrice.div(poLine.factorToBase);
     const factor = poLine.taxRate.div(100).plus(1);
     if (order.pricesIncludeTax && !pricesIncludeTax) price = price.div(factor);
     else if (!order.pricesIncludeTax && pricesIncludeTax) price = price.times(factor);
-    return price.toDecimalPlaces(6, Decimal.ROUND_DOWN);
+    return round6Down(price);
+  }
+
+  /** Rebase a PO line's net unit cost onto the current supplier tax basis. */
+  private reclassifiedDefaultUnitCost(
+    order: { pricesIncludeTax: boolean },
+    poLine: LockedOrderLine,
+    pricesIncludeTax: boolean,
+    invoiceTaxRate: Decimal,
+  ): Decimal {
+    let netUnitCost = poLine.unitPrice.div(poLine.factorToBase);
+    if (order.pricesIncludeTax) netUnitCost = netUnitCost.div(poLine.taxRate.div(100).plus(1));
+    const invoiceUnitCost = pricesIncludeTax ? netUnitCost.times(invoiceTaxRate.div(100).plus(1)) : netUnitCost;
+    return round6Down(invoiceUnitCost);
   }
 
   private totals(lines: ResolvedLine[]) {
@@ -1840,12 +2140,27 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
     }
   }
 
+  private async assertCurrentSupplierTaxTreatment(
+    tx: Prisma.TransactionClient,
+    invoice: { supplierId: bigint; supplierTaxTreatment: SupplierTaxTreatment },
+  ): Promise<void> {
+    const currentTreatment = await this.parties.assertActiveSupplier(invoice.supplierId, tx);
+    if (currentTreatment !== invoice.supplierTaxTreatment) {
+      throw new DomainError(
+        ErrorCode.SUPPLIER_TAX_TREATMENT_CHANGED,
+        'Supplier tax treatment changed; re-save the draft before posting',
+      );
+    }
+  }
+
   private async resolveInvoiceLines(
     db: ReturnType<PrismaService['forTenant']>,
     tenantId: bigint,
     companyId: bigint,
     dto: CreatePurchaseInvoiceDto,
     pricesIncludeTax: boolean,
+    supplierTaxTreatment: SupplierTaxTreatment,
+    supplierTaxCategoryId: bigint | null,
   ): Promise<ResolvedLine[]> {
     if (!dto.consignmentSettlement) {
       if (dto.lines.some((line) => line.consignmentSaleId)) {
@@ -1857,6 +2172,8 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         companyId,
         dto.lines.map((line) => ({ ...line, unitCost: line.unitCost ?? line.unitPrice! })),
         pricesIncludeTax,
+        supplierTaxTreatment,
+        supplierTaxCategoryId,
       );
     }
     if (!dto.warehouseId || dto.paymentType !== 'CREDIT' || dto.purchaseOrderId || dto.receivedGrnId) {
@@ -1907,7 +2224,15 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         unitCost: line.unitPrice,
       };
     });
-    const resolved = await this.resolveLines(db, tenantId, companyId, lines, pricesIncludeTax);
+    const resolved = await this.resolveLines(
+      db,
+      tenantId,
+      companyId,
+      lines,
+      pricesIncludeTax,
+      supplierTaxTreatment,
+      supplierTaxCategoryId,
+    );
     return resolved.map((line, index) => ({
       ...line,
       dto: { ...line.dto, consignmentSaleId: dto.lines[index]!.consignmentSaleId },
@@ -1989,7 +2314,9 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
     tenantId: bigint,
     companyId: bigint,
     dtos: PurchaseInvoiceLineDto[],
-    pricesIncludeTax = false,
+    pricesIncludeTax: boolean,
+    supplierTaxTreatment: SupplierTaxTreatment,
+    supplierTaxCategoryId: bigint | null,
   ): Promise<ResolvedLine[]> {
     if (dtos.some((line) => !line.itemId || !(line.unitCost ?? line.unitPrice))) {
       throw new DomainError(ErrorCode.VALIDATION, 'itemId and unitCost are required for ordinary purchase invoice lines');
@@ -2009,7 +2336,11 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
       : [];
     const unitById = new Map(units.map((u) => [u.id, u]));
 
-    const taxIds = [
+    const zeroTax = isZeroTaxSupplier(supplierTaxTreatment);
+    if (zeroTax && supplierTaxCategoryId === null) {
+      throw new DomainError(ErrorCode.INTERNAL, 'The supplier tax category was not created');
+    }
+    const taxIds = zeroTax ? [] : [
       ...new Set(
         dtos
           .map((l) => l.taxCategoryId ?? itemById.get(BigInt(l.itemId!))?.taxCategoryId?.toString())
@@ -2024,10 +2355,12 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         })
       : [];
     const taxById = new Map(taxes.map((t) => [t.id, t]));
-    const defaultTax = await db.taxCategory.findFirst({
-      where: { tenantId, isDefault: true, isActive: true },
-      select: { id: true, rate: true },
-    });
+    const defaultTax = zeroTax
+      ? null
+      : await db.taxCategory.findFirst({
+          where: { tenantId, isDefault: true, isActive: true },
+          select: { id: true, rate: true },
+        });
 
     const out: ResolvedLine[] = [];
     for (const l of dtos) {
@@ -2046,10 +2379,14 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         factorToBase = iu.factorToBase;
       }
 
-      const taxCategoryId = l.taxCategoryId
-        ? BigInt(l.taxCategoryId)
-        : (item.taxCategoryId ?? defaultTax?.id ?? null);
-      const taxRate = taxCategoryId
+      const taxCategoryId = zeroTax
+        ? supplierTaxCategoryId
+        : l.taxCategoryId
+          ? BigInt(l.taxCategoryId)
+          : (item.taxCategoryId ?? defaultTax?.id ?? null);
+      const taxRate = zeroTax
+        ? new Decimal(0)
+        : taxCategoryId
         ? new Decimal(taxById.get(taxCategoryId)?.rate ?? item.taxCategory?.rate ?? defaultTax?.rate ?? 0)
         : new Decimal(0);
 

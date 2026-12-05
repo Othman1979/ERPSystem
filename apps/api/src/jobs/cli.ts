@@ -24,6 +24,7 @@ import { TenantStatusService } from './tenant-status.service.js';
 import { TenantDbPoolService } from '../platform/tenancy/tenant-db-pool.service.js';
 import { TenantMigrationService } from '../platform/tenancy/tenant-migration.service.js';
 import { TenantProvisioningService } from '../platform/tenancy/tenant-provisioning.service.js';
+import { NotificationSendService } from './notification-send.service.js';
 
 /**
  * One-shot job runner: `node dist/jobs/cli.js <job> [args]`.
@@ -115,6 +116,7 @@ const JOBS: Record<string, Job> = {
   },
   backup: { module: JobsModule, cron: true, run: (app) => app.get(BackupService).run() },
   'error-digest': { module: JobsModule, cron: true, run: (app) => app.get(ErrorDigestService).run() },
+  'notify-send': { module: JobsModule, cron: true, run: (app) => app.get(NotificationSendService).run() },
   'stock-verify': { module: StockVerifyJobsModule, cron: true, run: (app) => app.get(StockVerifyService).run() },
   'backup-verify': {
     module: JobsModule,

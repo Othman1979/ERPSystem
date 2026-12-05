@@ -15,6 +15,7 @@ export interface RequestContext {
   membershipId?: bigint;
   roleCode?: string;
   permissions?: ReadonlySet<string>;
+  modules?: ReadonlySet<'INVENTORY' | 'TRADE' | 'PAYROLL'>;
   /** Set by IdempotencyInterceptor for the request holding the reservation. */
   idempotencyKeyId?: bigint;
   /** Company of this request (X-Company-Id or the first allowed), set by CompanyGuard (ADR-040). */

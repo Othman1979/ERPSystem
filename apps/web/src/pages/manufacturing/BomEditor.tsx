@@ -100,7 +100,7 @@ export function BomEditor({
     const res = await bomsControllerCreate(bomCreateBody(form));
     return res.data.id;
   };
-  const onError = (err: unknown) => apiMessage.error(apiErrorText(t, err));
+  const onError = (err: unknown) => void apiMessage.error(apiErrorText(t, err));
   const done = (id: string) => {
     void invalidateManufacturing(queryClient);
     onSaved(id);

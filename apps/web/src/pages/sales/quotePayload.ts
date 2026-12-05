@@ -5,6 +5,7 @@ import { salesLineBodies, type SalesFormLine } from './salesLines';
 /** The quote form's fields as the user left them. Dates are 'YYYY-MM-DD'. */
 export interface SalesQuoteForm {
   customerId: string;
+  priceListId?: string;
   /** Optional: when the quote is converted without one, the screen asks for the order's warehouse. */
   warehouseId?: string;
   costCenterId?: string;
@@ -41,6 +42,7 @@ export function salesQuoteBody(form: SalesQuoteForm): CreateSalesQuoteDto {
     quoteDate: form.quoteDate,
     validUntil: form.validUntil ?? null,
     customerId: form.customerId,
+    ...(form.priceListId ? { priceListId: form.priceListId } : {}),
     ...(form.warehouseId ? { warehouseId: form.warehouseId } : {}),
     ...(form.costCenterId ? { costCenterId: form.costCenterId } : {}),
     ...(description ? { description } : {}),

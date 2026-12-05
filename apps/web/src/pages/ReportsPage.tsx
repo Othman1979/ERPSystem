@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { PrinterOutlined } from '@ant-design/icons';
-import { Button, Card, Select, Switch, Table, Tabs, Tag, type TabsProps } from 'antd';
+import { Button, Card, Select, Switch, Table, Tag, type TabsProps } from 'antd';
 import { DatePicker } from '../components/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import {
@@ -15,6 +15,7 @@ import {
   type TrialBalanceRowDto,
 } from '@erp/api-client';
 import { PageHeader } from '../components/PageHeader';
+import { ModuleNotEnabled } from '../components/ModuleNotEnabled';
 import { tableLocale } from '../components/QueryState';
 import { ReportCriteria, WinField } from '../components/WinForm';
 import { LoadMore } from '../components/LoadMore';
@@ -30,6 +31,7 @@ import { ItemBalancesTab } from './reports/ItemBalancesTab';
 import { LedgerTable, sideCell, type LedgerLine, type LedgerSummary } from './reports/LedgerTable';
 import { TaxSummaryTab } from './reports/TaxSummaryTab';
 import { TradeSummaryTab } from './reports/TradeSummaryTab';
+import { PriceListsReportTab } from './reports/PriceListsReportTab';
 import { ExportButtons } from '../components/ExportButtons';
 import { formatMoney } from '../format/number';
 import { useAccounts } from '../hooks/useAccounts';
@@ -51,7 +53,7 @@ const TB_COLUMNS = [
 
 /** Lines per "load more" page of a statement (ADR-022 §4). */
 const STATEMENT_PAGE_LIMIT = 100;
-const REPORT_TAB_KEYS = ['tb', 'is', 'bs', 'cf', 'gl', 'statement', 'cc', 'items', 'aging', 'tax', 'sales', 'purchases'] as const;
+const REPORT_TAB_KEYS = ['tb', 'is', 'bs', 'cf', 'gl', 'statement', 'cc', 'items', 'aging', 'tax', 'sales', 'price-lists', 'purchases'] as const;
 
 /**
  * Company-wide reports (ADR-003 §13–§14): only for a member with access to every
@@ -60,7 +62,7 @@ const REPORT_TAB_KEYS = ['tb', 'is', 'bs', 'cf', 'gl', 'statement', 'cc', 'items
  */
 export function ReportsPage() {
   const { t } = useTranslation();
-  const { allBranches } = useAuth();
+  const { allBranches, hasModule } = useAuth();
   // ?tab=sales&from&to&groupBy (dashboard links) opens a report with those filters.
   const [searchParams, setSearchParams] = useSearchParams();
   const linkFilters = {
@@ -70,10 +72,10 @@ export function ReportsPage() {
   };
   const [from, setFrom] = useState<Dayjs | null>(null);
   const [to, setTo] = useState<Dayjs | null>(null);
-  // ?tab=gl&accountId= (account statement shortcuts on accounts and cash boxes).
+  // ?tab=gl&accountId= (account statement shortcut on the accounts list).
   const urlAccountId = searchParams.get('accountId') ?? undefined;
   const [accountId, setAccountId] = useState<string | undefined>(urlAccountId);
-  const [tab, setTab] = useUrlTab(REPORT_TAB_KEYS, allBranches ? 'tb' : 'statement');
+  const [tab] = useUrlTab(REPORT_TAB_KEYS, allBranches ? 'tb' : 'statement');
   useEffect(() => {
     if (urlAccountId) setAccountId(urlAccountId);
   }, [urlAccountId]);
@@ -420,7 +422,7 @@ export function ReportsPage() {
     {
       key: 'items',
       label: t('reports.itemBalances'),
-      children: <ItemBalancesTab range={range} dateFilters={dateFilters} printButton={printButton} />,
+      children: hasModule('INVENTORY') ? <ItemBalancesTab range={range} dateFilters={dateFilters} printButton={printButton} /> : <ModuleNotEnabled />,
     },
     {
       key: 'aging',
@@ -431,35 +433,43 @@ export function ReportsPage() {
     {
       key: 'sales',
       label: t('reports.salesSummary'),
-      children: (
+      children: hasModule('TRADE') ? (
         <TradeSummaryTab
           kind="sales"
           initial={searchParams.get('tab') === 'sales' ? linkFilters : undefined}
         />
+      ) : (
+        <ModuleNotEnabled />
       ),
     },
+    ...(hasModule('TRADE')
+      ? [{ key: 'price-lists', label: t('reports.priceLists'), children: <PriceListsReportTab /> }]
+      : []),
     {
       key: 'purchases',
       label: t('reports.purchasesSummary'),
-      children: (
+      children: hasModule('TRADE') ? (
         <TradeSummaryTab
           kind="purchases"
           initial={searchParams.get('tab') === 'purchases' ? linkFilters : undefined}
         />
+      ) : (
+        <ModuleNotEnabled />
       ),
     },
   ];
 
   // A branch-scoped member sees only the branch reports; a hidden or unknown
   // tab (e.g. ?tab=gl from a shortcut) falls back to the first visible one.
-  const visibleTabs = (allTabs ?? []).filter((item) => isReportTabAvailable(String(item.key), allBranches));
-  const activeTab = visibleTabs.some((item) => item.key === tab) ? tab : String(visibleTabs[0]?.key ?? 'statement');
+  const visibleReports = (allTabs ?? []).filter((item) => isReportTabAvailable(String(item.key), allBranches));
+  const activeReport =
+    visibleReports.find((item) => item.key === tab) ?? visibleReports[0];
 
   return (
     <div>
-      <PageHeader title={t('reports.title')} />
+      <PageHeader title={String(activeReport?.label ?? t('reports.title'))} />
       <Card>
-        <Tabs activeKey={activeTab} onChange={setTab} items={visibleTabs} />
+        {activeReport?.children && <Fragment key={activeReport.key}>{activeReport.children}</Fragment>}
         {!allBranches && (
           <div className="report-meta">
             <span>{t('reports.branchScopedNote')}</span>

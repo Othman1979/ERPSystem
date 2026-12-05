@@ -17,7 +17,6 @@ import { formatDate } from '../format/date';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   catalogControllerListItems,
   goodsNotesControllerPost,
   issueRequestsControllerApprove,
@@ -49,6 +48,7 @@ import { focusFirstGridCell, focusNamedField } from '../components/GridSelect';
 import { ItemLinesGrid, emptyItemLine, type ItemLineDraft } from '../components/ItemLinesGrid';
 import { ListToolbar } from '../components/ListToolbar';
 import { PageHeader } from '../components/PageHeader';
+import { EditRowButton } from '../components/EditRowButton';
 import { tableLocale } from '../components/QueryState';
 import { StatusTag, type StatusTone } from '../components/StatusTag';
 import { useNewFromUrl } from '../useNewFromUrl';
@@ -72,6 +72,7 @@ import {
   type IssueRequestLineInput,
   type IssueRowInput,
 } from './procurement/issueRequestPayload';
+import { apiErrorText } from '../api/errors';
 
 // ------------------------------------------------------------------ helpers
 
@@ -172,10 +173,8 @@ export function IssueRequestsPage() {
   const request = detail.data;
 
   const onError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
 
   // One mutation for the state changes on a submitted or approved request. Each user action
@@ -275,6 +274,16 @@ export function IssueRequestsPage() {
       dataIndex: 'status',
       width: 140,
       render: (v: IssueRequestStatus) => <StatusLabel status={v} />,
+    },
+    {
+      title: t('common.actions'),
+      key: 'actions',
+      width: 72,
+      render: (_: unknown, row: IssueRequestListItemDto) => (
+        <span onClick={(e) => e.stopPropagation()}>
+          {row.status === 'DRAFT' && canManage && <EditRowButton onClick={() => openRequest(row.id)} />}
+        </span>
+      ),
     },
   ];
 
@@ -436,10 +445,8 @@ function IssueRequestEditor({
   }
 
   const onError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
 
   const form = () => ({
@@ -480,7 +487,7 @@ function IssueRequestEditor({
       const id = await persist();
       await issueRequestsControllerSubmit(id, { headers: idemHeaders() });
     },
-    onSuccess: () => apiMessage.success(t('procurement.submitted')),
+    onSuccess: () => void apiMessage.success(t('procurement.submitted')),
     onError,
     onSettled: () => invalidateIssueRequests(queryClient),
   });
@@ -816,10 +823,8 @@ function IssueDialog({ request, onClose }: { request: IssueRequestDetailDto; onC
   const body = issueFromRequestBody(noteDate.format('YYYY-MM-DD'), rows);
 
   const onError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
 
   const create = useMutation({

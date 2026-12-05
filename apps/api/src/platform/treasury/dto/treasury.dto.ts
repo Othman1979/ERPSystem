@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
@@ -23,10 +23,10 @@ const PARTY_TYPES = ['CUSTOMER', 'SUPPLIER'] as const;
 const DOC_TYPES = ['SALES_INVOICE', 'PURCHASE_INVOICE'] as const;
 
 export class CreateCashBoxDto {
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(50)
-  code!: string;
+  code?: string;
 
   @IsString()
   @MinLength(1)
@@ -330,11 +330,7 @@ export class ReverseVoucherDto {
   description?: string;
 }
 
-/**
- * Direct edit of a posted receipt or payment (ADR-039). The party stays; a
- * cheque voucher keeps its cheques account.
- */
-export class AmendVoucherDto {
+export class UpdateVoucherDto {
   @IsDateString()
   voucherDate!: string;
 
@@ -367,6 +363,14 @@ export class AmendVoucherDto {
   @IsString()
   @MaxLength(500)
   description?: string;
+}
+
+export class UnpostVoucherDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  reason!: string;
 }
 
 export class CreateCashTransferDto {

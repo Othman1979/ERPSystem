@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { invalidateStock, STOCK_QUERY_KEYS } from './stockQueries';
+import { invalidateStock, invalidateStockDocument, STOCK_QUERY_KEYS } from './stockQueries';
 
 // Every source file in the web app, as raw text (resolved by Vite at test time).
 const sources = import.meta.glob<string>(['./**/*.{ts,tsx}', '!./**/*.spec.{ts,tsx}'], {
@@ -57,6 +57,23 @@ describe('invalidateStock', () => {
 
     for (const k of stock) expect({ key: k, invalidated: invalidated(k) }).toEqual({ key: k, invalidated: true });
     for (const k of other) expect({ key: k, invalidated: invalidated(k) }).toEqual({ key: k, invalidated: false });
+  });
+
+  it('invalidates return detail caches after a return save', () => {
+    const keys = [
+      ['sales-returns', 'list'],
+      ['sales-return', 'return-1'],
+      ['sales-invoices', 'list'],
+      ['purchase-returns', 'list'],
+      ['purchase-return', 'return-1'],
+      ['purchase-invoices', 'list'],
+    ];
+    keys.forEach(seed);
+
+    invalidateStockDocument(client, 'salesReturn');
+    invalidateStockDocument(client, 'purchaseReturn');
+
+    for (const key of keys) expect(invalidated(key)).toBe(true);
   });
 
   it('targets only keys some screen caches under', () => {

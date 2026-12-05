@@ -7,6 +7,7 @@ const ymd = (d: Date | string | null | undefined) => (d ? new Date(d).toISOStrin
 
 interface VoucherLike {
   amount: Dec;
+  status: 'DRAFT' | 'POSTED';
   partyType: 'CUSTOMER' | 'SUPPLIER' | null;
   party: { code: string; nameAr: string; nameEn: string | null } | null;
   cashAccount: { code: string; nameAr: string } | null;
@@ -33,7 +34,7 @@ export function voucherPrint(
   return {
     title: receipt ? t(lang, 'سند قبض', 'Receipt voucher') : t(lang, 'سند صرف', 'Payment voucher'),
     docNo: no ?? null,
-    status: 'POSTED',
+    status: v.status,
     banner: v.reversedAt ? t(lang, `معكوس بتاريخ ${ymd(v.reversedAt)}`, `Reversed on ${ymd(v.reversedAt)}`) : null,
     fields: [
       {

@@ -14,6 +14,11 @@ export function round6(value: Decimal.Value): Decimal {
   return new Decimal(value).toDecimalPlaces(6, Decimal.ROUND_HALF_UP);
 }
 
+/** Round down to 6 decimal places (unit-cost suggestions must not exceed their reference). */
+export function round6Down(value: Decimal.Value): Decimal {
+  return new Decimal(value).toDecimalPlaces(6, Decimal.ROUND_DOWN);
+}
+
 /** Sum decimals without float drift. */
 export function sum(values: Iterable<Decimal.Value>): Decimal {
   let acc = new Decimal(0);

@@ -147,7 +147,62 @@ describe('Phase 3 — journal engine (erp_test)', () => {
       .set(auth(token))
       .set(idem());
     expect(post.status).toBe(409);
-    expect(post.body.error.code).toBe('PERIOD_CLOSED');
+    expect(post.body.error.code).toBe('FISCAL_PERIOD_MISSING');
+    expect(post.body.error.details.date).toBe('2030-01-15');
+  });
+
+  it('creates a fiscal year after signup and then posts a previously blocked balanced draft', async () => {
+    const reg = await api()
+      .post('/api/v1/auth/register')
+      .send({
+        tenantName: `No fiscal year ${RUN}`,
+        ownerName: 'Owner',
+        email: `no-fiscal-${RUN}@test.dev`,
+        password: PASS,
+      });
+    expect(reg.status).toBe(201);
+    const noYearToken = reg.body.accessToken as string;
+    const fiscalYears = await api().get('/api/v1/fiscal-years').set(auth(noYearToken));
+    expect(fiscalYears.status).toBe(200);
+    expect(fiscalYears.body).toEqual([]);
+    const accounts = await api().get('/api/v1/accounts').set(auth(noYearToken));
+    expect(accounts.status).toBe(200);
+    const accountId = (code: string) => (accounts.body as Account[]).find((account) => account.code === code)!.id;
+
+    const draft = await api()
+      .post('/api/v1/journal-entries')
+      .set(auth(noYearToken))
+      .send({
+        entryDate: '2035-04-12',
+        description: 'No fiscal year',
+        lines: [
+          { accountId: accountId('5204'), debit: '10.000' },
+          { accountId: accountId('1101'), credit: '10.000' },
+        ],
+      });
+    expect(draft.status).toBe(201);
+    expect(draft.body.status).toBe('DRAFT');
+    const blocked = await api()
+      .post(`/api/v1/journal-entries/${draft.body.id}/post`)
+      .set(auth(noYearToken))
+      .set(idem());
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error).toMatchObject({
+      code: 'FISCAL_PERIOD_MISSING',
+      details: { date: '2035-04-12' },
+    });
+
+    const year = await api()
+      .post('/api/v1/fiscal-years')
+      .set(auth(noYearToken))
+      .send({ code: '2035', startDate: '2035-01-01', endDate: '2035-12-31' });
+    expect(year.status).toBe(201);
+    const posted = await api()
+      .post(`/api/v1/journal-entries/${draft.body.id}/post`)
+      .set(auth(noYearToken))
+      .set(idem());
+    expect(posted.status).toBe(201);
+    expect(posted.body.status).toBe('POSTED');
   });
 
   it('rejects posting to a closed period', async () => {

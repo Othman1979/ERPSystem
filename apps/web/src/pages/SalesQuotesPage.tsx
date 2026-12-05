@@ -17,12 +17,13 @@ import {
 import { DatePicker } from '../components/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
 import { formatDate } from '../format/date';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import {
   catalogControllerListItems,
   partiesControllerList,
+  settingsControllerListTaxCategories,
   salesCycleControllerAcceptQuote,
   salesCycleControllerCancelQuote,
   salesCycleControllerConvertQuote,
@@ -41,6 +42,7 @@ import {
   type SalesCycleQuoteDetailDto,
   type SalesCycleQuoteLineViewDto,
   type SalesCycleQuoteListItemDto,
+  type CustomerTaxTreatment,
   type SalesQuoteStatus,
 } from '@erp/api-client';
 import { useAuth } from '../auth/AuthContext';
@@ -53,6 +55,7 @@ import { GridSelect, focusNamedField } from '../components/GridSelect';
 import { ListToolbar } from '../components/ListToolbar';
 import { PageHeader } from '../components/PageHeader';
 import { ResponsiveTable } from '../components/ResponsiveTable';
+import { EditRowButton } from '../components/EditRowButton';
 import { PrintPdfButton } from '../components/PrintPdfButton';
 import { ReasonModal } from '../components/ReasonModal';
 import { PICKER_PAGE_SIZE, RemoteSelect } from '../components/RemoteSelect';
@@ -68,10 +71,15 @@ import { amountCell, qtyCell, unitCostCell } from '../format/cells';
 import { invalidateSalesCycle, salesCycleKeys } from './sales/cycleQueryKeys';
 import { apiErrorText as errorText } from '../components/ExportButtons';
 import { CustomerFilter } from './sales/CustomerFilter';
+import { defaultSalesUnitPrice, redefaultSalesPrices, repriceSalesLinesByList, rememberSalesPriceSuggestion, salesPriceKey, type SalesPriceItem } from './sales/customerPricing';
+import { useCustomerTaxTreatment } from './sales/useCustomerTaxTreatment';
 import { SalesLinesGrid, type SalesLineDraft } from './sales/SalesLinesGrid';
 import { convertQuoteBody, defaultValidUntil, isQuoteExpired, salesQuoteBody } from './sales/quotePayload';
 import { missingSalesPriceLines } from './sales/salesLines';
 import { EnterNav } from '../components/EnterNav';
+import { SalesPriceHint, SalesPriceHintsProvider } from '../components/SalesPriceHints';
+import { useSalesPriceListSelection } from './sales/useSalesPriceListSelection';
+import { useSalesPriceListPrices } from './sales/useSalesPriceListPrices';
 
 // ------------------------------------------------------------------ types
 
@@ -79,7 +87,7 @@ import { EnterNav } from '../components/EnterNav';
 type Screen = { kind: 'list' } | { kind: 'new' } | { kind: 'quote'; id: string };
 
 /** An item as the item picker holds it: a search result, or a line of a saved quote. */
-type ItemRow = Pick<ItemListItemDto, 'id' | 'code' | 'nameAr' | 'nameEn' | 'itemKind' | 'salePrice'>;
+type ItemRow = Pick<ItemListItemDto, 'id' | 'code' | 'nameAr' | 'nameEn' | 'itemKind' | 'salePrice' | 'taxCategoryId'> & { baseUnitId?: string };
 
 const STATUSES: SalesQuoteStatus[] = ['DRAFT', 'SENT', 'ACCEPTED', 'REJECTED', 'CANCELLED'];
 
@@ -209,6 +217,18 @@ function QuotesList({ onOpen, onNew }: { onOpen: (id: string) => void; onNew: ()
       align: 'right' as const,
       render: amountCell,
     },
+    {
+      title: t('common.actions'),
+      key: 'actions',
+      width: 72,
+      render: (_: unknown, quote: SalesCycleQuoteListItemDto) => (
+        <span onClick={(e) => e.stopPropagation()}>
+          {quote.status === 'DRAFT' && can(PERMISSIONS.SALES_MANAGE) && (
+            <EditRowButton onClick={() => onOpen(quote.id)} />
+          )}
+        </span>
+      ),
+    },
   ];
 
   return (
@@ -264,6 +284,10 @@ function QuotesList({ onOpen, onNew }: { onOpen: (id: string) => void; onNew: ()
           amount: (quote) => amountCell(quote.grandTotal),
           status: (quote) => <QuoteStatusTag status={quote.status} />,
           meta: (quote) => (quote.validUntil ? [<span>{t('salesCycle.validUntil')}: {formatDate(quote.validUntil)}</span>] : []),
+          actions: (quote) =>
+            quote.status === 'DRAFT' && can(PERMISSIONS.SALES_MANAGE) ? (
+              <EditRowButton onClick={() => onOpen(quote.id)} />
+            ) : null,
         }}
       />
     </div>
@@ -325,6 +349,9 @@ function QuoteEditor({
 
   const [quoteDate, setQuoteDate] = useState<Dayjs>(quote ? dayjs(quote.quoteDate) : dayjs());
   const [customerId, setCustomerId] = useState<string | undefined>(quote?.customerId);
+  const priceList = useSalesPriceListSelection(quote?.priceListId, customerId);
+  const customerTaxTreatment = useCustomerTaxTreatment(customerId);
+  const taxTreatment = customerTaxTreatment ?? 'STANDARD';
   const [warehouseId, setWarehouseId] = useState<string | undefined>(quote?.warehouseId ?? undefined);
   const [costCenterId, setCostCenterId] = useState<string | undefined>(quote?.costCenterId ?? undefined);
   const [validUntil, setValidUntil] = useState<Dayjs | null>(quote?.validUntil ? dayjs(quote.validUntil) : null);
@@ -354,6 +381,7 @@ function QuoteEditor({
       : [{ key: 1 }, { key: 2 }],
   );
   const lineSeq = useRef(lines.length);
+  const resolvedPrices = useSalesPriceListPrices(priceList.priceListId, priceList.selected?.isActive ?? false, lines);
 
   // Items are searched on the server; the lines' own items stay labelled.
   const items = useRemoteOptions<ItemRow>({
@@ -363,6 +391,39 @@ function QuoteEditor({
         (r) => r.data.items,
       ),
   });
+  const taxCategories = useQuery({
+    queryKey: ['tax-categories'],
+    queryFn: ({ signal }) => settingsControllerListTaxCategories({ signal }).then((r) => r.data),
+  });
+  const taxRateById = useMemo(
+    () => new Map((taxCategories.data ?? []).map((tax) => [tax.id, tax.rate])),
+    [taxCategories.data],
+  );
+  const defaultTaxId = taxCategories.data?.find((tax) => tax.isDefault)?.id;
+  const pricesIncludeTax = quote?.pricesIncludeTax ?? company.data?.pricesIncludeTax ?? false;
+  const taxRateFor = (item: SalesPriceItem) =>
+    taxRateById.get(item.taxCategoryId ?? '') ?? taxRateById.get(defaultTaxId ?? '') ?? '0';
+  const previousTreatment = useRef<CustomerTaxTreatment>(quote?.taxTreatment ?? 'STANDARD');
+  useEffect(() => {
+    previousTreatment.current = quote?.taxTreatment ?? 'STANDARD';
+  }, [quote?.id, quote?.taxTreatment]);
+  useEffect(() => {
+    if (!customerTaxTreatment) return;
+    if (previousTreatment.current && previousTreatment.current !== customerTaxTreatment) {
+      const previous = previousTreatment.current;
+      setLines((current) =>
+        redefaultSalesPrices(
+          current,
+          previous,
+          customerTaxTreatment,
+          pricesIncludeTax,
+          (itemId) => items.byId(itemId),
+          taxRateFor,
+        ),
+      );
+    }
+    previousTreatment.current = customerTaxTreatment;
+  }, [customerTaxTreatment, items, pricesIncludeTax, taxRateById, defaultTaxId, taxRateFor]);
   const { remember: rememberItems } = items;
   useEffect(() => {
     rememberItems(
@@ -373,16 +434,43 @@ function QuoteEditor({
           nameAr: l.item.nameAr,
           nameEn: l.item.nameEn,
           itemKind: l.item.itemKind,
-          salePrice: null,
+          salePrice: l.item.salePrice ?? null,
+          taxCategoryId: l.taxCategoryId,
         }),
       ),
     );
   }, [quote, rememberItems]);
   const itemOptions = items.withSelected(lines.map((l) => l.itemId)).map((row) => ({ value: row.id, label: codeAndName(row) }));
+  const priceOf = useCallback((itemId: string, itemUnitId?: string) => {
+    const item = items.byId(itemId);
+    const mapped = resolvedPrices.prices.get(itemId);
+    const price = mapped ? mapped.get(itemUnitId ?? '') : item?.salePrice;
+    return item
+      ? defaultSalesUnitPrice({ ...item, salePrice: price }, taxTreatment, pricesIncludeTax, taxRateFor(item))
+      : undefined;
+  }, [items.byId, resolvedPrices.prices, taxTreatment, pricesIncludeTax, taxRateById, defaultTaxId]);
+  const linesRef = useRef(lines);
+  linesRef.current = lines;
+  const previousSuggestedPrices = useRef(new Map<string, string | undefined>());
+  const rememberPriceSuggestion = useCallback((itemId: string, itemUnitId: string | undefined, price: string) => {
+    rememberSalesPriceSuggestion(previousSuggestedPrices.current, itemId, itemUnitId, price);
+  }, []);
+  useEffect(() => {
+    if (resolvedPrices.isLoading || !priceList.selected?.isActive) return;
+    const suggestedPrices = new Map(
+      linesRef.current.flatMap((line) =>
+        line.itemId ? [[salesPriceKey(line.itemId, line.itemUnitId), priceOf(line.itemId, line.itemUnitId)] as const] : [],
+      ),
+    );
+    const previous = previousSuggestedPrices.current;
+    setLines((current) => repriceSalesLinesByList(current, previous, suggestedPrices));
+    previousSuggestedPrices.current = suggestedPrices;
+  }, [priceList.priceListId, priceList.selected?.isActive, resolvedPrices.isLoading, resolvedPrices.prices, taxTreatment, pricesIncludeTax, taxRateById, defaultTaxId, priceOf]);
 
   const persist = async (): Promise<string> => {
     const body = salesQuoteBody({
       customerId: customerId!,
+      priceListId: priceList.priceListId,
       warehouseId,
       costCenterId,
       quoteDate: quoteDate.format('YYYY-MM-DD'),
@@ -394,7 +482,7 @@ function QuoteEditor({
     return res.data.id;
   };
 
-  const onError = (err: unknown) => apiMessage.error(errorText(t, err));
+  const onError = (err: unknown) => void apiMessage.error(errorText(t, err));
   const save = useMutation({
     mutationFn: persist,
     onSuccess: (id) => {
@@ -533,6 +621,16 @@ function QuoteEditor({
               onChange={(v: string | undefined) => setWarehouseId(v)}
             />
           </DocField>
+          <DocField label={t('sales.priceList')}>
+            <Select
+              value={priceList.priceListId}
+              onChange={(id) => priceList.setPriceListId(id)}
+              options={priceList.lists.map((row) => ({
+                value: row.id,
+                label: `${row.code} — ${displayName(row)}${row.isActive ? '' : ` (${t('common.inactive')})`}`,
+              }))}
+            />
+          </DocField>
           <DocField label={t('salesCycle.quoteDate')} required>
             <DatePicker value={quoteDate} onChange={(d) => d && setQuoteDate(d)} />
           </DocField>
@@ -549,19 +647,39 @@ function QuoteEditor({
           </DocField>
         </DocFields>
 
-        <SalesLinesGrid
-          lines={lines}
-          onChange={setLines}
-          itemOptions={itemOptions}
-          onItemSearch={items.onSearch}
-          priceOf={(itemId) => items.byId(itemId)?.salePrice ?? undefined}
-          nextKey={() => {
-            lineSeq.current += 1;
-            return lineSeq.current;
-          }}
-          lineError={tried && missing.lines ? t('common.requiredField') : undefined}
-          priceGaps={new Set(tried ? priceGaps : [])}
-        />
+        {customerTaxTreatment && customerTaxTreatment !== 'STANDARD' && (
+          <Alert
+            type="info"
+            showIcon
+            message={t('sales.customerTaxTreatmentZeroRated', {
+              treatment: t(`parties.taxTreatment_${customerTaxTreatment}`),
+            })}
+          />
+        )}
+        <SalesPriceHintsProvider lines={lines} customerId={customerId}>
+          <SalesLinesGrid
+            lines={lines}
+            onChange={setLines}
+            itemOptions={itemOptions}
+            onItemSearch={items.onSearch}
+            priceOf={priceOf}
+            onPriceSuggested={rememberPriceSuggestion}
+            nextKey={() => {
+              lineSeq.current += 1;
+              return lineSeq.current;
+            }}
+            lineError={tried && missing.lines ? t('common.requiredField') : undefined}
+            priceGaps={new Set(tried ? priceGaps : [])}
+            renderAfterLine={(line) => (
+              <SalesPriceHint
+                itemId={line.itemId}
+                itemUnitId={line.itemUnitId}
+                customerId={customerId}
+                pricesIncludeTax={pricesIncludeTax}
+              />
+            )}
+          />
+        </SalesPriceHintsProvider>
 
         {cancelOpen && (
           <ReasonModal
@@ -598,7 +716,7 @@ function QuoteView({ quote, onBack, onOpen }: { quote: SalesCycleQuoteDetailDto;
     enabled: convertOpen,
   });
 
-  const onError = (err: unknown) => apiMessage.error(errorText(t, err));
+  const onError = (err: unknown) => void apiMessage.error(errorText(t, err));
   const refresh = () => void invalidateSalesCycle(queryClient);
 
   const accept = useMutation({

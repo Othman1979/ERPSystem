@@ -28,6 +28,9 @@ export const envSchema = z.object({
   TENANT_DB_POOL_TARGET: z.coerce.number().int().positive().default(3),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
+  BREVO_API_KEY: z.string().default(''),
+  NOTIFY_FROM_EMAIL: z.union([z.literal(''), z.string().email().max(254)]).default(''),
+  NOTIFY_FROM_NAME: z.string().default('ERP Cloud'),
   JWT_ACCESS_SECRET: z.string().min(16),
   ACCESS_TOKEN_TTL: z.string().default('15m'),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
@@ -52,6 +55,7 @@ export const envSchema = z.object({
   TRUST_PROXY: z.string().default('loopback'),
   // Subscriptions (Phase 9, ADR-009): trial length at registration, grace after
   // a paid period ends, data kept after cancellation (never deleted automatically).
+  SIGNUP_APPROVAL: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
   TRIAL_DAYS: z.coerce.number().int().min(1).max(365).default(14),
   GRACE_DAYS: z.coerce.number().int().min(0).max(90).default(7),
   RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),

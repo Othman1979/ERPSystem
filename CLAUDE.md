@@ -4,7 +4,7 @@
 المطور: شخص واحد. أنت تعمل كمساعده في التنفيذ.
 
 **المرجع الكامل:** `docs/BUILD_PLAN.md`. اقرأ الأقسام المتعلقة بالمرحلة الحالية قبل أي عمل.
-**المرحلة الحالية:** المرحلة 32، الاستلام المؤقت (`docs/phase-reports/phase-32.md`؛ [ADR-047](docs/decisions/ADR-047-phase30-consignment.md)). المرحلتان 30 و31 ملغيتان؛ المراحل السابقة المنجزة موثقة في تقاريرها.
+**المرحلة الحالية:** المرحلة 41، لوائح أسعار البيع (`docs/phase-reports/phase-41.md`؛ [ADR-057](docs/decisions/ADR-057-price-lists.md)). المرحلتان 30 و31 ملغيتان؛ المراحل السابقة المنجزة موثقة في تقاريرها.
 
 ---
 
@@ -65,6 +65,7 @@ pnpm --filter api job:db-pool-fill [--count n] # يدوي: تعبئة مخزون
 pnpm --filter api job:db-pool-status # يدوي: عدد القواعد المتاحة والمطالب بها والمتأخرة
 pnpm --filter api job:migrate-all [--tenant id] # نشر isolated: ترحيل التحكم ثم قواعد المستأجرين المتأخرة
 pnpm --filter api job:provision-resume # Cron: استكمال تهيئة المستأجرين المتوقفة بعد دقيقتين
+pnpm --filter api job:notify-send # Cron كل دقيقة: إرسال إشعارات المنصة (ADR-053)
 pnpm --filter api ledger:check               # يدوي، للقراءة فقط: بيانات تخالف قواعد ADR-014؛ قبل migrate deploy
 ```
 
@@ -111,7 +112,7 @@ docs/         الخطة، القرارات، تقارير المراحل
 
 ### البيانات المرحّلة
 - لا `update` ولا `delete` على مستند أو قيد أو حركة بحالة `POSTED`. التصحيح بالعكس فقط.
-  **الاستثناء الوحيد (ADR-039):** القيد اليدوي وسند القبض والصرف (مع شيكه) يُعدَّل مباشرة عبر `PostingService.amendEntry` والفترتان مفتوحتان، بضوابط ADR-039 وسجل تدقيق.
+  **الاستثناء الوحيد (ADR-054):** القيد اليدوي وسندا القبض والصرف يمكن فك ترحيلها صراحةً إلى مسودة مع سبب وسجل تدقيق؛ لا تعديل مباشر لحالة `POSTED`. تُعدّل المسودة ثم يعاد ترحيلها، وتُصحح الفواتير بالمرتجعات.
 - لا أرقام حسابات ثابتة في الكود. استخدم `account_mappings` عبر `AccountMappingService`.
 - `stock_balances` و`item_costs` إسقاطات؛ `stock_movements` هو مصدر الحقيقة.
 
@@ -127,7 +128,7 @@ docs/         الخطة، القرارات، تقارير المراحل
 - TypeScript strict. لا `any` إلا مع تعليق مبرر.
 - قاعدة البيانات `snake_case` عبر `@map` و`@@map`. الكود `camelCase` و`PascalCase`.
 - الأسماء المترجمة: `nameAr` و`nameEn`.
-- الأخطاء: ارمِ `DomainError` بكود من enum `ErrorCode` (مثل `STOCK_INSUFFICIENT`, `BACKDATED_STOCK_POSTING`, `PERIOD_CLOSED`, `UNBALANCED_ENTRY`). الفلتر العام يحولها إلى صيغة الخطأ الموحدة. أضف ترجمة كل كود جديد في الويب (`ar` و`en`).
+- الأخطاء: ارمِ `DomainError` بكود من enum `ErrorCode` (مثل `STOCK_INSUFFICIENT`, `BACKDATED_STOCK_POSTING`, `FISCAL_PERIOD_MISSING`, `PERIOD_CLOSED`, `UNBALANCED_ENTRY`). الفلتر العام يحولها إلى صيغة الخطأ الموحدة. أضف ترجمة كل كود جديد في الويب (`ar` و`en`).
 - Controllers رفيعة؛ المنطق في Services.
 - الواجهة: نصوص المستخدم كلها عبر i18n، لا نصوص عربية أو إنجليزية مكتوبة مباشرة في المكونات.
 - الواجهة تستخدم `packages/api-client` فقط للاتصال بالـ API.

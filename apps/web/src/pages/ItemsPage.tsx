@@ -34,7 +34,6 @@ import { formatDate } from '../format/date';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   catalogControllerCreateGroup,
   catalogControllerGetItem,
   catalogControllerListGroups,
@@ -69,6 +68,7 @@ import type Decimal from 'decimal.js';
 import { amountCell, unitCostCell } from '../format/cells';
 import { dec, formatAmount, formatQty } from '../format/number';
 import { holdsStock, ITEM_KINDS, ITEM_KIND_LABEL_KEY } from './items/itemKinds';
+import { apiErrorText } from '../api/errors';
 
 type Group = ItemGroupDto;
 type Item = ItemListItemDto;
@@ -93,10 +93,8 @@ function useApiError() {
   const { t } = useTranslation();
   const [apiMessage, contextHolder] = message.useMessage();
   const show = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
   return { apiMessage, contextHolder, show };
 }

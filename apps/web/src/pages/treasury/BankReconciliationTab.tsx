@@ -7,7 +7,6 @@ import { formatDate } from '../../format/date';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   bankReconciliationControllerAddLine,
   bankReconciliationControllerAutoMatch,
   bankReconciliationControllerCandidates,
@@ -34,6 +33,7 @@ import { amountCell } from '../../format/cells';
 import { dec } from '../../format/number';
 import { idemHeaders } from '../../idempotency';
 import { entryDescription } from '../../i18n/entryDescription';
+import { apiErrorText } from '../../api/errors';
 
 const DAY = 'YYYY-MM-DD';
 
@@ -45,7 +45,7 @@ export function BankReconciliationTab() {
   const [bankAccountId, setBankAccountId] = useState<string>();
   const [selected, setSelected] = useState<string>();
   const onError = (err: unknown) =>
-    api.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
+    void api.error(apiErrorText(t, err));
 
   const banksQuery = useQuery({
     queryKey: ['treasury-bank-accounts'],

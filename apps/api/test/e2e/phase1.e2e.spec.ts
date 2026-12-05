@@ -76,7 +76,7 @@ afterAll(async () => {
   await db?.end();
 });
 
-describe('Phase 1 — platform & tenant isolation (erp_test)', () => {
+describe('Phase 1 — platform & tenant isolation', () => {
   let tokenA = '';
   let tokenB = '';
   let tenantA = '';
@@ -91,6 +91,11 @@ describe('Phase 1 — platform & tenant isolation (erp_test)', () => {
   });
 
   it('registers two independent tenants', async () => {
+    const notificationEmail = `platform-notify-${RUN}@test.dev`;
+    await db.query(
+      'INSERT INTO platform_settings (id, signup_notify_enabled, signup_notify_email, updated_at) VALUES (1, 1, ?, NOW(3)) ON DUPLICATE KEY UPDATE signup_notify_enabled = 1, signup_notify_email = VALUES(signup_notify_email)',
+      [notificationEmail],
+    );
     const regA = await api()
       .post('/api/v1/auth/register')
       .send({
@@ -119,6 +124,16 @@ describe('Phase 1 — platform & tenant isolation (erp_test)', () => {
     const meB = await api().get('/api/v1/me').set(auth(tokenB));
     tenantB = meB.body.currentTenant.tenantId;
     expect(tenantA).not.toBe(tenantB);
+    const notifications = await db.query<
+      { tenant_id: string; recipient: string; subject: string; text_body: string }[]
+    >(
+      'SELECT tenant_id, recipient, subject, text_body FROM platform_notifications WHERE recipient = ? ORDER BY tenant_id',
+      [notificationEmail],
+    );
+    expect(notifications).toHaveLength(2);
+    expect(new Set(notifications.map((row) => String(row.tenant_id)))).toEqual(new Set([tenantA, tenantB]));
+    expect(notifications.every((row) => row.subject.includes('New sign-up'))).toBe(true);
+    await db.query('UPDATE platform_settings SET signup_notify_enabled = 0 WHERE id = 1');
   });
 
   it('enforces tenant isolation on /users and /branches', async () => {

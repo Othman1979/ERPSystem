@@ -1,12 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import { readDocument } from 'jofotara-kit';
 import { Decimal, round3, round6 } from '../../common/decimal/decimal.utils.js';
+import type { CustomerTaxTreatment } from '../../generated/prisma/client.js';
 import { DocumentSupportService } from '../shared/document-support.service.js';
 import { SalesInvoicesService } from '../sales/sales-invoices.service.js';
 import { SalesReturnsService } from '../sales/sales-returns.service.js';
 import { netOfTaxLine } from '../shared/invoice-math.js';
 import { resolveBuyer } from './buyer.js';
-import { renderUbl, type TaxCategoryCode, type UblDocument, type UblLine } from './ubl-render.js';
+import {
+  renderUbl,
+  type TaxCategoryCode,
+  type UblDocument,
+  type UblLine,
+  type UblTrade,
+} from './ubl-render.js';
 
 /** The document cannot be sent as it is (missing data). Shown to the user; never sent. */
 export class EInvoiceBuildError extends Error {
@@ -26,6 +33,8 @@ interface Submission {
 const ZERO = new Decimal(0);
 const dec = (v: { toString(): string }) => new Decimal(v.toString());
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
+const tradeOf = (treatment: CustomerTaxTreatment): UblTrade =>
+  treatment === 'EXPORT' ? 'EXPORT' : treatment === 'DEVELOPMENT_ZONE' ? 'DEVELOPMENT_ZONE' : 'LOCAL';
 
 /** S at a rate above 0; a 0% line must say Z (exempt) or O (zero-rated) — manual p.41. */
 function categoryOf(code: string | null | undefined, rate: Decimal): TaxCategoryCode {
@@ -99,9 +108,17 @@ export class EInvoiceDocumentsService {
         tax: dec(l.taxAmount),
       };
     });
+    const trade = track === 'INCOME' ? 'LOCAL' : tradeOf(inv.taxTreatment);
+    if (trade !== 'LOCAL' && lines.some((line) => line.category !== 'O' || !line.rate.isZero())) {
+      throw new EInvoiceBuildError('Export and development-zone invoices require category O at 0% on every line');
+    }
+    if (trade === 'DEVELOPMENT_ZONE' && buyer.buyer.scheme !== 'TN') {
+      throw new EInvoiceBuildError('A development-zone invoice requires the buyer tax-number scheme TN');
+    }
     return {
       kind: 'invoice',
       track,
+      trade,
       paymentTerms: inv.paymentType === 'CREDIT' ? 'receivable' : 'cash',
       id: inv.invoiceNo,
       uuid: sub.uuid,
@@ -157,9 +174,17 @@ export class EInvoiceDocumentsService {
         tax: dec(l.taxAmount),
       };
     });
+    const trade = returnTrack === 'INCOME' ? 'LOCAL' : tradeOf(ret.taxTreatment);
+    if (trade !== 'LOCAL' && lines.some((line) => line.category !== 'O' || !line.rate.isZero())) {
+      throw new EInvoiceBuildError('Export and development-zone returns require category O at 0% on every line');
+    }
+    if (trade === 'DEVELOPMENT_ZONE' && sent.buyer.scheme !== 'TN') {
+      throw new EInvoiceBuildError('A development-zone return requires the buyer tax-number scheme TN');
+    }
     return {
       kind: 'credit-note',
       track: returnTrack,
+      trade,
       paymentTerms: sent.paymentTerms === 'receivable' ? 'receivable' : 'cash',
       id: ret.returnNo,
       uuid: sub.uuid,

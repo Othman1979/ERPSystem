@@ -2,6 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
+  IsDateString,
   IsIn,
   IsInt,
   IsOptional,
@@ -11,6 +12,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 import { PageQueryDto, SortParam, sortValues } from '../../../common/paging/page-query.dto.js';
@@ -20,12 +22,14 @@ const PARTY_TYPES = ['CUSTOMER', 'SUPPLIER', 'BOTH'] as const;
 /** An empty filter value (`?partyType=`) counts as "not given", as in the other lists. */
 const blankToUndefined = ({ value }: { value: unknown }) => (value === '' ? undefined : value);
 const MONEY = /^\d+(\.\d{1,3})?$/;
+const TAX_TREATMENTS = ['STANDARD', 'EXEMPT_ENTITY', 'DEVELOPMENT_ZONE', 'EXPORT'] as const;
+const SUPPLIER_TAX_TREATMENTS = ['STANDARD', 'ZERO_RATED', 'EXEMPT'] as const;
 
 export class CreatePartyDto {
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(50)
-  code!: string;
+  code?: string;
 
   @IsString()
   @MinLength(1)
@@ -42,8 +46,30 @@ export class CreatePartyDto {
 
   @IsOptional()
   @IsString()
+  @Matches(/^\d+$/)
+  defaultPriceListId?: string | null;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(50)
   taxNumber?: string;
+
+  @IsOptional()
+  @IsIn(TAX_TREATMENTS)
+  taxTreatment?: (typeof TAX_TREATMENTS)[number];
+
+  @IsOptional()
+  @IsIn(SUPPLIER_TAX_TREATMENTS)
+  supplierTaxTreatment?: (typeof SUPPLIER_TAX_TREATMENTS)[number];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  taxExemptionRef?: string;
+
+  @IsOptional()
+  @IsDateString()
+  taxExemptionExpiresAt?: string;
 
   @IsOptional()
   @IsString()
@@ -91,6 +117,13 @@ export class CreatePartyDto {
 }
 
 export class UpdatePartyDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(50)
+  code?: string;
+
   @IsOptional()
   @IsString()
   @MinLength(1)
@@ -109,9 +142,33 @@ export class UpdatePartyDto {
 
   @IsOptional()
   @IsString()
+  @Matches(/^\d+$/)
+  defaultPriceListId?: string | null;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(50)
   /** Null clears it. */
   taxNumber?: string | null;
+
+  @IsOptional()
+  @IsIn(TAX_TREATMENTS)
+  taxTreatment?: (typeof TAX_TREATMENTS)[number];
+
+  @IsOptional()
+  @IsIn(SUPPLIER_TAX_TREATMENTS)
+  supplierTaxTreatment?: (typeof SUPPLIER_TAX_TREATMENTS)[number];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  /** Null clears it. */
+  taxExemptionRef?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  /** Null clears it. */
+  taxExemptionExpiresAt?: string | null;
 
   @IsOptional()
   @IsString()
@@ -175,7 +232,7 @@ export class ListPartiesQueryDto extends PageQueryDto {
   @SortParam(PARTY_SORTS, 'code')
   sort?: (typeof PARTY_SORTS)[number];
 
-  /** Exact party type: BOTH is listed only by `partyType=BOTH`. */
+  /** Customer/supplier selections include BOTH; `BOTH` selects only BOTH parties. */
   @ApiPropertyOptional({ enum: PARTY_TYPES })
   @IsOptional()
   @Transform(blankToUndefined)

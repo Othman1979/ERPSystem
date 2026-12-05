@@ -28,6 +28,7 @@ import {
 const api = vi.hoisted(() => ({
   addSalary: vi.fn(),
   createEmployee: vi.fn(),
+  createRecurring: vi.fn(),
   createRun: vi.fn(),
   getRun: vi.fn(),
   listBankAccounts: vi.fn(),
@@ -76,6 +77,7 @@ vi.mock('@erp/api-client', async (importOriginal) => {
     ...actual,
     payrollControllerAddSalary: (...args: unknown[]) => api.addSalary(...args),
     payrollControllerCreateEmployee: (...args: unknown[]) => api.createEmployee(...args),
+    payrollControllerCreateRecurring: (...args: unknown[]) => api.createRecurring(...args),
     payrollControllerCreateRun: (...args: unknown[]) => api.createRun(...args),
     payrollControllerGetRun: (...args: unknown[]) => api.getRun(...args),
     payrollControllerListEmployees: (...args: unknown[]) => api.listEmployees(...args),
@@ -280,6 +282,7 @@ beforeEach(async () => {
   api.costCenters.mockResolvedValue(response([]));
   api.createEmployee.mockResolvedValue(response(employee));
   api.addSalary.mockResolvedValue(response({}));
+  api.createRecurring.mockResolvedValue(response({}));
   api.updateEmployee.mockResolvedValue(response(employee));
   api.listLeaveTypes.mockResolvedValue(response([]));
   api.listLeaveRequests.mockResolvedValue(response([]));
@@ -313,6 +316,22 @@ afterEach(() => {
 });
 
 describe('payroll page payloads and run actions', () => {
+  it('keeps reports out of the operational strip and renders them standalone', async () => {
+    await mount('/payroll?tab=employees');
+    await until(() => expect(host?.querySelector('[role="tab"]')).not.toBeNull());
+    expect(
+      [...(host?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])].some((tab) =>
+        tab.textContent?.includes(i18n.t('payroll.reports.title')),
+      ),
+    ).toBe(false);
+
+    act(() => host!.querySelector<HTMLButtonElement>('[data-testid="open-reports"]')!.click());
+    await until(() =>
+      expect(host?.querySelector('.page-header h4')?.textContent).toBe(i18n.t('payroll.reports.title')),
+    );
+    expect(host?.querySelector('[role="tab"]')).toBeNull();
+  });
+
   it('consumes the quick-action flag so Back does not create another draft run', async () => {
     await mount('/payroll?tab=runs&new=1');
 
@@ -786,7 +805,7 @@ describe('payroll page payloads and run actions', () => {
     expect(api.createEmployee.mock.calls.length, validationErrors).toBe(1);
     await until(() => expect(api.addSalary).toHaveBeenCalledTimes(1));
     expect(api.createEmployee).toHaveBeenCalledTimes(1);
-    expect(api.listEmployees).toHaveBeenCalledTimes(2);
+    await until(() => expect(api.listEmployees).toHaveBeenCalledTimes(2));
     await until(() => expect(
       document.querySelector('.ant-modal-title')?.textContent,
     ).toContain(i18n.t('payroll.editEmployee')));
@@ -801,6 +820,96 @@ describe('payroll page payloads and run actions', () => {
     expect(api.updateEmployee.mock.calls.length, `create calls: ${api.createEmployee.mock.calls.length}; ${retryErrors}`).toBe(1);
     expect(api.createEmployee).toHaveBeenCalledTimes(1);
     expect(api.updateEmployee).toHaveBeenCalledWith(createdEmployee.id, expect.objectContaining({ code: 'EMP-RETRY' }));
+  });
+
+  it('retries only the allowance after salary has already been saved', async () => {
+    const createdEmployee = { ...employee, code: 'EMP-ALLOWANCE-RETRY' };
+    api.createEmployee.mockResolvedValue(response(createdEmployee));
+    api.listElements.mockResolvedValue(response([
+      { id: 'fixed-earning', nameAr: 'بدل النقل', nameEn: 'Transport allowance', kind: 'EARNING', amountType: 'FIXED', isFixedAllowance: true, isActive: true },
+    ]));
+    api.createRecurring.mockRejectedValueOnce(new Error('allowance save failed'));
+    await mount('/payroll?tab=employees');
+    await until(() => expect(
+      [...(host?.querySelectorAll('button') ?? [])].some((button) => button.textContent?.includes(i18n.t('payroll.addEmployee'))),
+    ).toBe(true));
+    act(() => [...host!.querySelectorAll('button')]
+      .find((button) => button.textContent?.includes(i18n.t('payroll.addEmployee')))!
+      .click());
+    await until(() => expect(document.querySelector('.ant-modal')).not.toBeNull());
+    const modal = document.querySelector<HTMLElement>('.ant-modal')!;
+    const inputFor = (labelKey: string) => {
+      const label = [...modal.querySelectorAll('label')].find((candidate) => candidate.textContent?.includes(i18n.t(labelKey)));
+      const input = label?.closest('.ant-form-item')?.querySelector<HTMLInputElement>('input');
+      if (!input) throw new Error(`Missing input for ${labelKey}`);
+      return input;
+    };
+    const selectToday = async (input: HTMLInputElement) => {
+      act(() => input.click());
+      await until(() => expect(document.querySelectorAll('.ant-picker-dropdown').length).toBeGreaterThan(0));
+      const dropdown = [...document.querySelectorAll('.ant-picker-dropdown')].at(-1);
+      const today = dropdown?.querySelector<HTMLElement>('.ant-picker-cell-today .ant-picker-cell-inner');
+      if (!today) throw new Error('Missing current date in date picker');
+      act(() => today.click());
+      await settle();
+    };
+    setInputValue(inputFor('payroll.code'), 'EMP-ALLOWANCE-RETRY');
+    setInputValue(inputFor('payroll.nameAr'), 'Allowance retry employee');
+    await selectToday(inputFor('payroll.hireDate'));
+    const effectiveFromItems = [...modal.querySelectorAll<HTMLElement>('.ant-form-item')]
+      .filter((item) => item.querySelector('label')?.textContent?.includes(i18n.t('payroll.effectiveFrom')));
+    const salaryDate = effectiveFromItems[0]?.querySelector<HTMLInputElement>('.ant-picker-input input');
+    const allowanceDate = effectiveFromItems[1]?.querySelector<HTMLInputElement>('.ant-picker-input input');
+    if (!salaryDate || !allowanceDate) throw new Error('Missing salary or allowance effective date');
+    await selectToday(salaryDate);
+    await selectToday(allowanceDate);
+    setInputValue(inputFor('payroll.basicSalary'), '100.000');
+    setInputValue(inputFor('payroll.amount'), '25.000');
+
+    const payMethodLabel = [...modal.querySelectorAll('label')]
+      .find((candidate) => candidate.textContent?.includes(i18n.t('payroll.payMethod')));
+    const payMethodSelect = payMethodLabel?.closest('.ant-form-item')?.querySelector<HTMLElement>('.ant-select-selector');
+    if (!payMethodSelect) throw new Error('Missing pay method selector');
+    act(() => payMethodSelect.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
+    await until(() => expect(
+      [...document.querySelectorAll('.ant-select-item-option')].some((option) => option.textContent?.includes(i18n.t('payroll.cash'))),
+    ).toBe(true));
+    act(() => [...document.querySelectorAll<HTMLElement>('.ant-select-item-option')]
+      .find((option) => option.textContent?.includes(i18n.t('payroll.cash')))!
+      .click());
+    await settle();
+
+    const elementLabel = [...modal.querySelectorAll('label')]
+      .find((candidate) => candidate.textContent?.includes(i18n.t('payroll.element')));
+    const elementSelect = elementLabel?.closest('.ant-form-item')?.querySelector<HTMLElement>('.ant-select-selector');
+    if (!elementSelect) throw new Error('Missing recurring pay element selector');
+    act(() => elementSelect.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
+    await until(() => expect(
+      [...document.querySelectorAll('.ant-select-item-option')].some((option) => option.textContent?.includes('Transport allowance')),
+    ).toBe(true));
+    act(() => [...document.querySelectorAll<HTMLElement>('.ant-select-item-option')]
+      .find((option) => option.textContent?.includes('Transport allowance'))!
+      .click());
+    await settle();
+
+    const saveButton = () => modal.querySelector<HTMLButtonElement>('.form-dialog-footer button')!;
+    act(() => saveButton().click());
+    await until(() => expect(api.addSalary).toHaveBeenCalledTimes(1));
+    await until(() => expect(api.createRecurring).toHaveBeenCalledTimes(1));
+    await until(() => expect(document.body.textContent).toContain(i18n.t('payroll.saveError')));
+    expect(inputFor('payroll.basicSalary').value).toBe('');
+    expect(api.createEmployee).toHaveBeenCalledTimes(1);
+
+    await until(() => expect(saveButton().classList.contains('ant-btn-loading')).toBe(false));
+    act(() => saveButton().click());
+    await until(() => expect(api.createRecurring).toHaveBeenCalledTimes(2));
+    expect(api.addSalary).toHaveBeenCalledTimes(1);
+    expect(api.updateEmployee).toHaveBeenCalledWith(createdEmployee.id, expect.any(Object));
+    expect(api.createRecurring).toHaveBeenLastCalledWith(createdEmployee.id, expect.objectContaining({
+      payElementId: 'fixed-earning',
+      amount: '25.000',
+      validFrom: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    }));
   });
 
   it('updates the URL tab parameter without dropping other query parameters', () => {

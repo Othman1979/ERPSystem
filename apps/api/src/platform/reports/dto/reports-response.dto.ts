@@ -302,6 +302,34 @@ export class TaxLedgerAmountsDto {
   input!: string;
 }
 
+export class TaxSummaryByTreatmentDto {
+  @ApiProperty({ type: 'string', enum: ['EXEMPT_ENTITY', 'DEVELOPMENT_ZONE', 'EXPORT'] })
+  treatment!: 'EXEMPT_ENTITY' | 'DEVELOPMENT_ZONE' | 'EXPORT';
+
+  @ApiProperty({ type: 'string', format: 'decimal' })
+  salesBase!: string;
+
+  @ApiProperty({ type: 'string', format: 'decimal' })
+  salesReturnsBase!: string;
+
+  @ApiProperty({ type: 'string', format: 'decimal' })
+  outputBase!: string;
+}
+
+export class PurchaseTaxSummaryByTreatmentDto {
+  @ApiProperty({ type: 'string', enum: ['ZERO_RATED', 'EXEMPT'] })
+  treatment!: 'ZERO_RATED' | 'EXEMPT';
+
+  @ApiProperty({ type: 'string', format: 'decimal' })
+  purchasesBase!: string;
+
+  @ApiProperty({ type: 'string', format: 'decimal' })
+  purchaseReturnsBase!: string;
+
+  @ApiProperty({ type: 'string', format: 'decimal' })
+  netBase!: string;
+}
+
 /** The tax summary as JSON (`format=json`, the default). */
 export class TaxSummaryDto {
   @ApiProperty({ type: 'string', format: 'date' })
@@ -315,6 +343,12 @@ export class TaxSummaryDto {
 
   @ApiProperty({ type: () => TaxSummaryAmountsDto })
   totals!: TaxSummaryAmountsDto;
+
+  @ApiProperty({ type: () => TaxSummaryByTreatmentDto, isArray: true })
+  zeroRatedByTreatment!: TaxSummaryByTreatmentDto[];
+
+  @ApiProperty({ type: () => PurchaseTaxSummaryByTreatmentDto, isArray: true })
+  purchasesByTreatment!: PurchaseTaxSummaryByTreatmentDto[];
 
   @ApiProperty({ type: () => TaxLedgerAmountsDto })
   ledger!: TaxLedgerAmountsDto;
@@ -553,11 +587,11 @@ export class DashboardDraftsDto {
   @ApiProperty({ type: 'integer' })
   journalEntries!: number;
 
-  @ApiProperty({ type: 'integer' })
-  salesInvoices!: number;
+  @ApiPropertyOptional({ type: 'integer' })
+  salesInvoices?: number;
 
-  @ApiProperty({ type: 'integer' })
-  purchaseInvoices!: number;
+  @ApiPropertyOptional({ type: 'integer' })
+  purchaseInvoices?: number;
 
   @ApiProperty({ type: 'integer' })
   receipts!: number;
@@ -571,17 +605,17 @@ export class DashboardSummaryDto {
   @ApiProperty({ type: 'string', format: 'date' })
   date!: string;
 
-  @ApiProperty({ type: () => DashboardSalesBlockDto })
-  salesToday!: DashboardSalesBlockDto;
+  @ApiPropertyOptional({ type: () => DashboardSalesBlockDto })
+  salesToday?: DashboardSalesBlockDto;
 
-  @ApiProperty({ type: () => DashboardSalesBlockDto })
-  salesMonth!: DashboardSalesBlockDto;
+  @ApiPropertyOptional({ type: () => DashboardSalesBlockDto })
+  salesMonth?: DashboardSalesBlockDto;
 
-  @ApiProperty({ type: () => DashboardReceivablesDto })
-  receivables!: DashboardReceivablesDto;
+  @ApiPropertyOptional({ type: () => DashboardReceivablesDto })
+  receivables?: DashboardReceivablesDto;
 
-  @ApiProperty({ type: () => DashboardBelowMinimumDto })
-  belowMinimum!: DashboardBelowMinimumDto;
+  @ApiPropertyOptional({ type: () => DashboardBelowMinimumDto })
+  belowMinimum?: DashboardBelowMinimumDto;
 
   @ApiProperty({ type: () => DashboardMonthlyDto, isArray: true })
   monthly!: DashboardMonthlyDto[];

@@ -312,3 +312,45 @@ export class PurchaseReturnDetailDto extends PurchaseReturnRow {
   @ApiProperty({ type: () => PurchaseJournalRefDto, nullable: true })
   journalEntry!: PurchaseJournalRefDto | null;
 }
+
+export class PurchasePriceHintHistoryDto {
+  @ApiProperty({ type: 'string', format: 'decimal' })
+  unitPrice!: string;
+
+  @ApiProperty({ type: 'string', format: 'decimal' })
+  unitPriceInclTax!: string;
+
+  @ApiProperty({ type: 'string', format: 'date' })
+  date!: string;
+
+  @ApiProperty({ type: 'string' })
+  supplierName!: string;
+
+  @ApiProperty({ type: 'string', nullable: true })
+  supplierNameEn!: string | null;
+
+  @ApiProperty({ type: 'string', nullable: true })
+  invoiceDocNo!: string | null;
+}
+
+export class PurchasePriceHintLineDto {
+  @ApiProperty({ type: 'string' })
+  itemId!: string;
+
+  @ApiProperty({ type: 'string', nullable: true })
+  itemUnitId!: string | null;
+
+  @ApiProperty({ type: () => PurchasePriceHintHistoryDto, nullable: true })
+  lastPurchase!: PurchasePriceHintHistoryDto | null;
+
+  @ApiProperty({ type: () => PurchasePriceHintHistoryDto, nullable: true })
+  lastFromSupplier!: PurchasePriceHintHistoryDto | null;
+
+  @ApiProperty({ type: 'string', format: 'decimal', nullable: true })
+  avgCost!: string | null;
+}
+
+export class PurchasePriceHintsResponseDto {
+  @ApiProperty({ type: () => PurchasePriceHintLineDto, isArray: true })
+  lines!: PurchasePriceHintLineDto[];
+}

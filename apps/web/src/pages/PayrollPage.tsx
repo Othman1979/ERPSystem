@@ -56,6 +56,7 @@ import { formatDate } from '../format/date';
 import { entryDescription } from '../i18n/entryDescription';
 import { DatePicker } from '../components/DatePicker';
 import { ResponsiveTable } from '../components/ResponsiveTable';
+import { PageHeader } from '../components/PageHeader';
 import { apiErrorText, ExportButtons, saveBlob } from '../components/ExportButtons';
 import { WinField, WinGroup, WinPanel } from '../components/WinForm';
 import { EnterNav } from '../components/EnterNav';
@@ -66,7 +67,7 @@ import { PayrollSettlementsTab } from './PayrollSettlements';
 
 type DateFormValue = Dayjs | string | null | undefined;
 type EmployeeForm = {
-  code: string; nameAr: string; nameEn?: string | null; hireDate: DateFormValue; payMethod: 'BANK' | 'CASH';
+  code?: string; nameAr: string; nameEn?: string | null; hireDate: DateFormValue; payMethod: 'BANK' | 'CASH';
   branchId?: string | null; costCenterId?: string | null; sscCovered?: boolean; sscHazardous?: boolean;
   nationalId?: string | null; sscNumber?: string | null; leaveDate?: DateFormValue; iban?: string | null; isActive?: boolean;
   salaryEffectiveFrom?: DateFormValue; basicSalary?: string; payElementId?: string; recurringAmount?: string;
@@ -245,7 +246,7 @@ function EmployeesTab() {
   const costCenterOptions = (costCenters.data ?? []).filter((row) => row.isActive && row.isPostable)
     .map((row) => ({ value: row.id, label: `${row.code} — ${i18n.language === 'en' ? row.nameEn ?? row.nameAr : row.nameAr}` }));
   const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<PayrollEmployeeDto>();
+  const [editing, setEditing] = useState<Pick<PayrollEmployeeDto, 'id' | 'code'>>();
   const [detail, setDetail] = useState<PayrollEmployeeDetailDto>();
   const [form] = Form.useForm<EmployeeForm>();
   const recurringElementId = Form.useWatch('payElementId', form);
@@ -255,19 +256,19 @@ function EmployeesTab() {
     mutationFn: async (values: EmployeeForm) => {
       const card = buildEmployeePayload(values, Boolean(editing));
       let id = editing?.id;
+      let createdCode: string | undefined;
       if (editing) {
         await payrollControllerUpdateEmployee(editing.id, card);
       } else {
-        await payrollControllerCreateEmployee(card as never);
-      }
-      if (!id) {
-        const created = await payrollControllerListEmployees();
-        const listedEmployee = (created.data as PayrollEmployeeDto[]).find((employee) => employee.code === values.code);
-        id = listedEmployee?.id;
-        if (listedEmployee) setEditing(listedEmployee);
+        const created = await payrollControllerCreateEmployee(card as never);
+        id = created.data.id;
+        createdCode = created.data.code;
+        setEditing({ id: created.data.id, code: created.data.code });
+        form.setFieldValue('code', created.data.code);
       }
       if (id && values.basicSalary && values.salaryEffectiveFrom) {
         await payrollControllerAddSalary(id, { effectiveFrom: dateOnly(values.salaryEffectiveFrom)!, basicSalary: values.basicSalary });
+        form.setFieldsValue({ salaryEffectiveFrom: undefined, basicSalary: undefined });
       }
       if (id && values.payElementId && values.recurringValidFrom) {
         await payrollControllerCreateRecurring(id, {
@@ -275,10 +276,21 @@ function EmployeesTab() {
           amount: values.recurringAmount,
           validFrom: dateOnly(values.recurringValidFrom)!,
         } as never);
+        form.setFieldsValue({ payElementId: undefined, recurringAmount: undefined, recurringValidFrom: undefined });
       }
+      return { createdCode, generatedCode: Boolean(createdCode && !values.code?.trim()) };
     },
-    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['payroll'] }); setOpen(false); },
-    onError: () => { message.error(t('payroll.saveError')); },
+    onSuccess: ({ createdCode, generatedCode }) => {
+      if (generatedCode && createdCode) {
+        message.success(t('sequences.generatedCode', { code: createdCode }));
+      }
+      void queryClient.invalidateQueries({ queryKey: ['payroll'] });
+      setOpen(false);
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: ['payroll'] });
+      message.error(t('payroll.saveError'));
+    },
   });
   const start = async (employee?: PayrollEmployeeDto) => {
     setEditing(employee);
@@ -344,7 +356,7 @@ function EmployeesTab() {
     <FormDialog open={open} title={editing ? t('payroll.editEmployee') : t('payroll.addEmployee')} onCancel={() => setOpen(false)} onSave={() => void form.submit()} saving={save.isPending}>
       <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)}>
         <FormSection title={t('payroll.employee')}>
-          <Form.Item name="code" label={t('payroll.code')} rules={[{ required: true }]}><Input /></Form.Item>
+          <Form.Item name="code" label={t('payroll.code')}><Input placeholder={t('sequences.automatic')} /></Form.Item>
           <Form.Item name="nameAr" label={t('payroll.nameAr')} rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="nameEn" label={t('payroll.nameEn')}><Input /></Form.Item>
           <Form.Item name="nationalId" label={t('payroll.nationalId')}><Input /></Form.Item>
@@ -377,7 +389,7 @@ function EmployeesTab() {
               .then(async () => {
                 setDetail((await payrollControllerGetEmployee(editing!.id)).data);
                 void queryClient.invalidateQueries({ queryKey: ['payroll'] });
-              }).catch(() => message.error(t('payroll.saveError')))} />
+              }).catch(() => void message.error(t('payroll.saveError')))} />
           </Space>)}
         </FormSection>
       </Form>
@@ -404,7 +416,7 @@ function ElementsTab() {
     const payload = buildElementPayload(value, Boolean(editing));
     if (editing) await payrollControllerUpdateElement(editing.id, payload as never);
     else await payrollControllerCreateElement(payload as never);
-  }, onSuccess: () => { void client.invalidateQueries({ queryKey: ['payroll', 'elements'] }); setOpen(false); }, onError: () => message.error(t('payroll.saveError')) });
+  }, onSuccess: () => { void client.invalidateQueries({ queryKey: ['payroll', 'elements'] }); setOpen(false); }, onError: () => void message.error(t('payroll.saveError')) });
   return <>
     {can(PERMISSIONS.PAYROLL_MANAGE) && <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(undefined); form.resetFields(); setOpen(true); }}>{t('payroll.addElement')}</Button>}
     <Table rowKey="id" dataSource={elements.data as PayrollElementDto[] | undefined} onRow={(row) => ({ onDoubleClick: () => { setEditing(row); form.setFieldsValue(row); setOpen(true); } })} columns={[
@@ -470,7 +482,7 @@ function MovementsTab() {
       form.resetFields();
       setOpen(false);
     },
-    onError: () => message.error(t('payroll.saveError')),
+    onError: () => void message.error(t('payroll.saveError')),
   });
   const reverse = useMutation({
     mutationFn: ({ id, date }: { id: string; date: string }) => payrollControllerReverseMovement(
@@ -483,7 +495,7 @@ function MovementsTab() {
       setReversing(undefined);
       reverseForm.resetFields();
     },
-    onError: () => message.error(t('payroll.saveError')),
+    onError: () => void message.error(t('payroll.saveError')),
   });
   const startNew = () => {
     form.resetFields();
@@ -576,7 +588,7 @@ function RunsTab({
     mutationFn: () => payrollControllerCreateRun({ period }),
     onSuccess: (r) => setRunId(r.data.id),
     onSettled: () => { void qc.invalidateQueries({ queryKey: ['payroll'] }); },
-    onError: (err) => message.error(`${t('payroll.saveError')}: ${apiErrorText(t, err)}`),
+    onError: (err) => void message.error(`${t('payroll.saveError')}: ${apiErrorText(t, err)}`),
   });
   const { mutate: createRun } = create;
   const createdFromQuickAction = useRef(false);
@@ -606,7 +618,7 @@ function RunsTab({
     if (action === 'reverse') await payrollControllerReverseRun(runId, { date: dateOnly(actionDate)! }, options);
     if (action === 'recompute') await (await import('@erp/api-client')).payrollControllerRecomputeRun(runId);
     if (action === 'delete') await payrollControllerDeleteRun(runId);
-  }, onSuccess: (_result, action) => { if (action === 'delete') setRunId(undefined); }, onSettled: () => { void qc.invalidateQueries({ queryKey: ['payroll'] }); }, onError: (err) => message.error(`${t('payroll.saveError')}: ${apiErrorText(t, err)}`) });
+  }, onSuccess: (_result, action) => { if (action === 'delete') setRunId(undefined); }, onSettled: () => { void qc.invalidateQueries({ queryKey: ['payroll'] }); }, onError: (err) => void message.error(`${t('payroll.saveError')}: ${apiErrorText(t, err)}`) });
   const data = run.data as (PayrollRunDto & { lines?: Array<{ id: string; employeeName: string; basic: string; earnings: string; gross: string; sscBase: string; sscEmployee: string; sscEmployer: string; taxableIncome: string; incomeTax: string; taxManual: boolean; deductions: string; net: string }> }) | undefined;
   const available = runAvailability(data?.status ?? '');
   const runActionPending = mutate.isPending || create.isPending;
@@ -678,13 +690,13 @@ function RunsTab({
         const save = payrollControllerSetIncomeTax(data.id, row.id, { incomeTax: e.target.value });
         pendingIncomeTaxSaves.current.add(save);
         void save.then(() => qc.invalidateQueries({ queryKey: ['payroll', 'run', runId] }))
-          .catch((err) => message.error(`${t('payroll.saveError')}: ${apiErrorText(t, err)}`))
+          .catch((err) => void message.error(`${t('payroll.saveError')}: ${apiErrorText(t, err)}`))
           .finally(() => pendingIncomeTaxSaves.current.delete(save));
       }} />
         {row.taxManual && <><Tag>{t('payroll.manual')}</Tag><Button disabled={runActionPending} icon={<ReloadOutlined />} title={t('payroll.resetTax')} onClick={() => {
           const currentRun = qc.getQueryData<PayrollRunDto>(['payroll', 'run', runId]);
           if (mutate.isPending || !runAvailability(currentRun?.status ?? '').taxEditable) return;
-          void payrollControllerClearIncomeTax(data.id, row.id).then(() => qc.invalidateQueries({ queryKey: ['payroll', 'run', runId] })).catch((err) => message.error(`${t('payroll.saveError')}: ${apiErrorText(t, err)}`));
+          void payrollControllerClearIncomeTax(data.id, row.id).then(() => qc.invalidateQueries({ queryKey: ['payroll', 'run', runId] })).catch((err) => void message.error(`${t('payroll.saveError')}: ${apiErrorText(t, err)}`));
         }} /></>}
       </Space> : <Space>{formatAmount(v)}{row.taxManual && <Tag>{t('payroll.manual')}</Tag>}</Space> , className: 'num'},
       { title: t('payroll.deductions'), dataIndex: 'deductions', render: (v: string) => formatAmount(v) , className: 'num'},
@@ -702,7 +714,7 @@ function SettingsTab() {
   const settings = useQuery({ queryKey: ['payroll', 'settings'], queryFn: async () => (await payrollControllerListSettings()).data });
   const [form] = Form.useForm();
   const { message } = App.useApp();
-  const save = useMutation({ mutationFn: (v: Record<string, unknown> & { effectiveFrom?: DateFormValue }) => payrollControllerCreateSettings(buildSettingsPayload(v) as never), onSuccess: () => { void qc.invalidateQueries({ queryKey: ['payroll', 'settings'] }); form.resetFields(); }, onError: () => message.error(t('payroll.saveError')) });
+  const save = useMutation({ mutationFn: (v: Record<string, unknown> & { effectiveFrom?: DateFormValue }) => payrollControllerCreateSettings(buildSettingsPayload(v) as never), onSuccess: () => { void qc.invalidateQueries({ queryKey: ['payroll', 'settings'] }); form.resetFields(); }, onError: () => void message.error(t('payroll.saveError')) });
   return <>
     {can(PERMISSIONS.PAYROLL_MANAGE) && <EnterNav><Form form={form} layout="horizontal" colon={false} initialValues={{
       taxPersonalExemption: '9000.000', taxDependantsExemption: '9000.000', taxNationalThreshold: '16666.000',
@@ -938,5 +950,14 @@ export function PayrollPage() {
     { key: 'settlements', label: t('payroll.settlementTab'), children: <PayrollSettlementsTab /> },
     { key: 'reports', label: t('payroll.reports.title'), children: <ReportsTab /> },
   ], [t, createOnLoad, onCreateHandled]);
-  return <Tabs activeKey={activeKey} onChange={changeTab} items={tabs} />;
+  const reportTab = tabs.find((tab) => tab.key === 'reports');
+  if (activeKey === 'reports' && reportTab) {
+    return (
+      <div>
+        <PageHeader title={String(reportTab.label)} />
+        {reportTab.children}
+      </div>
+    );
+  }
+  return <Tabs activeKey={activeKey} onChange={changeTab} items={tabs.filter((tab) => tab.key !== 'reports')} />;
 }

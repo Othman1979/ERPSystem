@@ -6,6 +6,7 @@ export interface SalesOrderForm {
   orderDate: string;
   expectedDate?: string;
   customerId: string;
+  priceListId?: string;
   warehouseId: string;
   costCenterId?: string;
   /** Payment terms in days, copied to the invoices made from the order. */
@@ -21,6 +22,7 @@ export function salesOrderBody(form: SalesOrderForm): CreateSalesOrderDto {
   return {
     orderDate: form.orderDate,
     customerId: form.customerId,
+    ...(form.priceListId ? { priceListId: form.priceListId } : {}),
     warehouseId: form.warehouseId,
     ...(expectedDate ? { expectedDate } : {}),
     ...(form.costCenterId ? { costCenterId: form.costCenterId } : {}),

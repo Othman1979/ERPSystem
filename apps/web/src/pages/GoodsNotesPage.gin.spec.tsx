@@ -23,9 +23,10 @@ window.matchMedia ??= (query: string) =>
 
 const ok = <T,>(data: T) => Promise.resolve({ data, status: 200, headers: new Headers() });
 
+const permissions = vi.hoisted(() => ({ edit: true }));
 vi.mock('../auth/AuthContext', () => ({
   useAuth: () => ({
-    can: () => true,
+    can: () => permissions.edit,
     me: { user: { id: 'u1' }, currentMembership: { roleCode: 'OWNER', approvalLimit: null, permissions: [] } },
   }),
 }));
@@ -50,11 +51,44 @@ const expenseAccount = {
 };
 
 const goodsNotesCreate = vi.fn((..._args: unknown[]) => ok({ id: 'gn-1' }));
+const goodsNotesUpdate = vi.fn((..._args: unknown[]) => ok({ id: 'gn-1' }));
+const goodsNotesGet = vi.fn();
+const goodsNotesList = vi.fn();
+const draftNote = {
+  id: 'gn-1',
+  docNo: null,
+  noteType: 'GRN',
+  noteDate: '2026-01-01',
+  status: 'DRAFT',
+  warehouseId: warehouse.id,
+  warehouse,
+  branch: null,
+  description: 'Draft receipt',
+  expenseAccountId: null,
+  costCenterId: null,
+  purchaseOrderId: null,
+  issueRequestId: null,
+  purchaseOrder: null,
+  issueRequest: null,
+  lines: [{
+    id: 'gn-line-1',
+    lineNo: 1,
+    itemId: item.id,
+    item,
+    qty: '3',
+    unitCost: '4',
+    description: null,
+    poLineId: null,
+    issueRequestLineId: null,
+  }],
+};
 
 vi.mock('@erp/api-client', async (original) => ({
   ...(await original<typeof import('@erp/api-client')>()),
-  goodsNotesControllerList: () => ok({ items: [], page: 1, pageSize: 50, total: 0 }),
+  goodsNotesControllerList: (...args: unknown[]) => goodsNotesList(...args),
+  goodsNotesControllerGet: (...args: unknown[]) => goodsNotesGet(...args),
   goodsNotesControllerCreate: (...args: unknown[]) => goodsNotesCreate(...args),
+  goodsNotesControllerUpdate: (...args: unknown[]) => goodsNotesUpdate(...args),
   warehousesControllerList: () => ok([warehouse]),
   catalogControllerListItems: () => ok({ items: [item], total: 1, page: 1, pageSize: 20 }),
   accountingControllerListAccounts: () => ok([expenseAccount]),
@@ -70,6 +104,10 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   goodsNotesCreate.mockClear();
+  goodsNotesUpdate.mockClear();
+  goodsNotesGet.mockReset().mockImplementation(() => ok(draftNote));
+  goodsNotesList.mockReset().mockImplementation(() => ok({ items: [], page: 1, pageSize: 50, total: 0 }));
+  permissions.edit = true;
 });
 afterEach(() => {
   act(() => root?.unmount());
@@ -92,6 +130,25 @@ async function mountNew(noteType: 'GRN' | 'GIN') {
         <AntApp>
           <MemoryRouter initialEntries={['/goods-notes']}>
             <GoodsNotesSection requestVoucher={noteType} onVoucherHandled={() => {}} />
+          </MemoryRouter>
+        </AntApp>
+      </QueryClientProvider>,
+    ),
+  );
+  await settle();
+}
+
+async function mountList() {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  act(() =>
+    root!.render(
+      <QueryClientProvider client={client}>
+        <AntApp>
+          <MemoryRouter initialEntries={['/goods-notes']}>
+            <GoodsNotesSection />
           </MemoryRouter>
         </AntApp>
       </QueryClientProvider>,
@@ -166,5 +223,39 @@ describe('GoodsNotesPage: the GIN account and cost centre', () => {
     expect(body.noteType).toBe('GIN');
     expect(body.expenseAccountId).toBe('acc-exp');
     expect(body.costCenterId).toBe('cc-1');
+  });
+
+  it('edits a full unlinked draft from the authorized pencil', async () => {
+    goodsNotesList.mockImplementationOnce(() =>
+      ok({ items: [{ ...draftNote, _count: { lines: 1 } }], page: 1, pageSize: 50, total: 1 }),
+    );
+    await mountList();
+    const edit = host.querySelector<HTMLButtonElement>('button[aria-label="Edit"]');
+    expect(edit).not.toBeNull();
+    act(() => edit!.click());
+    await settle();
+
+    expect(cellInput('stock.qty', 0)?.value).toBe('3');
+    const save = buttonStartingWith(i18n.t('common.save'));
+    expect(save).toBeTruthy();
+    type(fieldInput('description')!, 'Unsaved description');
+    expect(buttonStartingWith(i18n.t('common.post'))?.disabled).toBe(true);
+    act(() => save!.click());
+    await settle();
+
+    expect(goodsNotesGet).toHaveBeenCalledWith('gn-1');
+    expect(goodsNotesUpdate).toHaveBeenCalledTimes(1);
+    const body = goodsNotesUpdate.mock.calls[0][1] as Record<string, unknown>;
+    expect(body.warehouseId).toBe(warehouse.id);
+    expect(body.lines).toEqual([expect.objectContaining({ itemId: item.id, qty: '3' })]);
+  });
+
+  it('hides the draft pencil without stock-movement permission', async () => {
+    permissions.edit = false;
+    goodsNotesList.mockImplementationOnce(() =>
+      ok({ items: [{ ...draftNote, _count: { lines: 1 } }], page: 1, pageSize: 50, total: 1 }),
+    );
+    await mountList();
+    expect(host.querySelector('button[aria-label="Edit"]')).toBeNull();
   });
 });

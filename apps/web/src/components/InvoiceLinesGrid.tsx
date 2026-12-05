@@ -1,6 +1,6 @@
 import { DeleteOutlined } from '@ant-design/icons';
 import { Button, InputNumber } from 'antd';
-import { useEffect, useRef } from 'react';
+import { Fragment, useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { lineAmounts, type LineAmounts } from '../format/invoiceMath';
 import { useCompany } from './CompanyProfileForm';
@@ -25,6 +25,7 @@ export interface InvoiceItemOption {
 export interface InvoiceLineDraft {
   key: number;
   itemId?: string;
+  itemUnitId?: string;
   qty?: string | null;
   price?: string | null;
   discountPct?: string | null;
@@ -41,6 +42,8 @@ interface Props {
   onItemSearch?: (text: string) => void;
   onItemOpen?: () => void;
   onCreateItem?: (lineKey: number, row: number, typedText: string) => void;
+  priceOf?: (itemId: string, unitId?: string) => string | undefined;
+  onPriceSuggested?: (itemId: string, itemUnitId: string | undefined, price: string) => void;
   /** Column header for the price field (unit price vs unit cost). */
   priceLabel?: string;
   /** Increment to auto-focus the first cell (e.g. when a form opens). */
@@ -55,6 +58,8 @@ interface Props {
   serverAmounts?: readonly (ServerInvoiceLineAmounts | undefined)[];
   serverSummary?: ServerInvoiceSummary;
   serverPreviewRequired?: boolean;
+  zeroRated?: boolean;
+  renderAfterLine?: (line: InvoiceLineDraft, row: number) => ReactNode;
 }
 
 export interface ServerInvoiceLineAmounts {
@@ -72,13 +77,13 @@ export interface ServerInvoiceSummary {
   grandTotal: string;
 }
 
-function amountsFor(l: InvoiceLineDraft, items: InvoiceItemOption[], pricesIncludeTax: boolean): LineAmounts {
+function amountsFor(l: InvoiceLineDraft, items: InvoiceItemOption[], pricesIncludeTax: boolean, zeroRated: boolean): LineAmounts {
   const item = items.find((i) => i.id === l.itemId);
   return lineAmounts({
     qty: l.qty,
     price: l.price ?? item?.price,
     discountPct: l.discountPct,
-    taxRate: item?.taxRate,
+    taxRate: zeroRated ? '0' : item?.taxRate,
     pricesIncludeTax,
   });
 }
@@ -95,6 +100,8 @@ export function InvoiceLinesGrid({
   onItemSearch,
   onItemOpen,
   onCreateItem,
+  priceOf,
+  onPriceSuggested,
   priceLabel,
   focusSignal,
   lockedItems = false,
@@ -102,6 +109,8 @@ export function InvoiceLinesGrid({
   serverAmounts,
   serverSummary,
   serverPreviewRequired = false,
+  zeroRated = false,
+  renderAfterLine,
 }: Props) {
   const { t } = useTranslation();
   const gridRef = useRef<HTMLTableElement>(null);
@@ -200,7 +209,7 @@ export function InvoiceLinesGrid({
 
   // The server prices the invoice with the company setting (ADR-017): the live totals follow it.
   const pricesIncludeTax = useCompany().data?.pricesIncludeTax === true;
-  const lineTotals = lines.map((l) => amountsFor(l, itemOptions, pricesIncludeTax));
+  const lineTotals = lines.map((l) => amountsFor(l, itemOptions, pricesIncludeTax, zeroRated));
   const discountTotal = sum(lineTotals.map((a) => a.discount));
   const totals = {
     net: sum(lineTotals.map((a) => a.net)),
@@ -229,7 +238,8 @@ export function InvoiceLinesGrid({
         {lines.map((l, row) => {
           const a = lineTotals[row];
           return (
-            <tr key={l.key}>
+            <Fragment key={l.key}>
+            <tr>
               <td className="row-no">{row + 1}</td>
               <td {...cellProps(row, 1)}>
                 <GridSelect
@@ -248,9 +258,14 @@ export function InvoiceLinesGrid({
                   value={l.itemId}
                   onChange={(v) => {
                     const item = itemOptions.find((o) => o.id === v);
+                    const suggestedPrice = priceOf?.(v) ?? item?.price;
+                    if (l.price == null && suggestedPrice != null) onPriceSuggested?.(v, undefined, suggestedPrice);
                     update(l.key, {
                       itemId: v,
-                      ...(l.price == null && item?.price != null ? { price: item.price } : {}),
+                      itemUnitId: undefined,
+                      ...(l.price == null && suggestedPrice != null
+                        ? { price: suggestedPrice }
+                        : {}),
                     });
                   }}
                   onEnterSelect={() => advance(row, 1)}
@@ -322,6 +337,12 @@ export function InvoiceLinesGrid({
                 )}
               </td>
             </tr>
+            {renderAfterLine?.(l, row) && (
+              <tr className="invoice-line-hint-row">
+                <td colSpan={9}>{renderAfterLine(l, row)}</td>
+              </tr>
+            )}
+            </Fragment>
           );
         })}
       </tbody>

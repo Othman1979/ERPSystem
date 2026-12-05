@@ -12,7 +12,6 @@ import {
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   partiesControllerDeactivate,
   partiesControllerList,
   type PartiesControllerListPartyType,
@@ -28,6 +27,7 @@ import { PartyFormDialog } from '../components/PartyFormDialog';
 import { usePagedQuery } from '../hooks/usePagedQuery';
 import { displayName, type Named } from '../i18n/displayName';
 import { amountCell } from '../format/cells';
+import { apiErrorText } from '../api/errors';
 
 type Party = PartyDto;
 
@@ -58,10 +58,8 @@ export function PartiesPage() {
 
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['parties'] });
   const onError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
 
   const openCreate = () => {
@@ -117,7 +115,14 @@ export function PartiesPage() {
       title: t('parties.type'),
       dataIndex: 'partyType',
       width: 120,
-      render: (v: string) => <Tag color={TYPE_COLORS[v]}>{t(`parties.type_${v}`)}</Tag>,
+      render: (v: string, party: Party) => (
+        <Space size={4}>
+          <Tag color={TYPE_COLORS[v]}>{t(`parties.type_${v}`)}</Tag>
+          {party.supplierTaxTreatment !== 'STANDARD' && (
+            <Tag color="purple">{t(`parties.supplierTaxTreatment_${party.supplierTaxTreatment}`)}</Tag>
+          )}
+        </Space>
+      ),
     },
     { title: t('parties.taxNumber'), dataIndex: 'taxNumber', width: 140, render: (v?: string | null) => v ?? '—' },
     { title: t('parties.phone'), dataIndex: 'phone', width: 130, render: (v?: string | null) => v ?? '—' },
@@ -196,6 +201,9 @@ export function PartiesPage() {
           status: (party) => <ActiveTag active={party.isActive} />,
           meta: (party) => [
             <span>{t('parties.type')}: {t(`parties.type_${party.partyType}`)}</span>,
+            ...(party.supplierTaxTreatment !== 'STANDARD'
+              ? [<Tag color="purple">{t(`parties.supplierTaxTreatment_${party.supplierTaxTreatment}`)}</Tag>]
+              : []),
             ...(party.phone ? [<span>{t('parties.phone')}: {party.phone}</span>] : []),
             ...(party.taxNumber ? [<span>{t('parties.taxNumber')}: {party.taxNumber}</span>] : []),
           ],

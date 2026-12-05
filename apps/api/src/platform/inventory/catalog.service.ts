@@ -20,6 +20,8 @@ import {
 import type { ListItemsQueryDto } from './dto/list-queries.dto.js';
 import { isStocked, stockedItemKindFilter, type ItemKindValue } from '../../common/inventory/item-kind.js';
 import { currentCompanyFilter, withAllCompanies } from '../../common/cls/current-company.js';
+import { CodeSequenceService } from '../shared/code-sequence.service.js';
+import { PERMISSIONS } from '../../common/permissions/permissions.js';
 
 /**
  * Item catalog: groups, items, item units and barcodes (§7.4).
@@ -30,6 +32,7 @@ export class CatalogService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly codeSequences: CodeSequenceService,
   ) {}
 
   private tenant() {
@@ -189,7 +192,7 @@ export class CatalogService {
     db: ReturnType<PrismaService['forTenant']>,
     dto: {
       itemGroupId?: string;
-      baseUnitId: string;
+      baseUnitId?: string;
       taxCategoryId?: string;
       defaultWarehouseId?: string | null;
     },
@@ -200,10 +203,12 @@ export class CatalogService {
     if (dto.itemGroupId && !group) {
       throw DomainError.notFound('ItemGroup', dto.itemGroupId);
     }
-    const unit = await db.unit.findFirst({
-      where: { id: BigInt(dto.baseUnitId), isActive: true },
-    });
-    if (!unit) throw DomainError.notFound('Unit', dto.baseUnitId);
+    if (dto.baseUnitId) {
+      const unit = await db.unit.findFirst({
+        where: { id: BigInt(dto.baseUnitId), isActive: true },
+      });
+      if (!unit) throw DomainError.notFound('Unit', dto.baseUnitId);
+    }
     if (dto.taxCategoryId) {
       const tax = await db.taxCategory.findFirst({
         where: { id: BigInt(dto.taxCategoryId), isActive: true },
@@ -216,22 +221,25 @@ export class CatalogService {
       });
       if (!wh) throw DomainError.notFound('Warehouse', dto.defaultWarehouseId);
     }
-    return { group, unit };
   }
 
   async createItem(dto: CreateItemDto) {
     const { tenantId, db } = this.tenant();
     const companyId = await this.companyId(db);
     const cls = ClsServiceManager.getClsService<RequestContext>();
+    if (dto.salePrice != null && !cls.get('permissions')?.has(PERMISSIONS.PRICE_MANAGE)) {
+      throw new DomainError(ErrorCode.FORBIDDEN, 'Changing sale price requires price.manage', { field: 'salePrice' });
+    }
     await this.validateItemRefs(db, dto);
 
     try {
       const item = await db.$transaction(async (tx) => {
+        const code = dto.code?.trim() ? dto.code : await this.codeSequences.next(tx, tenantId, companyId, 'ITEM');
         const created = await tx.item.create({
           data: {
             tenantId,
             companyId,
-            code: dto.code,
+            code,
             nameAr: dto.nameAr,
             nameEn: dto.nameEn ?? null,
             description: dto.description ?? null,
@@ -258,7 +266,7 @@ export class CatalogService {
         action: 'item.create',
         entityType: 'item',
         entityId: item.id,
-        after: { code: dto.code, nameAr: dto.nameAr },
+        after: { code: item.code, nameAr: dto.nameAr },
       });
       return this.getItem(item.id);
     } catch (err) {
@@ -270,55 +278,217 @@ export class CatalogService {
   }
 
   async updateItem(id: bigint, dto: UpdateItemDto) {
-    const { db } = this.tenant();
+    const { tenantId, db } = this.tenant();
     const cls = ClsServiceManager.getClsService<RequestContext>();
     const existing = await db.item.findFirst({ where: { id } });
     if (!existing) throw DomainError.notFound('Item', id.toString());
-    if (dto.isActive === false && existing.isActive) {
-      const stock = await db.stockBalance.findFirst({
-        where: { itemId: id, qtyOnHand: { not: '0' } },
-        select: { id: true },
+    const salePriceChanged =
+      dto.salePrice !== undefined &&
+      (dto.salePrice === null
+        ? existing.salePrice !== null
+        : existing.salePrice === null || !existing.salePrice.equals(dto.salePrice));
+    if (salePriceChanged && !cls.get('permissions')?.has(PERMISSIONS.PRICE_MANAGE)) {
+      throw new DomainError(ErrorCode.FORBIDDEN, 'Changing sale price requires price.manage', { field: 'salePrice' });
+    }
+    const itemKind = dto.itemKind ?? existing.itemKind;
+    const itemGroupChanged = dto.itemGroupId !== undefined
+      && (dto.itemGroupId ?? null) !== (existing.itemGroupId?.toString() ?? null);
+    const baseUnitChanged = dto.baseUnitId !== undefined && BigInt(dto.baseUnitId) !== existing.baseUnitId;
+    const taxCategoryChanged = dto.taxCategoryId !== undefined
+      && (dto.taxCategoryId ?? null) !== (existing.taxCategoryId?.toString() ?? null);
+    const defaultWarehouseChanged = dto.defaultWarehouseId !== undefined
+      && (dto.defaultWarehouseId ?? null) !== (existing.defaultWarehouseId?.toString() ?? null);
+
+    if (!isStocked(itemKind) && dto.defaultWarehouseId) {
+      throw new DomainError(ErrorCode.VALIDATION, 'Only stocked items can have a default warehouse', {
+        field: 'defaultWarehouseId',
       });
-      if (stock) {
-        throw new DomainError(
-          ErrorCode.CONFLICT,
-          `Item ${existing.code} has stock on hand and cannot be deactivated`,
-        );
-      }
     }
-    if (dto.itemGroupId) {
-      const group = await db.itemGroup.findFirst({ where: { id: BigInt(dto.itemGroupId) } });
-      if (!group) throw DomainError.notFound('ItemGroup', dto.itemGroupId);
-    }
-    if (dto.taxCategoryId) {
-      const tax = await db.taxCategory.findFirst({
-        where: { id: BigInt(dto.taxCategoryId), isActive: true },
-      });
-      if (!tax) throw DomainError.notFound('TaxCategory', dto.taxCategoryId);
-    }
-    if (dto.defaultWarehouseId) {
-      const wh = await db.warehouse.findFirst({
-        where: { id: BigInt(dto.defaultWarehouseId), isActive: true },
-      });
-      if (!wh) throw DomainError.notFound('Warehouse', dto.defaultWarehouseId);
-    }
-    const { itemGroupId, taxCategoryId, defaultWarehouseId, ...rest } = dto;
-    return db.item.update({
-      where: { id },
-      data: {
-        ...rest,
-        ...(itemGroupId !== undefined
-          ? { itemGroupId: itemGroupId ? BigInt(itemGroupId) : null }
-          : {}),
-        ...(taxCategoryId !== undefined
-          ? { taxCategoryId: taxCategoryId ? BigInt(taxCategoryId) : null }
-          : {}),
-        ...(defaultWarehouseId !== undefined
-          ? { defaultWarehouseId: defaultWarehouseId ? BigInt(defaultWarehouseId) : null }
-          : {}),
-        updatedBy: cls.get('userId') ?? null,
-      },
+    await this.validateItemRefs(db, {
+      ...(itemGroupChanged ? { itemGroupId: dto.itemGroupId ?? undefined } : {}),
+      ...(baseUnitChanged ? { baseUnitId: dto.baseUnitId } : {}),
+      ...(taxCategoryChanged ? { taxCategoryId: dto.taxCategoryId ?? undefined } : {}),
+      ...(defaultWarehouseChanged ? { defaultWarehouseId: dto.defaultWarehouseId ?? undefined } : {}),
     });
+
+    const code = dto.code?.trim();
+    try {
+      return await db.$transaction(async (tx) => {
+        if (dto.itemKind !== undefined || dto.baseUnitId !== undefined) {
+          await tx.$queryRaw<Array<{ id: bigint }>>`
+            SELECT id
+            FROM items
+            WHERE tenant_id = ${tenantId} AND id = ${id}
+            FOR UPDATE
+          `;
+        }
+        const current = await tx.item.findFirst({ where: { tenantId, id } });
+        if (!current) throw DomainError.notFound('Item', id.toString());
+
+        const currentItemKind = dto.itemKind ?? current.itemKind;
+        const currentBaseUnitId = dto.baseUnitId ?? current.baseUnitId.toString();
+        const kindChanged = currentItemKind !== current.itemKind;
+        const baseUnitChangedInTx = BigInt(currentBaseUnitId) !== current.baseUnitId;
+        const defaultWarehouseId = !isStocked(currentItemKind)
+          ? null
+          : dto.defaultWarehouseId === undefined
+            ? current.defaultWarehouseId?.toString() ?? null
+            : dto.defaultWarehouseId;
+
+        if (!isStocked(currentItemKind) && dto.defaultWarehouseId) {
+          throw new DomainError(ErrorCode.VALIDATION, 'Only stocked items can have a default warehouse', {
+            field: 'defaultWarehouseId',
+          });
+        }
+
+        if (kindChanged || baseUnitChangedInTx) {
+          const used = await tx.item.findFirst({
+            where: { tenantId, id },
+            select: {
+              _count: {
+                select: {
+                  movements: true,
+                  consignmentSales: true,
+                  adjustmentLines: true,
+                  transferLines: true,
+                  countLines: true,
+                  salesInvoiceLines: true,
+                  purchaseInvoiceLines: true,
+                  salesReturnLines: true,
+                  purchaseReturnLines: true,
+                  goodsNoteLines: true,
+                  purchaseRequestLines: true,
+                  purchaseQuoteLines: true,
+                  purchaseOrderLines: true,
+                  issueRequestLines: true,
+                  boms: true,
+                  bomLines: true,
+                  productionVouchers: true,
+                  productionVoucherLines: true,
+                  salesLineComponents: true,
+                  salesQuoteLines: true,
+                  salesOrderLines: true,
+                },
+              },
+            },
+          });
+          const [balance, cost] = await Promise.all([
+            tx.stockBalance.findFirst({
+              where: { tenantId, itemId: id, qtyOnHand: { not: '0' } },
+              select: { id: true },
+            }),
+            tx.itemCost.findFirst({
+              where: {
+                tenantId,
+                itemId: id,
+                OR: [
+                  { totalQty: { not: '0' } },
+                  { totalValue: { not: '0' } },
+                  { avgCost: { not: '0' } },
+                ],
+              },
+              select: { id: true },
+            }),
+          ]);
+          if (Object.values(used?._count ?? {}).some((count) => count > 0) || balance || cost) {
+            throw new DomainError(
+              ErrorCode.ITEM_IN_USE,
+              'Item kind and base unit cannot change after the item is used in a document or movement',
+              { field: kindChanged ? 'itemKind' : 'baseUnitId' },
+            );
+          }
+        }
+
+        if (baseUnitChangedInTx) {
+          const alternative = await tx.itemUnit.findFirst({
+            where: { tenantId, itemId: id, unitId: BigInt(currentBaseUnitId) },
+            select: { id: true },
+          });
+          if (alternative) {
+            throw new DomainError(
+              ErrorCode.VALIDATION,
+              'The base unit cannot also be an alternative unit',
+              { field: 'baseUnitId' },
+            );
+          }
+        }
+
+        if (dto.isActive === false && current.isActive) {
+          const stock = await tx.stockBalance.findFirst({
+            where: { tenantId, itemId: id, qtyOnHand: { not: '0' } },
+            select: { id: true },
+          });
+          if (stock) {
+            throw new DomainError(
+              ErrorCode.CONFLICT,
+              `Item ${current.code} has stock on hand and cannot be deactivated`,
+            );
+          }
+        }
+
+        const {
+          code: _code,
+          itemKind: _itemKind,
+          baseUnitId: _baseUnitId,
+          itemGroupId: dtoGroupId,
+          taxCategoryId: dtoTaxCategoryId,
+          defaultWarehouseId: dtoWarehouseId,
+          ...rest
+        } = dto;
+        const updated = await tx.item.update({
+          where: { id, tenantId },
+          data: {
+            ...rest,
+            ...(code !== undefined ? { code } : {}),
+            ...(dto.itemKind !== undefined ? { itemKind: currentItemKind } : {}),
+            ...(dto.baseUnitId !== undefined ? { baseUnitId: BigInt(currentBaseUnitId) } : {}),
+            ...(dtoGroupId !== undefined ? { itemGroupId: dtoGroupId ? BigInt(dtoGroupId) : null } : {}),
+            ...(dtoTaxCategoryId !== undefined
+              ? { taxCategoryId: dtoTaxCategoryId ? BigInt(dtoTaxCategoryId) : null }
+              : {}),
+            ...(dtoWarehouseId !== undefined || !isStocked(currentItemKind)
+              ? { defaultWarehouseId: defaultWarehouseId ? BigInt(defaultWarehouseId) : null }
+              : {}),
+            updatedBy: cls.get('userId') ?? null,
+          },
+        });
+        const fields = [
+          'code', 'nameAr', 'nameEn', 'description', 'itemGroupId', 'itemKind', 'baseUnitId',
+          'taxCategoryId', 'salePrice', 'purchasePrice', 'minStock', 'maxStock', 'defaultWarehouseId',
+          'salePriceIncludesTax', 'imageUrl', 'isActive',
+        ] as const;
+        const before: Record<string, unknown> = {};
+        const after: Record<string, unknown> = {};
+        const auditValue = (value: unknown): unknown =>
+          value instanceof Date
+            ? value.toISOString()
+            : typeof value === 'bigint'
+              ? value.toString()
+              : value instanceof Decimal
+                ? value.toString()
+                : value;
+        for (const field of fields) {
+          const oldValue = auditValue(current[field]);
+          const newValue = auditValue(updated[field]);
+          if (JSON.stringify(oldValue) === JSON.stringify(newValue)) continue;
+          before[field] = oldValue;
+          after[field] = newValue;
+        }
+        await this.audit.log({
+          action: 'item.update',
+          entityType: 'item',
+          entityId: id,
+          before,
+          after,
+        }, tx);
+        return updated;
+      });
+    } catch (err) {
+      if ((err as { code?: string }).code === 'P2002') {
+        throw new DomainError(ErrorCode.CONFLICT, 'Item code already exists', { field: 'code' });
+      }
+      throw err;
+    }
   }
 
   // ------------------------------------------------------------ item units

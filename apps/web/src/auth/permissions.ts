@@ -14,11 +14,16 @@ export const PERMISSIONS = {
   COMPANY_MANAGE: 'company.manage',
   SETTINGS_MANAGE: 'settings.manage',
   JOURNAL_MANAGE: 'journal.manage',
+  JOURNAL_POST: 'journal.post',
+  JOURNAL_UNPOST: 'journal.unpost',
   SALES_MANAGE: 'sales.manage',
+  SALES_RETURN: 'sales.return',
   PURCHASE_MANAGE: 'purchase.manage',
+  PURCHASE_RETURN: 'purchase.return',
   /** Create, edit and submit purchase requests (ADR-025 §13). */
   PURCHASE_REQUEST_MANAGE: 'purchase_request.manage',
   TREASURY_MANAGE: 'treasury.manage',
+  TREASURY_UNPOST: 'treasury.unpost',
   DOCUMENT_UNLOCK: 'document.unlock',
   PAYROLL_VIEW: 'payroll.view',
   PAYROLL_MANAGE: 'payroll.manage',
@@ -27,6 +32,7 @@ export const PERMISSIONS = {
   EINVOICE_MANAGE: 'einvoice.manage',
   REPORTS_VIEW: 'reports.view',
   COST_CENTER_MANAGE: 'cost_center.manage',
+  PRICE_MANAGE: 'price.manage',
   // Purchase permissions per member (ADR-024 §3); an owner holds all three.
   PURCHASE_DIRECT: 'purchase.direct',
   PURCHASE_APPROVE: 'purchase.approve',
@@ -38,3 +44,4 @@ export const PERMISSIONS = {
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
+export type TenantModule = 'INVENTORY' | 'TRADE' | 'PAYROLL';

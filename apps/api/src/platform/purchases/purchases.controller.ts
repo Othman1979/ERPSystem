@@ -1,6 +1,6 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { RequirePermission } from '../../common/decorators/auth.decorators.js';
+import { RequirePermission, RequiresModule } from '../../common/decorators/auth.decorators.js';
 import { ApiFileResponse, ApiPagedResponse, DeletedDto } from '../../common/openapi/responses.js';
 import { PERMISSIONS } from '../../common/permissions/permissions.js';
 import { RequiresIdempotencyKey } from '../../common/idempotency/requires-idempotency-key.decorator.js';
@@ -16,17 +16,20 @@ import {
   CreatePurchaseReturnDto,
   ListPurchaseInvoicesQueryDto,
   ListPurchaseReturnsQueryDto,
+  PurchasePriceHintsRequestDto,
 } from './dto/purchases.dto.js';
 import {
   PurchaseInvoiceDetailDto,
   PurchaseInvoiceListItemDto,
   PurchaseOrderBillableDto,
+  PurchasePriceHintsResponseDto,
   PurchaseReturnDetailDto,
   PurchaseReturnListItemDto,
 } from './dto/purchases-response.dto.js';
 
 @ApiTags('purchases')
 @Controller()
+@RequiresModule('TRADE')
 export class PurchasesController {
   constructor(
     private readonly invoices: PurchaseInvoicesService,
@@ -38,10 +41,19 @@ export class PurchasesController {
 
   /** Numbered page `{ items, page, pageSize, total }` (ADR-022), the caller's branches only. */
   @Get('purchase-invoices')
+  @RequiresModule(null)
   @RequirePermission(PERMISSIONS.TENANT_READ)
   @ApiPagedResponse(PurchaseInvoiceListItemDto)
   listInvoices(@Query() q: ListPurchaseInvoicesQueryDto) {
     return this.invoices.list(q);
+  }
+
+  @Post('purchases/price-hints')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission(PERMISSIONS.TENANT_READ)
+  @ApiOkResponse({ type: PurchasePriceHintsResponseDto })
+  priceHints(@Body() dto: PurchasePriceHintsRequestDto) {
+    return this.invoices.priceHints(dto);
   }
 
   @Get('purchase-invoices/:id')
@@ -141,6 +153,13 @@ export class PurchasesController {
   @ApiCreatedResponse({ type: PurchaseReturnDetailDto })
   createReturn(@Body() dto: CreatePurchaseReturnDto) {
     return this.returns.create(dto);
+  }
+
+  @Put('purchase-returns/:id')
+  @RequirePermission(PERMISSIONS.PURCHASE_RETURN)
+  @ApiOkResponse({ type: PurchaseReturnDetailDto })
+  updateReturn(@Param('id', ParseIdPipe) id: string, @Body() dto: CreatePurchaseReturnDto) {
+    return this.returns.update(BigInt(id), dto);
   }
 
   @Delete('purchase-returns/:id')

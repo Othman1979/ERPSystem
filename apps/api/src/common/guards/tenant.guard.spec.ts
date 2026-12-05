@@ -24,7 +24,7 @@ interface FakeMembership {
 const OWNER_MEMBERSHIP: FakeMembership = { roleCode: 'OWNER', rolePermissions: ['tenant.read'], extraPermissions: [] };
 
 /** A guard wired to a fake system client that holds one active membership and one tenant. */
-function setup(tenant: FakeTenant, member: FakeMembership = OWNER_MEMBERSHIP) {
+function setup(tenant: FakeTenant, member: FakeMembership = OWNER_MEMBERSHIP, enabledModules: string[] = []) {
   const tenantQueries: unknown[] = [];
   const tenantDb = {
     tenantMembership: {
@@ -53,6 +53,7 @@ function setup(tenant: FakeTenant, member: FakeMembership = OWNER_MEMBERSHIP) {
           return tenant;
         },
       },
+      tenantModule: { findMany: async () => enabledModules.map((module) => ({ module })) },
     }),
   };
   const reflector = { getAllAndOverride: () => false };
@@ -95,6 +96,13 @@ async function refusal(promise: Promise<unknown>): Promise<DomainError> {
 }
 
 describe('TenantGuard: read-only tenants (PLAT-25)', () => {
+  it.each(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])('blocks %s for a tenant pending approval', async (method) => {
+    const { guard } = setup({ status: 'PENDING_APPROVAL', trialEndsAt: null });
+    const err = await refusal(runAs(guard, method));
+    expect(err.code).toBe(ErrorCode.TENANT_PENDING_APPROVAL);
+    expect(err.getStatus()).toBe(403);
+  });
+
   it('refuses a write on a TRIAL whose trial ended yesterday, with TENANT_READ_ONLY', async () => {
     const { guard } = setup({ status: 'TRIAL', trialEndsAt: new Date(Date.now() - DAY) });
     const err = await refusal(runAs(guard, 'POST'));
@@ -170,5 +178,16 @@ describe('TenantGuard: purchase permissions per member (ADR-024 §3.4)', () => {
       'stock.issue_without_request',
       'tenant.read',
     ]);
+  });
+});
+
+describe('TenantGuard: tenant modules', () => {
+  it('loads modules from the control client and expands TRADE to INVENTORY in CLS', async () => {
+    const { guard } = setup({ status: 'ACTIVE', trialEndsAt: null }, OWNER_MEMBERSHIP, ['TRADE']);
+    const cls = ClsServiceManager.getClsService<RequestContext>();
+    await cls.runWith({ tenantId: 7n, userId: 1n } as RequestContext, async () => {
+      await guard.canActivate(context('GET'));
+      expect([...(cls.get('modules') ?? [])].sort()).toEqual(['INVENTORY', 'TRADE']);
+    });
   });
 });

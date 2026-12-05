@@ -26,7 +26,6 @@ import {
   fiscalControllerClosingPreview,
   fiscalControllerCreateYear,
   fiscalControllerGetYear,
-  fiscalControllerListSequences,
   fiscalControllerListYears,
   fiscalControllerOpenPeriod,
   fiscalControllerOpenYear,
@@ -38,6 +37,7 @@ import { Num } from '../components/Num';
 import { PageHeader } from '../components/PageHeader';
 import { tableLocale } from '../components/QueryState';
 import { formatAmount } from '../format/number';
+import { apiErrorText } from '../api/errors';
 
 type FiscalPeriod = FiscalPeriodDto;
 
@@ -93,9 +93,7 @@ export function FiscalPage() {
     },
     onError: (err) => {
       apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       );
     },
   });
@@ -109,9 +107,7 @@ export function FiscalPage() {
     },
     onError: (err) => {
       apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       );
     },
   });
@@ -133,9 +129,7 @@ export function FiscalPage() {
     },
     onError: (err) => {
       apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       );
     },
   });
@@ -150,9 +144,7 @@ export function FiscalPage() {
     },
     onError: (err) => {
       apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+        apiErrorText(t, err),
       );
     },
   });
@@ -293,7 +285,7 @@ export function FiscalPage() {
         {closingPreview.isError && (
           <p>
             {closingPreview.error instanceof ApiError
-              ? t(`errors.${closingPreview.error.code}`, { defaultValue: closingPreview.error.message })
+              ? apiErrorText(t, closingPreview.error)
               : t('errors.INTERNAL')}
           </p>
         )}
@@ -398,13 +390,6 @@ function YearDetailPanel({
     queryKey: ['fiscal-year', yearId],
     queryFn: ({ signal }) => fiscalControllerGetYear(yearId, { signal }).then((r) => r.data),
   });
-  const sequencesQuery = useQuery({
-    queryKey: ['doc-sequences', yearId],
-    queryFn: ({ signal }) =>
-      fiscalControllerListSequences({ fiscalYearId: yearId }, { signal }).then((r) => r.data),
-  });
-  const { data: sequences } = sequencesQuery;
-
   return (
     <Tabs
       size="small"
@@ -463,29 +448,6 @@ function YearDetailPanel({
                       </Button>
                     ),
                 },
-              ]}
-             scroll={{ x: 'max-content' }}/>
-          ),
-        },
-        {
-          key: 'sequences',
-          label: t('fiscal.sequences'),
-          children: (
-            <Table
-              rowKey="id"
-              size="small"
-              dataSource={sequences ?? []}
-              locale={tableLocale(sequencesQuery)}
-              pagination={false}
-              columns={[
-                {
-                  title: t('fiscal.documentType'),
-                  dataIndex: 'documentType',
-                  render: (value: string) =>
-                    t(`fiscal.documentTypes.${value}`, { defaultValue: value }),
-                },
-                { title: t('fiscal.prefix'), dataIndex: 'prefix' },
-                { title: t('fiscal.nextNumber'), dataIndex: 'nextNumber', width: 110 },
               ]}
              scroll={{ x: 'max-content' }}/>
           ),

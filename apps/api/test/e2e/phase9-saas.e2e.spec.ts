@@ -232,7 +232,9 @@ describe('Phase 9.1 — subscriptions and the platform console', () => {
       ((await db.query('SELECT status FROM tenants WHERE id = ?', [id])) as { status: string }[])[0].status;
 
     it('setup: tenants in every state', async () => {
-      for (const tag of ['trial', 'expired', 'pastdue-old', 'pastdue-new', 'active', 'cancelled']) t[tag] = await register(tag);
+      for (const tag of ['trial', 'expired', 'pastdue-old', 'pastdue-new', 'active', 'cancelled', 'pending']) {
+        t[tag] = await register(tag);
+      }
       const planId = ((await db.query("SELECT id FROM plans WHERE code = 'BASIC'")) as { id: bigint }[])[0].id;
       const sub = (tag: string, end: Date) =>
         db.query(
@@ -260,6 +262,7 @@ describe('Phase 9.1 — subscriptions and the platform console', () => {
         new Date(now - 100 * DAY),
         t.cancelled.tenantId,
       ]);
+      await db.query("UPDATE tenants SET status = 'PENDING_APPROVAL' WHERE id = ?", [t.pending.tenantId]);
     }, 60_000);
 
     it('moves each tenant per ADR-009 and lists cancelled ones past retention', async () => {
@@ -270,6 +273,7 @@ describe('Phase 9.1 — subscriptions and the platform console', () => {
       expect(moved('pastdue-old')).toMatchObject({ from: 'PAST_DUE', to: 'SUSPENDED' });
       expect(moved('pastdue-new')).toBeUndefined();
       expect(moved('active')).toBeUndefined();
+      expect(moved('pending')).toBeUndefined();
       expect(run.dueForDeletion.map((d) => d.tenantId)).toContain(t.cancelled.tenantId);
 
       expect(await statusOf(t.trial.tenantId)).toBe('SUSPENDED');
@@ -277,6 +281,7 @@ describe('Phase 9.1 — subscriptions and the platform console', () => {
       expect(await statusOf(t['pastdue-old'].tenantId)).toBe('SUSPENDED');
       expect(await statusOf(t['pastdue-new'].tenantId)).toBe('PAST_DUE');
       expect(await statusOf(t.active.tenantId)).toBe('ACTIVE');
+      expect(await statusOf(t.pending.tenantId)).toBe('PENDING_APPROVAL');
       // Listed, never deleted.
       expect(await statusOf(t.cancelled.tenantId)).toBe('CANCELLED');
 

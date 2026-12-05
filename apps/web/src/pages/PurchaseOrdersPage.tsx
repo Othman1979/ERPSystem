@@ -1,15 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DeleteOutlined, PlusOutlined, SaveOutlined } from '@ant-design/icons';
-import { Alert, Button, Input, InputNumber, Popconfirm, Select, Table, Typography, message } from 'antd';
+import { Alert, Button, Input, InputNumber, Popconfirm, Select, Space, Table, Typography, message } from 'antd';
 import { DatePicker } from '../components/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
 import { formatDate } from '../format/date';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import type { TFunction } from 'i18next';
 import {
-  ApiError,
   catalogControllerListItems,
   goodsNotesControllerList,
   partiesControllerList,
@@ -42,8 +41,10 @@ import { useAuth } from '../auth/AuthContext';
 import { PERMISSIONS } from '../auth/permissions';
 import { PageHeader } from '../components/PageHeader';
 import { ResponsiveTable } from '../components/ResponsiveTable';
+import { EditRowButton } from '../components/EditRowButton';
 import { tableLocale } from '../components/QueryState';
 import { DocField, DocFields, DocLayout, DocValue, useDocShortcuts } from '../components/DocLayout';
+import { PurchasePriceHint, PurchasePriceHintsProvider } from '../components/PurchasePriceHints';
 import { ListToolbar } from '../components/ListToolbar';
 import { RemoteSelect, PICKER_PAGE_SIZE } from '../components/RemoteSelect';
 import { StatusTag, type StatusTone } from '../components/StatusTag';
@@ -53,6 +54,7 @@ import { cellLabel } from '../components/gridA11y';
 import { CostCenterLabel, CostCenterSelect } from '../components/CostCenterField';
 import { PrintPdfButton } from '../components/PrintPdfButton';
 import { useCostCenters } from '../hooks/useCostCenters';
+import { useSupplierTaxTreatment } from './purchases/useSupplierTaxTreatment';
 import { usePagedQuery } from '../hooks/usePagedQuery';
 import { useRemoteOptions } from '../hooks/useRemoteOptions';
 import { useNewFromUrl } from '../useNewFromUrl';
@@ -74,6 +76,7 @@ import { ReceiveOrderModal } from './procurement/ReceiveOrderModal';
 import { BillOrderModal } from './procurement/BillOrderModal';
 import { ReasonModal } from '../components/ReasonModal';
 import { UnitCell } from '../components/UnitCell';
+import { apiErrorText } from '../api/errors';
 
 // ------------------------------------------------------------------ types
 
@@ -127,9 +130,7 @@ const OWNER_ROLE = 'OWNER';
 
 /** Message for a failed request: the API's code when it has one. */
 function errorText(t: TFunction, err: unknown): string {
-  return err instanceof ApiError
-    ? t(`errors.${err.code}`, { defaultValue: err.message })
-    : t('errors.INTERNAL');
+  return apiErrorText(t, err);
 }
 
 /** Item picker row for a line's item (the picker's search may not return it). */
@@ -293,6 +294,18 @@ function OrdersList({ onOpen, onNew }: { onOpen: (id: string) => void; onNew: ()
       align: 'right' as const,
       render: amountCell,
     },
+    {
+      title: t('common.actions'),
+      key: 'actions',
+      width: 72,
+      render: (_: unknown, order: PurchaseOrderListItemDto) => (
+        <Space onClick={(e) => e.stopPropagation()}>
+          {order.status === 'DRAFT' && can(PERMISSIONS.PURCHASE_MANAGE) && (
+            <EditRowButton onClick={() => onOpen(order.id)} />
+          )}
+        </Space>
+      ),
+    },
   ];
 
   return (
@@ -337,6 +350,10 @@ function OrdersList({ onOpen, onNew }: { onOpen: (id: string) => void; onNew: ()
           ),
           meta: (order) =>
             order.request?.requestNo ? [<span>{t('procurement.requestNo')}: {order.request.requestNo}</span>] : [],
+          actions: (order) =>
+            order.status === 'DRAFT' && can(PERMISSIONS.PURCHASE_MANAGE) ? (
+              <EditRowButton onClick={() => onOpen(order.id)} />
+            ) : null,
         }}
       />
     </div>
@@ -430,6 +447,7 @@ function OrderEditor({
     order?.expectedDate ? dayjs(order.expectedDate) : null,
   );
   const [supplierId, setSupplierId] = useState<string | undefined>(order?.supplierId);
+  const supplierTaxTreatment = useSupplierTaxTreatment(supplierId);
   const [warehouseId, setWarehouseId] = useState<string | undefined>(order?.warehouseId);
   const [costCenterId, setCostCenterId] = useState<string | undefined>(order?.costCenterId ?? undefined);
   const [notes, setNotes] = useState<string>(order?.notes ?? '');
@@ -460,7 +478,7 @@ function OrderEditor({
 
   // ---- saving
 
-  const onError = (err: unknown) => apiMessage.error(errorText(t, err));
+  const onError = (err: unknown) => void apiMessage.error(errorText(t, err));
 
   /** Creates the order, or updates the saved draft; returns its id. */
   const persist = async (): Promise<string> => {
@@ -657,21 +675,34 @@ function OrderEditor({
           <Input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} />
         </DocField>
       </DocFields>
+      {supplierTaxTreatment && supplierTaxTreatment !== 'STANDARD' && (
+        <Alert
+          type="info"
+          showIcon
+          message={t('sales.supplierTaxTreatmentZeroRated', {
+            treatment: t(`parties.supplierTaxTreatment_${supplierTaxTreatment}`),
+          })}
+        />
+      )}
       <Typography.Text type="secondary">{t('procurement.noEffectHint')}</Typography.Text>
 
-      <OrderLinesGrid
-        lines={lines}
-        onChange={setLines}
-        itemOptions={itemOptions}
-        onItemSearch={items.onSearch}
-        priceOf={(itemId) => items.byId(itemId)?.purchasePrice ?? undefined}
-        nextKey={() => {
-          lineSeq.current += 1;
-          return lineSeq.current;
-        }}
-        lineError={tried && missing.lines ? t('common.requiredField') : undefined}
-        priceGaps={new Set(tried ? priceGaps : [])}
-      />
+      <PurchasePriceHintsProvider lines={lines} supplierId={supplierId} warehouseId={warehouseId}>
+        <OrderLinesGrid
+          lines={lines}
+          onChange={setLines}
+          itemOptions={itemOptions}
+          onItemSearch={items.onSearch}
+          priceOf={(itemId) => items.byId(itemId)?.purchasePrice ?? undefined}
+          nextKey={() => {
+            lineSeq.current += 1;
+            return lineSeq.current;
+          }}
+          lineError={tried && missing.lines ? t('common.requiredField') : undefined}
+          priceGaps={new Set(tried ? priceGaps : [])}
+          supplierId={supplierId}
+          warehouseId={warehouseId}
+        />
+      </PurchasePriceHintsProvider>
     </DocLayout>
   );
 }
@@ -691,6 +722,8 @@ function OrderLinesGrid({
   nextKey,
   lineError,
   priceGaps,
+  supplierId,
+  warehouseId,
 }: {
   lines: OrderLineDraft[];
   onChange: (lines: OrderLineDraft[]) => void;
@@ -702,6 +735,8 @@ function OrderLinesGrid({
   lineError?: string;
   /** Row indexes whose unit price is missing; marked as errors. */
   priceGaps: ReadonlySet<number>;
+  supplierId?: string;
+  warehouseId?: string;
 }) {
   const { t } = useTranslation();
 
@@ -738,7 +773,8 @@ function OrderLinesGrid({
           </thead>
           <tbody>
             {lines.map((l, row) => (
-              <tr key={l.key}>
+              <Fragment key={l.key}>
+              <tr>
                 <td className="row-no">{row + 1}</td>
                 <td>
                   <GridSelect
@@ -817,6 +853,12 @@ function OrderLinesGrid({
                   />
                 </td>
               </tr>
+              <tr className="invoice-line-hint-row">
+                <td colSpan={7}>
+                  <PurchasePriceHint itemId={l.itemId} itemUnitId={l.itemUnitId} supplierId={supplierId} warehouseId={warehouseId} />
+                </td>
+              </tr>
+              </Fragment>
             ))}
           </tbody>
         </table>
@@ -873,7 +915,7 @@ function OrderView({ order, onBack }: { order: PurchaseOrderDetailDto; onBack: (
           ? t('procurement.noApproval')
           : null;
 
-  const onError = (err: unknown) => apiMessage.error(errorText(t, err));
+  const onError = (err: unknown) => void apiMessage.error(errorText(t, err));
 
   const approveMut = useMutation({
     mutationFn: () => procurementControllerApproveOrder(order.id, { headers: idemHeaders() }),

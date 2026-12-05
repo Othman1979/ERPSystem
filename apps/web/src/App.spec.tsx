@@ -49,7 +49,13 @@ function signedIn(roleCode: string, permissions: string[]): AuthState {
           isCurrent: true,
         },
       ],
-      currentTenant: { tenantId: 't1', name: 'A Co', status: 'ACTIVE', plan: null },
+      currentTenant: {
+        tenantId: 't1',
+        name: 'A Co',
+        status: 'ACTIVE',
+        plan: null,
+        modules: ['INVENTORY', 'TRADE', 'PAYROLL'],
+      },
       currentMembership: {
         membershipId: 'm1',
         roleCode,
@@ -73,6 +79,7 @@ function signedIn(roleCode: string, permissions: string[]): AuthState {
     setCompany: vi.fn(),
     refreshMe: vi.fn(),
     can: (permission) => permissions.includes(permission),
+    hasModule: () => true,
     allBranches: true,
   };
 }
@@ -191,6 +198,47 @@ afterEach(() => {
 describe('screens follow the role permissions from GET /me', () => {
   beforeEach(() => setViewport(1280));
 
+  it('shows the pending approval screen with refresh and sign-out actions', async () => {
+    const state = signedIn('OWNER', OWNER);
+    state.me!.currentTenant!.status = 'PENDING_APPROVAL';
+    session.state = state;
+    await mount('/');
+    await until(() => expect(text()).toContain(i18n.t('auth.pendingApprovalMessage')));
+    expect(text()).toContain('A Co');
+    expect(container.querySelector('.ribbon')).toBeNull();
+
+    const checkAgain = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === i18n.t('auth.checkAgain'),
+    )!;
+    const signOut = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === i18n.t('auth.logout'),
+    )!;
+    await act(async () => checkAgain.click());
+    await act(async () => signOut.click());
+    expect(state.refreshMe).toHaveBeenCalledTimes(1);
+    expect(state.logout).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a platform admin open the platform console while the current tenant is pending', async () => {
+    const state = signedIn('OWNER', OWNER);
+    state.me!.user.isPlatformAdmin = true;
+    state.me!.currentTenant!.status = 'PENDING_APPROVAL';
+    session.state = state;
+    await mount('/platform');
+    await until(() => expect(text()).toContain(i18n.t('platform.title')));
+    expect(text()).not.toContain(i18n.t('auth.pendingApprovalMessage'));
+  });
+
+  it('requires a temporary password change before showing pending approval', async () => {
+    const state = signedIn('OWNER', OWNER);
+    state.me!.currentTenant!.status = 'PENDING_APPROVAL';
+    state.me!.user.mustChangePassword = true;
+    session.state = state;
+    await mount('/');
+    await until(() => expect(text()).toContain(i18n.t('auth.mustChangeTitle')));
+    expect(text()).not.toContain(i18n.t('auth.pendingApprovalMessage'));
+  });
+
   it('offers Users to the owner and opens the page', async () => {
     session.state = signedIn('OWNER', OWNER);
     await mount('/users');
@@ -205,7 +253,11 @@ describe('screens follow the role permissions from GET /me', () => {
     await openTab('nav.groupAdmin');
     expect(sideMenu()).not.toContain(i18n.t('nav.users'));
     // Everything else of the admin group is still there.
-    expect(sideMenu()).toEqual(expect.arrayContaining([i18n.t('nav.branches'), i18n.t('nav.settings')]));
+    expect(sideMenu()).toEqual(expect.arrayContaining([
+      i18n.t('nav.branches'),
+      i18n.t('nav.settings'),
+      i18n.t('nav.voucherTypes'),
+    ]));
   });
 
   it('shows the accountant "no access" on /users, without asking the API', async () => {
@@ -346,6 +398,14 @@ describe('the ribbon replaces the side menu above phone width (ADR-029)', () => 
     await mount('/accounts');
     await until(() => expect(menuButton()).not.toBeNull());
     expect(container.querySelector('.ribbon')).toBeNull();
+    await act(async () => menuButton()!.click());
+    await until(() => expect(document.body.querySelector('.ant-menu-item')).not.toBeNull());
+    const menuLabels = [...document.body.querySelectorAll<HTMLElement>('.ant-menu-item')].map((item) =>
+      item.textContent?.trim(),
+    );
+    expect(menuLabels).toContain(i18n.t('reports.incomeStatement'));
+    expect(menuLabels).toContain(i18n.t('stock.valuation'));
+    expect(menuLabels).toContain(i18n.t('payroll.reports.title'));
   });
 });
 

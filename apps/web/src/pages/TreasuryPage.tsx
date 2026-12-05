@@ -8,6 +8,7 @@ import {
   Form,
   Input,
   InputNumber,
+  Modal,
   Popconfirm,
   Select,
   Space,
@@ -26,7 +27,6 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../auth/AuthContext';
 import { PERMISSIONS } from '../auth/permissions';
 import {
-  ApiError,
   branchesControllerList,
   partiesControllerList,
   purchasesControllerListInvoices as listPurchaseInvoices,
@@ -48,6 +48,10 @@ import {
   treasuryControllerCancelAllocation,
   treasuryControllerReversePayment,
   treasuryControllerReverseReceipt,
+  treasuryControllerPostPayment,
+  treasuryControllerPostReceipt,
+  treasuryControllerUnpostPayment,
+  treasuryControllerUnpostReceipt,
   treasuryControllerUpdateBankAccount,
   treasuryControllerUpdateCashBox,
   type AllocationDto,
@@ -69,6 +73,7 @@ import { PartyFormDialog } from '../components/PartyFormDialog';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyCta } from '../components/EmptyCta';
 import { ResponsiveTable } from '../components/ResponsiveTable';
+import { EditRowButton } from '../components/EditRowButton';
 import { tableLocale } from '../components/QueryState';
 import { ListToolbar, matchesSearch } from '../components/ListToolbar';
 import { PrintPdfButton } from '../components/PrintPdfButton';
@@ -83,7 +88,7 @@ import { BalancesTab } from './treasury/BalancesTab';
 import { BankReconciliationTab } from './treasury/BankReconciliationTab';
 import { ChequesTab } from './treasury/ChequesTab';
 import { TransfersTab } from './treasury/TransfersTab';
-import { AmendVoucherButton } from './treasury/AmendVoucherDialog';
+import { DraftVoucherButton } from './treasury/AmendVoucherDialog';
 import { enterTo, focusNamedField, GridSelect } from '../components/GridSelect';
 import { DocField, DocFields, DocLayout, DocValue, useDocShortcuts } from '../components/DocLayout';
 import { amountCell } from '../format/cells';
@@ -97,6 +102,7 @@ import { useDocumentLockStatus } from '../hooks/useDocumentLockStatus';
 import { DocumentLockBanner } from '../components/DocumentLockBanner';
 import { CostCenterLabel, CostCenterSelect } from '../components/CostCenterField';
 import { LIVE_REFRESH_MS, PICKER_FRESH_MS, refetchIfOlderThan } from '../liveRefresh';
+import { apiErrorText } from '../api/errors';
 
 // ------------------------------------------------------------- types
 
@@ -105,6 +111,10 @@ type CashBox = CashBoxListItemDto;
 type BankAccount = BankAccountListItemDto;
 /** A receipt or a payment in the list. */
 type Voucher = ReceiptListItemDto | PaymentListItemDto;
+const isFullyUnallocated = (voucher: Voucher | VoucherDetail) => {
+  const unallocatedAmount = 'unallocatedAmount' in voucher ? voucher.unallocatedAmount : undefined;
+  return typeof unallocatedAmount !== 'string' || dec(voucher.amount).eq(dec(unallocatedAmount));
+};
 /** A receipt or a payment with its allocations. */
 type VoucherDetail = ReceiptDetailDto | PaymentDetailDto;
 /** An open invoice to allocate against: a sales invoice for a receipt, a purchase invoice for a payment. */
@@ -189,19 +199,12 @@ function useTreasuryLookups() {
   return { cashAccounts, bankAccounts, accountsQuery: accounts };
 }
 
-/**
- * Parties for a voucher's picker: the side's own parties plus BOTH ones. The API
- * matches partyType exactly, so this asks twice (a BOTH party can be either side).
- */
+/** Parties for a voucher's picker: the API includes BOTH for customer/supplier selections. */
 function pickParties(side: 'CUSTOMER' | 'SUPPLIER', q: string | undefined, signal: AbortSignal): Promise<Party[]> {
-  const types = [side, 'BOTH'] as const;
-  return Promise.all(
-    types.map((partyType) =>
-      partiesControllerList({ partyType, pageSize: PICKER_PAGE_SIZE, ...(q ? { q } : {}) }, { signal }).then(
-        (r) => r.data.items,
-      ),
-    ),
-  ).then((pages) => pages.flat());
+  return partiesControllerList(
+    { partyType: side, pageSize: PICKER_PAGE_SIZE, ...(q ? { q } : {}) },
+    { signal },
+  ).then((r) => r.data.items);
 }
 
 // ------------------------------------------------------------- page
@@ -265,7 +268,7 @@ function CashBoxesTab() {
 
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['cash-boxes'] });
   const onError = (err: unknown) =>
-    apiMessage.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
+    void apiMessage.error(apiErrorText(t, err));
 
   const openCreate = () => {
     setEditing(null);
@@ -286,28 +289,29 @@ function CashBoxesTab() {
   };
 
   const save = useMutation({
-    // Create and update answer different statuses (201, 200): the result is not read, so it is unknown.
-    mutationFn: (values: CashBoxForm): Promise<unknown> => {
+    mutationFn: async (values: CashBoxForm) => {
       if (editing) {
         // An emptied branch is null: the box goes back to every branch.
-        return treasuryControllerUpdateCashBox(editing.id, {
+        return (await treasuryControllerUpdateCashBox(editing.id, {
           name: values.name,
           accountId: values.accountId,
           isActive: values.isActive,
           branchId: values.branchId ?? null,
-        });
+        })).data;
       }
-      // The form requires `code` when creating, so it is set here.
-      return treasuryControllerCreateCashBox({
-        code: values.code!,
+      return (await treasuryControllerCreateCashBox({
+        code: values.code?.trim() ? values.code : undefined,
         name: values.name,
         accountId: values.accountId,
         branchId: values.branchId,
         isActive: values.isActive,
-      });
+      })).data;
     },
-    onSuccess: () => {
-      apiMessage.success(t('common.saved'));
+    onSuccess: (saved) => {
+      const generatedCode = !editing && !form.getFieldValue('code')?.trim();
+      apiMessage.success(
+        generatedCode ? t('sequences.generatedCode', { code: saved.code }) : t('common.saved'),
+      );
       setModalOpen(false);
       invalidate();
     },
@@ -379,8 +383,8 @@ function CashBoxesTab() {
             }
           >
           {!editing && (
-            <Form.Item name="code" label={t('treasury.code')} rules={[{ required: true }]}>
-              <Input maxLength={50} />
+            <Form.Item name="code" label={t('treasury.code')}>
+              <Input maxLength={50} placeholder={t('sequences.automatic')} />
             </Form.Item>
           )}
           <Form.Item name="name" label={t('treasury.name')} rules={[{ required: true }]} className="span-2">
@@ -424,7 +428,7 @@ function BankAccountsTab() {
 
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['bank-accounts'] });
   const onError = (err: unknown) =>
-    apiMessage.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
+    void apiMessage.error(apiErrorText(t, err));
 
   const openCreate = () => {
     setEditing(null);
@@ -560,16 +564,21 @@ function BankAccountsTab() {
 
 function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
   const { t } = useTranslation();
+  const { can } = useAuth();
+  const canManage = can(PERMISSIONS.TREASURY_MANAGE);
+  const canUnpost = can(PERMISSIONS.TREASURY_UNPOST);
   const queryClient = useQueryClient();
   const [modalOpen, setModalOpen] = useState(false);
   useNewFromUrl(() => setModalOpen(true));
   const [viewId, setViewId] = useState<string | null>(null);
-  const [amendOpen, setAmendOpen] = useState(false);
+  const [autoStartAmendId, setAutoStartAmendId] = useState<string | null>(null);
+  const [draftEditOpen, setDraftEditOpen] = useState(false);
+  const [unpostId, setUnpostId] = useState<string | null>(null);
+  const [unpostReason, setUnpostReason] = useState('');
   const costCenters = useCostCenters();
   const [api, contextHolder] = message.useMessage();
   const onError = (err: unknown) =>
-    api.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
-
+    void api.error(apiErrorText(t, err));
   // Server-paged (ADR-022): search (number, party, cash account, description), sort and page go to the API.
   const numberKey = kind === 'receipt' ? 'receiptNo' : 'paymentNo';
   const dateKey = kind === 'receipt' ? 'receiptDate' : 'paymentDate';
@@ -610,14 +619,14 @@ function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
           : await treasuryControllerGetPayment(viewId!, { signal });
       return res.data;
     },
-    enabled: !!viewId && !modalOpen && !amendOpen,
-    refetchInterval: viewId && !modalOpen && !amendOpen ? LIVE_REFRESH_MS : false,
+    enabled: !!viewId && !modalOpen && !draftEditOpen,
+    refetchInterval: viewId && !modalOpen && !draftEditOpen ? LIVE_REFRESH_MS : false,
   });
   const lockDocType = kind === 'receipt' ? 'RECEIPT' : 'PAYMENT';
   const lockStatus = useDocumentLockStatus(
     lockDocType,
     viewId,
-    !!viewId && !modalOpen && !amendOpen,
+    !!viewId && !modalOpen && !draftEditOpen,
   );
   const lockedByOther = !!lockStatus.data?.holder && !lockStatus.data.holder.mine;
   const lockActionTooltip = lockedByOther ? t('common.documentLockActionDisabled') : undefined;
@@ -670,6 +679,61 @@ function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
     },
     onError,
   });
+  const postVoucher = useMutation({
+    mutationFn: async (id: string) => {
+      const postFn = kind === 'receipt' ? treasuryControllerPostReceipt : treasuryControllerPostPayment;
+      return (await postFn(id, { headers: idemHeaders() })).data;
+    },
+    onSuccess: (data) => {
+      api.success(t('treasury.posted'));
+      queryClient.setQueryData([kind, data.id], data);
+      invalidate();
+    },
+    onError,
+  });
+  const unpostVoucher = useMutation({
+    mutationFn: async (request: { id: string; reason: string }) => {
+      const unpostFn = kind === 'receipt' ? treasuryControllerUnpostReceipt : treasuryControllerUnpostPayment;
+      return (await unpostFn(request.id, { reason: request.reason }, { headers: idemHeaders() })).data;
+    },
+    onSuccess: (data) => {
+      api.success(t('treasury.unposted'));
+      setUnpostId(null);
+      setUnpostReason('');
+      queryClient.setQueryData([kind, data.id], data);
+      setViewId(data.id);
+      setAutoStartAmendId(data.id);
+      invalidate();
+    },
+    onError,
+  });
+  const unpostDialog = (
+    <Modal
+      open={unpostId !== null}
+      title={t('treasury.unpostTitle')}
+      okText={t('treasury.unpost')}
+      cancelText={t('common.cancel')}
+      confirmLoading={unpostVoucher.isPending}
+      okButtonProps={{ disabled: unpostReason.trim().length < 3 }}
+      onCancel={() => {
+        setUnpostId(null);
+        setUnpostReason('');
+      }}
+      onOk={() => {
+        if (unpostId && unpostReason.trim().length >= 3) {
+          unpostVoucher.mutate({ id: unpostId, reason: unpostReason.trim() });
+        }
+      }}
+    >
+      <Input.TextArea
+        autoSize={{ minRows: 3, maxRows: 6 }}
+        maxLength={500}
+        value={unpostReason}
+        onChange={(event) => setUnpostReason(event.target.value)}
+        placeholder={t('treasury.unpostReason')}
+      />
+    </Modal>
+  );
 
   const columns = [
     {
@@ -713,6 +777,8 @@ function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
       render: (_: unknown, v: Voucher) =>
         v.reversedAt ? (
           <Tag color="orange">{t('journal.reversedStatus')}</Tag>
+        ) : v.status === 'DRAFT' ? (
+          <Tag>{t('journal.draft')}</Tag>
         ) : (
           <Tag color="green">{t('journal.postedStatus')}</Tag>
         ),
@@ -720,7 +786,33 @@ function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
     {
       title: t('common.actions'), key: 'actions',
       width: 90,
-      render: (_: unknown, v: Voucher) => <Button size="small" onClick={() => setViewId(v.id)}>{t('common.view')}</Button>,
+      render: (_: unknown, v: Voucher) => (
+        <Space onClick={(e) => e.stopPropagation()}>
+          {canManage && v.status === 'DRAFT' && (
+            <EditRowButton
+              onClick={() => {
+                setAutoStartAmendId(v.id);
+                setViewId(v.id);
+              }}
+            />
+          )}
+          {canManage && v.status === 'DRAFT' && (
+            <Button size="small" onClick={() => postVoucher.mutate(v.id)}>
+              {t('treasury.post')}
+            </Button>
+          )}
+          {canUnpost &&
+            v.status === 'POSTED' &&
+            !v.reversedAt &&
+            v._count.allocations === 0 &&
+            isFullyUnallocated(v) && (
+              <Button size="small" onClick={() => setUnpostId(v.id)}>
+                {t('treasury.unpost')}
+              </Button>
+            )}
+          <Button size="small" onClick={() => setViewId(v.id)}>{t('common.view')}</Button>
+        </Space>
+      ),
     },
   ];
 
@@ -729,6 +821,9 @@ function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
   // A new voucher and an existing voucher each open as a full document page.
   if (modalOpen) {
     return (
+      <>
+      {contextHolder}
+      {unpostDialog}
       <VoucherForm
         kind={kind}
         onClose={() => setModalOpen(false)}
@@ -737,6 +832,7 @@ function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
           invalidate();
         }}
       />
+      </>
     );
   }
 
@@ -744,16 +840,18 @@ function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
     return (
       <>
         {contextHolder}
+        {unpostDialog}
         <DocumentLockBanner docType={lockDocType} id={viewId} query={lockStatus} />
         <DocLayout
           title={voucherTitle}
           docNo={(view && voucherNoOf(view)) ?? `#${viewId}`}
-          status={view ? 'POSTED' : undefined}
+          status={view?.status}
           onBack={() => setViewId(null)}
           actions={
             view && (
               <>
-                {!view.reversedAt &&
+                {view.status === 'POSTED' &&
+                  !view.reversedAt &&
                   view.party &&
                   // Refunds the other way (receipt from a supplier, payment to a customer) settle no invoice.
                   view.partyType === (kind === 'receipt' ? 'CUSTOMER' : 'SUPPLIER') &&
@@ -766,8 +864,9 @@ function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
                     </span>
                   </Tooltip>
                 )}
-                {!view.reversedAt && dec(view.amount).eq(dec(view.unallocatedAmount)) && (
-                  <AmendVoucherButton
+                {canManage && view.status === 'DRAFT' && (
+                  <DraftVoucherButton
+                    autoStart={autoStartAmendId === view.id}
                     kind={kind}
                     voucher={{
                       id: view.id,
@@ -775,14 +874,34 @@ function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
                       amount: view.amount,
                       referenceNo: view.referenceNo,
                       description: view.description,
+                      cashAccountId: view.cashAccountId,
+                      expenseAccountId: 'expenseAccount' in view ? view.expenseAccount?.id : undefined,
+                      costCenterId: view.costCenterId,
                     }}
                     onDone={invalidate}
-                    onDialogOpenChange={setAmendOpen}
+                    onDialogOpenChange={(open) => {
+                      setDraftEditOpen(open);
+                      if (open) setAutoStartAmendId(null);
+                    }}
                     disabled={lockedByOther}
                     disabledTooltip={lockActionTooltip}
                   />
                 )}
-                {!view.reversedAt && (
+                {canManage && view.status === 'DRAFT' && (
+                  <Popconfirm title={t('treasury.confirmPost')} onConfirm={() => postVoucher.mutate(view.id)}>
+                    <Button type="primary" loading={postVoucher.isPending} disabled={lockedByOther}>
+                      {t('treasury.post')}
+                    </Button>
+                  </Popconfirm>
+                )}
+                {canUnpost &&
+                  view.status === 'POSTED' &&
+                  !view.reversedAt &&
+                  view.allocations.length === 0 &&
+                  isFullyUnallocated(view) && (
+                    <Button onClick={() => setUnpostId(view.id)}>{t('treasury.unpost')}</Button>
+                  )}
+                {view.status === 'POSTED' && !view.reversedAt && (
                   <Tooltip title={lockActionTooltip}>
                     <span>
                       <ReverseButton
@@ -894,6 +1013,7 @@ function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
   return (
     <div>
       {contextHolder}
+      {unpostDialog}
       <ListToolbar
         search={list.search}
         onSearch={list.setSearch}
@@ -945,9 +1065,19 @@ function VouchersTab({ kind }: { kind: 'receipt' | 'payment' }) {
             ...(voucher.description ? [<span>{voucher.description}</span>] : []),
           ],
           actions: (voucher) => (
-            <Button size="small" onClick={() => setViewId(voucher.id)}>
-              {t('common.view')}
-            </Button>
+            <Space>
+              {canManage && !voucher.reversedAt && isFullyUnallocated(voucher) && (
+                  <EditRowButton
+                    onClick={() => {
+                      setAutoStartAmendId(voucher.id);
+                      setViewId(voucher.id);
+                    }}
+                  />
+                )}
+              <Button size="small" onClick={() => setViewId(voucher.id)}>
+                {t('common.view')}
+              </Button>
+            </Space>
           ),
         }}
       />
@@ -1183,7 +1313,7 @@ function VoucherForm({
       onCreated();
     },
     onError: (err) =>
-      apiMessage.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL')),
+      void apiMessage.error(apiErrorText(t, err)),
   });
 
   // Save stays enabled: a save attempt with gaps marks the missing fields instead.

@@ -7,6 +7,9 @@ import { itemCreateBody, itemUpdateBody, type ItemFormValues } from './itemPaylo
  * have a type error, so the list cannot drift from the generated DTO.
  */
 const UPDATE_KEYS = [
+  'code',
+  'itemKind',
+  'baseUnitId',
   'nameAr',
   'nameEn',
   'description',
@@ -23,8 +26,8 @@ const UPDATE_KEYS = [
 ] as const satisfies readonly (keyof UpdateItemDto)[];
 
 /**
- * What antd's onFinish hands over when editing: the disabled code, kind and
- * base unit included, and every optional field emptied the way its control
+ * What antd's onFinish hands over when editing: code, kind and base unit
+ * included, and every optional field emptied the way its control
  * empties (input '', number null, select undefined).
  */
 const emptied: ItemFormValues = {
@@ -63,18 +66,21 @@ const filled: ItemFormValues = {
 const sent = (body: object) => JSON.parse(JSON.stringify(body)) as Record<string, unknown>;
 
 describe('item form bodies (the Items page edit bug)', () => {
-  it('an edit sends only UpdateItemDto fields, never the fixed code, kind or base unit', () => {
+  it('an edit sends code, kind and base unit with every UpdateItemDto field', () => {
     for (const values of [emptied, filled]) {
       const keys = Object.keys(sent(itemUpdateBody(values)));
-      expect(keys).not.toContain('code');
-      expect(keys).not.toContain('itemKind');
-      expect(keys).not.toContain('baseUnitId');
+      expect(keys).toContain('code');
+      expect(keys).toContain('itemKind');
+      expect(keys).toContain('baseUnitId');
       for (const key of keys) expect(UPDATE_KEYS).toContain(key);
     }
   });
 
   it('an edit sends every emptied optional field as null, so it is cleared', () => {
     expect(sent(itemUpdateBody(emptied))).toEqual({
+      code: 'A',
+      itemKind: 'STOCK',
+      baseUnitId: '7',
       nameAr: 'الصنف أ',
       nameEn: null,
       description: null,
@@ -91,6 +97,9 @@ describe('item form bodies (the Items page edit bug)', () => {
 
   it('an edit sends the filled values as they are', () => {
     expect(sent(itemUpdateBody(filled))).toEqual({
+      code: 'A',
+      itemKind: 'STOCK',
+      baseUnitId: '7',
       nameAr: 'الصنف أ',
       nameEn: 'Item A',
       description: 'Note',

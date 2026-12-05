@@ -5,6 +5,7 @@
  */
 import { ApiProperty } from '@nestjs/swagger';
 import { TenantStatus } from '../../../generated/prisma/enums.js';
+import { TenantModuleCode } from '../../../generated/prisma/enums.js';
 
 /** `{ accessToken }`: the body of register and switch-tenant (AuthService.issueSession, minus the refresh token). */
 export class AuthAccessTokenDto {
@@ -118,6 +119,9 @@ export class MeCurrentTenantDto {
 
   @ApiProperty({ type: () => MePlanRefDto, nullable: true })
   plan!: MePlanRefDto | null;
+
+  @ApiProperty({ enum: TenantModuleCode, enumName: 'TenantModuleCode', isArray: true })
+  modules!: TenantModuleCode[];
 }
 
 /** A branch the user may work in, inside the current membership. */

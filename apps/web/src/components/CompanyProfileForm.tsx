@@ -21,6 +21,7 @@ import {
 } from '@erp/api-client';
 import { EnterNav } from './EnterNav';
 import { WinGroup, WinPanel } from './WinForm';
+import { apiErrorText } from '../api/errors';
 
 /** The tenant's company profile (one query shared by the wizard, settings and home). */
 export function useCompany(enabled = true) {
@@ -79,7 +80,7 @@ export function CompanyProfileForm({
   }, [company.data, form]);
 
   const onError = (err: unknown) =>
-    message.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
+    void message.error(apiErrorText(t, err));
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ['company'] });
 
   const save = useMutation({

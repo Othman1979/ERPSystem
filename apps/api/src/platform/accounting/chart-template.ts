@@ -385,6 +385,14 @@ export const DEFAULT_UNITS = [
 export const DEFAULT_TAX_CATEGORIES = [
   { code: 'STANDARD', nameAr: 'ضريبة عامة', nameEn: 'Standard', rate: '16.0000', isDefault: true },
   { code: 'ZERO', nameAr: 'معفى / صفرية', nameEn: 'Zero-rated', rate: '0.0000' },
+  {
+    code: 'ZERO_RATED_O',
+    nameAr: 'صفرية (تصدير وجهات معفاة)',
+    nameEn: 'Zero-rated (export / exempt entities)',
+    rate: '0.0000',
+    einvoiceCode: 'O',
+    isDefault: false,
+  },
 ];
 
 export const DEFAULT_PAYMENT_METHODS = [
@@ -430,3 +438,17 @@ export const DOCUMENT_TYPE_PREFIXES: Record<string, string> = {
   LEAVE_REQUEST: 'LV',
   PAYROLL_SETTLEMENT: 'FS',
 };
+
+/** Company-scoped master-data code prefixes (Phase 39). */
+export const CODE_SEQUENCE_PREFIXES = {
+  CUSTOMER: 'CUS-',
+  SUPPLIER: 'SUP-',
+  ITEM: 'ITEM-',
+  WAREHOUSE: 'WH-',
+  EMPLOYEE: 'EMP-',
+  COST_CENTER: 'CC-',
+  CASH_BOX: 'CB-',
+} as const;
+
+export type CodeSequenceEntityType = keyof typeof CODE_SEQUENCE_PREFIXES;
+export const CODE_SEQUENCE_PADDING = 3;
