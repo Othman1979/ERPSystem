@@ -1,4 +1,4 @@
-import type { CreateSalesInvoiceDto, SalesInvoiceDetailDto } from '@erp/api-client';
+import type { CreateSalesInvoiceDto, SalesInvoiceDetailDto, SalesInvoiceLineViewDto } from '@erp/api-client';
 
 /** An editable line of the sales invoice form; numeric fields are decimal strings. */
 export interface SalesInvoiceFormLine {
@@ -7,6 +7,10 @@ export interface SalesInvoiceFormLine {
   qty?: string | null;
   price?: string | null;
   discountPct?: string | null;
+}
+
+export function salesInvoiceEnteredQty(line: Pick<SalesInvoiceLineViewDto, 'itemUnitId' | 'qty' | 'qtyBase'>): string {
+  return line.itemUnitId ? line.qty : line.qtyBase;
 }
 
 /** What the sales invoice form holds when the user saves. Dates are 'YYYY-MM-DD'. */

@@ -67,7 +67,7 @@ import { useCostCenters } from '../hooks/useCostCenters';
 import { CostCenterLabel, CostCenterSelect } from '../components/CostCenterField';
 import { PrintPdfButton } from '../components/PrintPdfButton';
 import { useNewFromUrl } from '../useNewFromUrl';
-import { salesInvoiceBody, salesInvoiceFormDefaults } from './sales/invoicePayload';
+import { salesInvoiceBody, salesInvoiceEnteredQty, salesInvoiceFormDefaults } from './sales/invoicePayload';
 import { warehouseSearchMatches, warehouseSearchText } from './sales/warehouseSearch';
 import { InvoiceDiscountField } from './sales/InvoiceDiscountField';
 import {
@@ -664,7 +664,7 @@ function InvoiceForm({
         key: i + 1,
         itemId: l.itemId,
         itemUnitId: l.itemUnitId ?? undefined,
-        qty: l.qtyBase,
+        qty: salesInvoiceEnteredQty(l),
         price: l.unitPrice,
         discountPct: l.discountPct,
       }));
