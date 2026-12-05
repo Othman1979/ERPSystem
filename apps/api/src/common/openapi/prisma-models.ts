@@ -868,6 +868,36 @@ export class DocumentSequenceRow {
   updatedAt!: string;
 }
 
+/** Scalar columns of the Prisma model `JournalVoucherKind`, as JSON. */
+export class JournalVoucherKindRow {
+  @ApiProperty({ type: 'string' })
+  id!: string;
+  @ApiProperty({ type: 'string' })
+  tenantId!: string;
+  @ApiProperty({ type: 'string' })
+  companyId!: string;
+  @ApiProperty({ type: 'string' })
+  code!: string;
+  @ApiProperty({ type: 'string' })
+  nameAr!: string;
+  @ApiProperty({ type: 'string', nullable: true })
+  nameEn!: string | null;
+  @ApiProperty({ type: 'string' })
+  prefix!: string;
+  @ApiProperty({ type: 'integer' })
+  startNumber!: number;
+  @ApiProperty({ type: 'integer' })
+  padding!: number;
+  @ApiProperty({ type: 'boolean' })
+  isActive!: boolean;
+  @ApiProperty({ type: 'string', nullable: true })
+  createdBy!: string | null;
+  @ApiProperty({ type: 'string', format: 'date-time' })
+  createdAt!: string;
+  @ApiProperty({ type: 'string', format: 'date-time' })
+  updatedAt!: string;
+}
+
 /** Scalar columns of the Prisma model `JournalEntry`, as JSON. */
 export class JournalEntryRow {
   @ApiProperty({ type: 'string' })
@@ -892,6 +922,8 @@ export class JournalEntryRow {
   postingKind!: JournalPostingKind;
   @ApiProperty({ enum: JournalVoucherType, enumName: 'JournalVoucherType' })
   voucherType!: JournalVoucherType;
+  @ApiProperty({ type: 'string', nullable: true })
+  voucherKindId!: string | null;
   @ApiProperty({ enum: JournalEntryStatus, enumName: 'JournalEntryStatus' })
   status!: JournalEntryStatus;
   @ApiProperty({ type: 'string', nullable: true })

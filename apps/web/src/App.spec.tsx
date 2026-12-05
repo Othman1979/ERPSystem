@@ -253,7 +253,11 @@ describe('screens follow the role permissions from GET /me', () => {
     await openTab('nav.groupAdmin');
     expect(sideMenu()).not.toContain(i18n.t('nav.users'));
     // Everything else of the admin group is still there.
-    expect(sideMenu()).toEqual(expect.arrayContaining([i18n.t('nav.branches'), i18n.t('nav.settings')]));
+    expect(sideMenu()).toEqual(expect.arrayContaining([
+      i18n.t('nav.branches'),
+      i18n.t('nav.settings'),
+      i18n.t('nav.voucherTypes'),
+    ]));
   });
 
   it('shows the accountant "no access" on /users, without asking the API', async () => {

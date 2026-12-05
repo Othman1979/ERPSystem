@@ -217,6 +217,11 @@ describe('Tenant isolation sweep (ADR-010 §10.4)', () => {
     await create('/journal-entries', je('10'), 'journalDraft');
     await create('/journal-entries', je('20'), 'journal');
     await post(`/journal-entries/${id.journal}/post`);
+    await create(
+      '/journal-voucher-kinds',
+      { code: 'SWEEP', nameAr: `Sweep ${MARK}`, prefix: 'SWP', startNumber: 1, padding: 4 },
+      'journalVoucherKind',
+    );
 
     const invoice = (qty: string) => ({
       invoiceDate: '2026-03-01',
@@ -364,6 +369,7 @@ describe('Tenant isolation sweep (ADR-010 §10.4)', () => {
       accounts: id.account,
       'fiscal-years': id.fiscalYear,
       'fiscal-periods': id.fiscalPeriod,
+      'journal-voucher-kinds': id.journalVoucherKind,
       units: id.unit,
       'tax-categories': id.taxCategory,
       'payment-methods': id.paymentMethod,
@@ -430,6 +436,7 @@ describe('Tenant isolation sweep (ADR-010 §10.4)', () => {
     if (p === '/api/v1/journal-entries/{id}') {
       return { entryDate: '2026-04-01', lines: [{ accountId: id.account, debit: '1' }, { accountId: id.bankAccountGl, credit: '1' }] };
     }
+    if (p === '/api/v1/journal-voucher-kinds/{id}') return { nameAr: 'Other kind', isActive: true };
     if (p === '/api/v1/sales-returns/{id}') return { returnDate: '2026-04-01', originalInvoiceId: id.salesInvoice, refundType: 'CREDIT', lines: [{ originalLineId: '1', qty: '1' }] };
     if (p === '/api/v1/purchase-returns/{id}') return { returnDate: '2026-04-01', originalInvoiceId: id.purchaseInvoice, warehouseId: id.warehouse, refundType: 'CREDIT', lines: [{ originalLineId: '1', qty: '1' }] };
     if (p === '/api/v1/stock-adjustments/{id}') return { adjustmentDate: '2026-04-01', adjustmentType: 'IN', warehouseId: id.warehouse, lines: [{ itemId: id.item, qty: '1', unitCost: '1' }] };
@@ -566,6 +573,7 @@ describe('Tenant isolation sweep (ADR-010 §10.4)', () => {
       employeeId: id.employee,
       warehouseId: id.warehouse,
       fiscalYearId: id.fiscalYear,
+      voucherKindId: id.journalVoucherKind,
       branchId: id.branch,
       cashAccountId: id.account,
       cashBoxId: id.cashBox,

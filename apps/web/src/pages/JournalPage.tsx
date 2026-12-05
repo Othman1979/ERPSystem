@@ -64,6 +64,7 @@ import {
   journalControllerDeleteDraft,
   journalControllerGet,
   journalControllerList,
+  journalControllerListVoucherKinds,
   journalControllerPost,
   journalControllerReverse,
   journalControllerUnpost,
@@ -74,6 +75,7 @@ import {
   type JournalEntryDetailDto,
   type JournalEntryLineDto,
   type JournalEntryListItemDto,
+  type JournalVoucherKindDto,
   type JournalVoucherType,
 } from '@erp/api-client';
 import { idemHeaders } from '../idempotency';
@@ -93,7 +95,7 @@ import { ListToolbar } from '../components/ListToolbar';
 import { usePagedQuery } from '../hooks/usePagedQuery';
 import { LIVE_REFRESH_MS, PICKER_FRESH_MS, refetchIfOlderThan } from '../liveRefresh';
 import { DocField, DocFields, DocLayout, DocValue, useDocShortcuts } from '../components/DocLayout';
-import { codeAndName } from '../i18n/displayName';
+import { codeAndName, displayName } from '../i18n/displayName';
 import { entryDescription } from '../i18n/entryDescription';
 import { formatDate } from '../format/date';
 import { Num } from '../components/Num';
@@ -106,6 +108,7 @@ type JournalEntry = JournalEntryDetailDto;
 interface JournalEntryDraft {
   entryDate: string;
   voucherType: VoucherType;
+  voucherKindId: string | null;
   description: string;
   lines: JournalLineDraft[];
   accountLabels: Record<string, string>;
@@ -143,6 +146,16 @@ function VoucherTag({ type }: { type?: VoucherType }) {
   return <Tag color={VOUCHER_TAG_COLOR[vt]}>{t(VOUCHER_TYPE_LABEL[vt])}</Tag>;
 }
 
+function EntryVoucherTag({
+  entry,
+}: {
+  entry: { voucherType?: VoucherType; voucherKind?: Pick<JournalVoucherKindDto, 'nameAr' | 'nameEn'> | null };
+}) {
+  return entry.voucherKind
+    ? <Tag color="purple">{displayName(entry.voucherKind)}</Tag>
+    : <VoucherTag type={entry.voucherType} />;
+}
+
 export function JournalPage() {
   const { t } = useTranslation();
   const { can, me, companyId } = useAuth();
@@ -151,7 +164,7 @@ export function JournalPage() {
   const [statusFilter, setStatusFilter] = useState<JournalControllerListStatus | undefined>(
     () => (searchParams.get('status') === 'DRAFT' ? 'DRAFT' : undefined),
   );
-  const [typeFilter, setTypeFilter] = useState<JournalControllerListVoucherType | undefined>(undefined);
+  const [typeFilter, setTypeFilter] = useState<string | undefined>(undefined);
   const [screen, setScreen] = useState<'list' | 'entry'>('list');
   const [entryId, setEntryId] = useState<string | null>(null); // null → new entry
   const [reverseTarget, setReverseTarget] = useState<JournalEntry | null>(null);
@@ -177,6 +190,7 @@ export function JournalPage() {
           setAmendTarget(data);
           setNewDate(dayjs(data.entryDate.slice(0, 10)));
           setNewVoucherType(data.voucherType ?? 'JOURNAL');
+          setNewVoucherKindId(data.voucherKind?.id ?? null);
           setNewDescription(data.description ?? '');
           setLines(
             data.lines.map((line, index) => ({
@@ -203,6 +217,7 @@ export function JournalPage() {
   // ---- new-entry form state ----
   const [newDate, setNewDate] = useState<Dayjs>(dayjs());
   const [newVoucherType, setNewVoucherType] = useState<VoucherType>('JOURNAL');
+  const [newVoucherKindId, setNewVoucherKindId] = useState<string | null>(null);
   const [newDescription, setNewDescription] = useState('');
   const [lines, setLines] = useState<JournalLineDraft[]>([emptyLine(1), emptyLine(2)]);
   const [restoredAccountLabels, setRestoredAccountLabels] = useState<Record<string, string>>({});
@@ -221,11 +236,15 @@ export function JournalPage() {
   // Server-paged (ADR-022): search (entry number, description), filters, sort and page go to the API.
   const list = usePagedQuery<
     JournalEntryListItemDto,
-    { status?: JournalControllerListStatus; voucherType?: JournalControllerListVoucherType },
+    { status?: JournalControllerListStatus; voucherType?: JournalControllerListVoucherType; voucherKindId?: string },
     JournalControllerListSort
   >({
     key: ['journal-entries', 'list'],
-    filters: { status: statusFilter, voucherType: typeFilter },
+    filters: {
+      status: statusFilter,
+      voucherType: typeFilter && !typeFilter.startsWith('KIND:') ? typeFilter as JournalControllerListVoucherType : undefined,
+      voucherKindId: typeFilter?.startsWith('KIND:') ? typeFilter.slice(5) : undefined,
+    },
     defaultSort: '-entryDate',
     fetch: (params, signal) => journalControllerList(params, { signal }).then((r) => r.data),
     enabled: screen === 'list',
@@ -233,6 +252,14 @@ export function JournalPage() {
   });
 
   const accountsQuery = useAccounts();
+  const voucherKindsQuery = useQuery({
+    queryKey: ['journal-voucher-kinds'],
+    queryFn: ({ signal }) => journalControllerListVoucherKinds({ signal }).then((res) => res.data),
+    staleTime: PICKER_FRESH_MS,
+  });
+  const voucherKinds = voucherKindsQuery.data ?? [];
+  const customVoucherKinds = voucherKinds.filter((kind) => !kind.isSystem && kind.id);
+  const activeVoucherKinds = voucherKinds.filter((kind) => kind.isActive && !kind.isSystem && kind.id);
   const { data: accounts } = accountsQuery;
   const centres = useCostCenters();
 
@@ -278,6 +305,7 @@ export function JournalPage() {
   const initialEntryDraft = useRef<JournalEntryDraft>({
     entryDate: newDate.format('YYYY-MM-DD'),
     voucherType: 'JOURNAL',
+    voucherKindId: null,
     description: '',
     lines: [emptyLine(1), emptyLine(2)],
     accountLabels: {},
@@ -286,6 +314,7 @@ export function JournalPage() {
   const entryDraftValue: JournalEntryDraft = {
     entryDate: newDate.format('YYYY-MM-DD'),
     voucherType: newVoucherType,
+    voucherKindId: newVoucherKindId,
     description: newDescription,
     lines,
     accountLabels: Object.fromEntries(
@@ -324,6 +353,7 @@ export function JournalPage() {
     onRestore: (draft) => {
       setNewDate(dayjs(draft.entryDate));
       setNewVoucherType(draft.voucherType);
+      setNewVoucherKindId(draft.voucherKindId ?? null);
       setNewDescription(draft.description);
       setLines(draft.lines);
       setRestoredAccountLabels(draft.accountLabels);
@@ -345,12 +375,13 @@ export function JournalPage() {
   };
   const onError = (err: unknown) => void apiMessage.error(errorText(err));
 
-  const openNew = (voucherType: VoucherType = 'JOURNAL') => {
+  const openNew = (voucherType: VoucherType = 'JOURNAL', voucherKindId: string | null = null) => {
     const date = dayjs();
     const initialLines = [emptyLine(1), emptyLine(2)];
     initialEntryDraft.current = {
       entryDate: date.format('YYYY-MM-DD'),
       voucherType,
+      voucherKindId,
       description: '',
       lines: initialLines,
       accountLabels: {},
@@ -363,6 +394,7 @@ export function JournalPage() {
     draftRefreshStartedId.current = null;
     setNewDate(date);
     setNewVoucherType(voucherType);
+    setNewVoucherKindId(voucherKindId);
     setNewDescription('');
     setLines(initialLines);
     setRestoredAccountLabels({});
@@ -405,6 +437,7 @@ export function JournalPage() {
     // The API's date is midnight UTC: take the calendar day, not the local instant.
     setNewDate(dayjs(e.entryDate.slice(0, 10)));
     setNewVoucherType(e.voucherType ?? 'JOURNAL');
+    setNewVoucherKindId(e.voucherKind?.id ?? null);
     setNewDescription(e.description ?? '');
     setLines(
       e.lines.map((l, i) => ({
@@ -454,6 +487,7 @@ export function JournalPage() {
         entryDate: newDate.format('YYYY-MM-DD'),
         description: newDescription || undefined,
         voucherType: newVoucherType,
+        voucherKindId: newVoucherKindId,
         lines: sentLines(),
       }),
     onSuccess: (res) => {
@@ -480,6 +514,9 @@ export function JournalPage() {
           entryDate: newDate.format('YYYY-MM-DD'),
           description: newDescription || undefined,
           voucherType: newVoucherType,
+          ...(newVoucherKindId !== (amendTarget?.voucherKind?.id ?? null)
+            ? { voucherKindId: newVoucherKindId }
+            : {}),
           lines: sentLines(),
         },
         { headers: editLock.headers },
@@ -649,10 +686,18 @@ export function JournalPage() {
                   placeholder={t('journal.voucherType')}
                   value={typeFilter}
                   onChange={(v) => setTypeFilter(v)}
-                  options={VOUCHER_TYPES.map((vt) => ({
-                    value: vt,
-                    label: t(VOUCHER_TYPE_LABEL[vt]),
-                  }))}
+                  options={[
+                    ...VOUCHER_TYPES.map((vt) => ({
+                      value: vt,
+                      label: t(VOUCHER_TYPE_LABEL[vt]),
+                    })),
+                    ...customVoucherKinds.map((kind) => ({
+                      value: `KIND:${kind.id!}`,
+                      label: kind.isActive
+                        ? displayName(kind)
+                        : `${displayName(kind)} (${t('journal.voucherKinds.inactive')})`,
+                    })),
+                  ]}
                 />
             </>
           }
@@ -663,11 +708,23 @@ export function JournalPage() {
                 icon={<PlusOutlined />}
                 onClick={() => openNew()}
                 menu={{
-                  items: VOUCHER_TYPES.map((vt) => ({
-                    key: vt,
-                    label: t(VOUCHER_TYPE_LABEL[vt]),
-                  })),
-                  onClick: ({ key }) => openNew(key as VoucherType),
+                  items: [
+                    ...VOUCHER_TYPES.map((vt) => ({
+                      key: vt,
+                      label: t(VOUCHER_TYPE_LABEL[vt]),
+                    })),
+                    ...activeVoucherKinds.map((kind) => ({
+                      key: `KIND:${kind.id!}`,
+                      label: displayName(kind),
+                    })),
+                  ],
+                  onClick: ({ key }) => {
+                    const value = String(key);
+                    openNew(
+                      value.startsWith('KIND:') ? 'JOURNAL' : value as VoucherType,
+                      value.startsWith('KIND:') ? value.slice(5) : null,
+                    );
+                  },
                 }}
               >
                 {t('journal.newEntry')}
@@ -710,7 +767,7 @@ export function JournalPage() {
               ) : (
                 <Tag color="green">{t('journal.postedStatus')}</Tag>
               ),
-            meta: (entry) => [<span>{t(VOUCHER_TYPE_LABEL[entry.voucherType])}</span>],
+            meta: (entry) => [<EntryVoucherTag entry={entry} />],
             actions: (entry) =>
               entry.status === 'DRAFT' ? (
                 <Space>
@@ -745,7 +802,7 @@ export function JournalPage() {
               title: t('journal.voucherType'),
               dataIndex: 'voucherType',
               width: 110,
-              render: (v: VoucherType | undefined) => <VoucherTag type={v} />,
+              render: (_v: VoucherType | undefined, entry: JournalEntryListItemDto) => <EntryVoucherTag entry={entry} />,
             },
             {
               title: t('journal.date'),
@@ -975,12 +1032,29 @@ export function JournalPage() {
               onKeyDown={enterTo(() => focusNamedField('date'))}
             >
               <GridSelect
-                value={newVoucherType}
-                onChange={setNewVoucherType}
-                options={VOUCHER_TYPES.map((vt) => ({
-                  value: vt,
-                  label: t(VOUCHER_TYPE_LABEL[vt]),
-                }))}
+                value={newVoucherKindId ? `KIND:${newVoucherKindId}` : newVoucherType}
+                onChange={(value) => {
+                  if (String(value).startsWith('KIND:')) {
+                    setNewVoucherKindId(String(value).slice(5));
+                    setNewVoucherType('JOURNAL');
+                  } else {
+                    setNewVoucherKindId(null);
+                    setNewVoucherType(value as VoucherType);
+                  }
+                }}
+                options={[
+                  ...VOUCHER_TYPES.map((vt) => ({
+                    value: vt,
+                    label: t(VOUCHER_TYPE_LABEL[vt]),
+                  })),
+                  ...voucherKinds
+                    .filter((kind) => !kind.isSystem && kind.id && (kind.isActive || kind.id === newVoucherKindId))
+                    .map((kind) => ({
+                      value: `KIND:${kind.id!}`,
+                      label: displayName(kind),
+                      disabled: !kind.isActive,
+                    })),
+                ]}
               />
             </DocField>
             <DocField
@@ -1007,7 +1081,7 @@ export function JournalPage() {
         ) : (
           <DocFields>
             <DocField label={t('journal.voucherType')}>
-              <DocValue>{entry ? <VoucherTag type={entry.voucherType} /> : '—'}</DocValue>
+              <DocValue>{entry ? <EntryVoucherTag entry={entry} /> : '—'}</DocValue>
             </DocField>
             <DocField label={t('journal.date')}>
               <DocValue>{entry ? formatDate(entry.entryDate) : '—'}</DocValue>
