@@ -14,6 +14,7 @@ export function useSalesPriceListSelection(initialId: string | null | undefined,
   const [priceListId, setPriceListId] = useState<string | undefined>(initialId ?? undefined);
   const manuallyChanged = useRef(false);
   const previousCustomerId = useRef(customerId);
+  const restoredForCustomer = useRef<string | null | undefined>(undefined);
   const pendingDefaultForCustomer = useRef<string | null | undefined>(initialId ? undefined : customerId ?? null);
   const lists = useQuery({
     queryKey: ['price-lists'],
@@ -28,6 +29,12 @@ export function useSalesPriceListSelection(initialId: string | null | undefined,
     const retail = lists.data?.find((list) => list.code === 'RETAIL' && list.isActive);
     if (previousCustomerId.current !== customerId) {
       previousCustomerId.current = customerId;
+      const restoredCustomerId = restoredForCustomer.current;
+      restoredForCustomer.current = undefined;
+      if (restoredCustomerId !== undefined && restoredCustomerId === (customerId ?? null)) {
+        pendingDefaultForCustomer.current = undefined;
+        return;
+      }
       manuallyChanged.current = false;
       pendingDefaultForCustomer.current = customerId ?? null;
       if (!customerId) {
@@ -62,9 +69,10 @@ export function useSalesPriceListSelection(initialId: string | null | undefined,
   }, [customer.data?.defaultPriceListId, customer.data?.id, customerId, initialId, lists.data, priceListId]);
   return {
     priceListId,
-    setPriceListId: (id: string | undefined) => {
+    setPriceListId: (id: string | undefined, options?: { forCustomerId: string | null }) => {
       manuallyChanged.current = true;
       pendingDefaultForCustomer.current = undefined;
+      restoredForCustomer.current = options?.forCustomerId;
       setPriceListId(id);
     },
     lists: (lists.data ?? []).filter((list) => list.isActive || list.id === initialId),

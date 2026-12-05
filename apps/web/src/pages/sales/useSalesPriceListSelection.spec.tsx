@@ -19,6 +19,7 @@ const lists: SalesPriceList[] = [
   { id: 'retail', code: 'RETAIL', nameAr: 'مفرق', nameEn: 'Retail', isActive: true },
   { id: 'wholesale', code: 'WHOLESALE', nameAr: 'جملة', nameEn: 'Wholesale', isActive: true },
   { id: 'manual', code: 'PROMO', nameAr: 'عرض', nameEn: 'Promotion', isActive: true },
+  { id: 'p115', code: 'P115', nameAr: 'قائمة ١١٥', nameEn: 'Price list 115', isActive: true },
 ];
 
 let root: Root | undefined;
@@ -28,18 +29,22 @@ function Harness({
   initialId,
   customerId,
   restoreListId,
+  restoreCustomerId,
 }: {
   initialId?: string;
   customerId?: string;
   restoreListId?: string;
+  restoreCustomerId?: string;
 }) {
-  const selection = useSalesPriceListSelection(initialId, customerId);
+  const [restoredCustomerId, setRestoredCustomerId] = useState<string | undefined>();
+  const selection = useSalesPriceListSelection(initialId, customerId ?? restoredCustomerId);
   const restored = useRef(false);
   useEffect(() => {
-    if (!restoreListId || restored.current) return;
-    selection.setPriceListId(restoreListId);
+    if (!restoreListId || !restoreCustomerId || restored.current) return;
+    selection.setPriceListId(restoreListId, { forCustomerId: restoreCustomerId });
+    setRestoredCustomerId(restoreCustomerId);
     restored.current = true;
-  }, [restoreListId, selection.setPriceListId]);
+  }, [restoreCustomerId, restoreListId, selection.setPriceListId]);
   const [lines, setLines] = useState([{ itemId: 'item-1', unitPrice: '1.000' }]);
   const previous = useRef(new Map([['item-1:', '1.000']]));
   useEffect(() => {
@@ -48,7 +53,9 @@ function Harness({
         ? '1.150'
         : selection.priceListId === 'manual'
           ? '1.350'
-          : '1.000';
+          : selection.priceListId === 'p115'
+            ? '1.115'
+            : '1.000';
     const next = new Map([['item-1:', nextPrice]]);
     const previousPrices = previous.current;
     setLines((current) => repriceSalesLinesByList(current, previousPrices, next));
@@ -63,7 +70,12 @@ function Harness({
   );
 }
 
-async function renderHarness(props: { initialId?: string; customerId?: string; restoreListId?: string }) {
+async function renderHarness(props: {
+  initialId?: string;
+  customerId?: string;
+  restoreListId?: string;
+  restoreCustomerId?: string;
+}) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -184,15 +196,17 @@ describe('sales customer price-list selection', () => {
         resolveParty = resolve;
       }) as never,
     );
-    const { container, rerender, settle } = await renderHarness({});
-    rerender({ customerId: 'customer-1', restoreListId: 'manual' });
+    const { container, settle } = await renderHarness({
+      restoreCustomerId: 'customer-1',
+      restoreListId: 'p115',
+    });
     await settle();
-    expect(container.querySelector('[data-testid="price-list"]')?.textContent).toBe('PROMO');
+    expect(container.querySelector('[data-testid="price-list"]')?.textContent).toBe('P115');
 
     await act(async () => {
       resolveParty({ data: { id: 'customer-1', defaultPriceListId: 'wholesale' } });
     });
     await settle();
-    expect(container.querySelector('[data-testid="price-list"]')?.textContent).toBe('PROMO');
+    expect(container.querySelector('[data-testid="price-list"]')?.textContent).toBe('P115');
   });
 });

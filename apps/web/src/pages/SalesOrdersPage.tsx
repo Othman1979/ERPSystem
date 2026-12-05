@@ -613,7 +613,7 @@ function OrderEditor({
         <DocField label={t('sales.priceList')}>
           <Select
             value={priceList.priceListId}
-            onChange={priceList.setPriceListId}
+            onChange={(id) => priceList.setPriceListId(id)}
             options={priceList.lists.map((row) => ({
               value: row.id,
               label: `${row.code} — ${displayName(row)}${row.isActive ? '' : ` (${t('common.inactive')})`}`,

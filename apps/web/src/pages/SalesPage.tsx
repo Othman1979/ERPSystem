@@ -874,7 +874,7 @@ function InvoiceForm({
       setDueDate(draft.dueDate ? dayjs(draft.dueDate) : null);
       setCustomerId(draft.customerId ?? undefined);
       setCreatedCustomer(draft.customerOption ?? undefined);
-      priceList.setPriceListId(draft.priceListId ?? undefined);
+      priceList.setPriceListId(draft.priceListId ?? undefined, { forCustomerId: draft.customerId });
       setWarehouseId(draft.warehouseId ?? undefined);
       setPaymentType(draft.paymentType);
       setCashAccountId(draft.cashAccountId ?? undefined);
@@ -1076,7 +1076,7 @@ function InvoiceForm({
         <DocField label={t('sales.priceList')}>
           <Select
             value={priceList.priceListId}
-            onChange={priceList.setPriceListId}
+            onChange={(id) => priceList.setPriceListId(id)}
             options={priceList.lists.map((row) => ({
               value: row.id,
               label: `${row.code} — ${displayName(row, i18n.language)}${row.isActive ? '' : ` (${t('common.inactive')})`}`,
