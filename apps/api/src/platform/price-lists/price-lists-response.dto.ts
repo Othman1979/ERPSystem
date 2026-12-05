@@ -96,6 +96,9 @@ export class ResolvedPriceListUnitDto {
   @ApiProperty({ type: 'string' })
   unitId!: string;
 
+  @ApiProperty({ type: 'string', nullable: true })
+  itemUnitId!: string | null;
+
   @ApiProperty({ type: 'string', format: 'decimal', nullable: true })
   price!: string | null;
 
@@ -124,8 +127,15 @@ export class SalesPriceHintHistoryDto {
   @ApiProperty({ type: 'string', nullable: true })
   invoiceNo!: string | null;
 
-  @ApiProperty({ type: 'object', properties: { code: { type: 'string' }, nameAr: { type: 'string' } } })
-  customer!: { code: string; nameAr: string };
+  @ApiProperty({
+    type: 'object',
+    properties: {
+      code: { type: 'string' },
+      nameAr: { type: 'string' },
+      nameEn: { type: 'string', nullable: true },
+    },
+  })
+  customer!: { code: string; nameAr: string; nameEn: string | null };
 }
 
 export class SalesPriceHintLineResponseDto {

@@ -116,7 +116,14 @@ describe('sales price hints', () => {
     const all = await priceHints(a.token, String(party.body.id));
     expect(all.status).toBe(200);
     expect(all.body).toMatchObject({ lines: [
-        { lastSale: { unitPrice: '10', invoiceNo: `HINT-OTHER-${RUN}` }, lastSaleToCustomer: { unitPrice: '10' } },
+        {
+          lastSale: {
+            unitPrice: '10',
+            invoiceNo: `HINT-OTHER-${RUN}`,
+            customer: { nameEn: 'Customer and supplier' },
+          },
+          lastSaleToCustomer: { unitPrice: '10' },
+        },
         { lastSale: { unitPrice: '60', invoiceNo: `HINT-OTHER-${RUN}` }, lastSaleToCustomer: { unitPrice: '60' } },
       ] });
     const withoutCustomer = await priceHints(a.token);

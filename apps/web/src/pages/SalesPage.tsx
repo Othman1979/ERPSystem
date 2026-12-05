@@ -111,7 +111,7 @@ import { defaultSalesUnitPrice, redefaultSalesPrices } from './sales/customerPri
 import { useCustomerTaxTreatment } from './sales/useCustomerTaxTreatment';
 import { useSalesPriceListSelection } from './sales/useSalesPriceListSelection';
 import { useSalesPriceListPrices } from './sales/useSalesPriceListPrices';
-import { SalesPriceHints } from '../components/SalesPriceHints';
+import { SalesPriceHint, SalesPriceHintsProvider } from '../components/SalesPriceHints';
 import { amountCell, qtyCell, unitCostCell } from '../format/cells';
 import { dec, formatAmount } from '../format/number';
 import { invalidateStockDocument } from '../stockQueries';
@@ -730,10 +730,10 @@ function InvoiceForm({
     );
   }, [invoice, rememberItems]);
   const pricesIncludeTax = invoice?.pricesIncludeTax ?? company.data?.pricesIncludeTax ?? false;
-  const priceOf = useCallback((itemId: string, unitId?: string) => {
+  const priceOf = useCallback((itemId: string, itemUnitId?: string) => {
     const item = items.byId(itemId);
     const mapped = resolvedPrices.prices.get(itemId);
-    const price = mapped ? mapped.get(unitId ?? item?.baseUnitId ?? '') : item?.salePrice;
+    const price = mapped ? mapped.get(itemUnitId ?? '') : item?.salePrice;
     return item
       ? defaultSalesUnitPrice(
           { ...item, salePrice: price },
@@ -786,16 +786,17 @@ function InvoiceForm({
         line.itemId ? [[`${line.itemId}:${line.itemUnitId ?? ''}`, priceOf(line.itemId, line.itemUnitId)] as const] : [],
       ),
     );
+    const previous = previousListPrices.current;
     setLines((current) =>
       current.map((line) => {
         if (!line.itemId) return line;
         const key: `${string}:${string}` = `${line.itemId}:${line.itemUnitId ?? ''}`;
         const next = suggested.get(key);
-        const previous = previousListPrices.current.get(key);
+        const previousPrice = previous.get(key);
         const automatic =
           line.price == null ||
           line.price.trim() === '' ||
-          (previous !== undefined && dec(line.price).eq(previous));
+          (previousPrice !== undefined && dec(line.price).eq(previousPrice));
         return next !== undefined && automatic ? { ...line, price: next } : line;
       }),
     );
@@ -1166,29 +1167,34 @@ function InvoiceForm({
           })}
         />
       )}
-      <InvoiceLinesGrid
-        lines={lines}
-        onChange={setLines}
-        itemOptions={itemOptions}
-        onItemSearch={items.onSearch}
-        onItemOpen={items.onOpen}
-        onCreateItem={
-          can(PERMISSIONS.ITEM_MANAGE)
-            ? (lineKey, row, typedText) => setQuickCreate({ kind: 'item', lineKey, row, typedText })
-            : undefined
-        }
-        lockedItems={orderLinked}
-        maxQtyOf={orderLinked ? (key) => savedQtyByKey.get(key) : undefined}
-        serverAmounts={serverAmounts}
-        serverSummary={serverSummary}
-        serverPreviewRequired
-        zeroRated={taxTreatment !== 'STANDARD'}
-      />
-      <SalesPriceHints
-        lines={lines}
-        customerId={customerId}
-        itemLabel={(itemId) => codeAndName(items.byId(itemId) ?? { code: itemId, nameAr: itemId, nameEn: null })}
-      />
+      <SalesPriceHintsProvider lines={lines} customerId={customerId}>
+        <InvoiceLinesGrid
+          lines={lines}
+          onChange={setLines}
+          itemOptions={itemOptions}
+          onItemSearch={items.onSearch}
+          onItemOpen={items.onOpen}
+          onCreateItem={
+            can(PERMISSIONS.ITEM_MANAGE)
+              ? (lineKey, row, typedText) => setQuickCreate({ kind: 'item', lineKey, row, typedText })
+              : undefined
+          }
+          lockedItems={orderLinked}
+          maxQtyOf={orderLinked ? (key) => savedQtyByKey.get(key) : undefined}
+          serverAmounts={serverAmounts}
+          serverSummary={serverSummary}
+          serverPreviewRequired
+          zeroRated={taxTreatment !== 'STANDARD'}
+          renderAfterLine={(line) => (
+            <SalesPriceHint
+              itemId={line.itemId}
+              itemUnitId={line.itemUnitId}
+              customerId={customerId}
+              pricesIncludeTax={pricesIncludeTax}
+            />
+          )}
+        />
+      </SalesPriceHintsProvider>
       <PartyFormDialog
         open={quickCreate?.kind === 'party'}
         initialValues={quickCreate?.kind === 'party' ? { nameAr: quickCreate.typedText, partyType: 'CUSTOMER' } : undefined}

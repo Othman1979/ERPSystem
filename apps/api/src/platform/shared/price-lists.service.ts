@@ -365,18 +365,22 @@ export class PriceListsService {
       }),
       db.itemUnit.findMany({
         where: { itemId: { in: itemIds }, isActive: true },
-        select: { itemId: true, unitId: true, factorToBase: true },
+        select: { id: true, itemId: true, unitId: true, factorToBase: true },
       }),
       db.itemPrice.findMany({
         where: { companyId, itemId: { in: itemIds }, priceListId: { in: [selectedList.id, retailList.id] } },
         select: { itemId: true, priceListId: true, unitId: true, price: true },
       }),
     ]);
-    const unitsByItem = new Map<string, { unitId: string; factorToBase: string }[]>();
+    const unitsByItem = new Map<string, { unitId: string; itemUnitId: string; factorToBase: string }[]>();
     for (const itemUnit of itemUnits) {
       const key = itemUnit.itemId.toString();
       const rows = unitsByItem.get(key) ?? [];
-      rows.push({ unitId: itemUnit.unitId.toString(), factorToBase: itemUnit.factorToBase.toString() });
+      rows.push({
+        unitId: itemUnit.unitId.toString(),
+        itemUnitId: itemUnit.id.toString(),
+        factorToBase: itemUnit.factorToBase.toString(),
+      });
       unitsByItem.set(key, rows);
     }
     const pricesByItem = new Map<string, StoredPrice[]>();
@@ -393,13 +397,14 @@ export class PriceListsService {
     return items.map((item) => {
       const itemId = item.id.toString();
       const units = [
-        { unitId: item.baseUnitId.toString(), factorToBase: '1' },
+        { unitId: item.baseUnitId.toString(), itemUnitId: null, factorToBase: '1' },
         ...(unitsByItem.get(itemId) ?? []),
       ];
       return {
         itemId,
         units: units.map((unit) => ({
           unitId: unit.unitId,
+          itemUnitId: unit.itemUnitId,
           ...resolvePrice({
             priceListId: selectedList.id.toString(),
             retailPriceListId: retailList.id.toString(),

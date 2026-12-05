@@ -84,6 +84,12 @@ describe('sales price lists', () => {
       units: [{ unitId: boxResponse.body.id, factorToBase: '12' }],
     });
     expect(setUnits.status).toBe(200);
+    const [boxItemUnit] = (await boot!.db.query(
+      'SELECT id FROM item_units WHERE item_id = ? AND unit_id = ?',
+      [itemId, boxResponse.body.id],
+    )) as { id: bigint }[];
+    const boxItemUnitId = boxItemUnit!.id.toString();
+    expect(boxItemUnitId).not.toBe(boxResponse.body.id);
 
     expect((await h.api().put(`/api/v1/price-lists/${created.body.id}`).set(auth).send({ isActive: true })).status).toBe(200);
     const putPrices = await h.api().put(`/api/v1/items/${itemId}/prices`).set(auth).send({
@@ -97,10 +103,21 @@ describe('sales price lists', () => {
       .get(`/api/v1/price-lists/${wholesale.id}/item-prices?itemIds=${itemId}`)
       .set(auth);
     expect(wholesaleResolved.status).toBe(200);
-    const wholesaleItem = (wholesaleResolved.body as { itemId: string; units: { unitId: string; price: string | null; source: string | null }[] }[])
+    const wholesaleItem = (wholesaleResolved.body as {
+      itemId: string;
+      units: { unitId: string; itemUnitId: string | null; price: string | null; source: string | null }[];
+    }[])
       .find((row) => row.itemId === itemId)!;
-    expect(wholesaleItem.units.find((unit) => unit.unitId === baseUnit.id)).toMatchObject({ price: '1', source: 'LIST' });
-    expect(wholesaleItem.units.find((unit) => unit.unitId === boxResponse.body.id)).toMatchObject({ price: '12', source: 'COMPUTED' });
+    expect(wholesaleItem.units.find((unit) => unit.unitId === baseUnit.id)).toMatchObject({
+      itemUnitId: null,
+      price: '1',
+      source: 'LIST',
+    });
+    expect(wholesaleItem.units.find((unit) => unit.unitId === boxResponse.body.id)).toMatchObject({
+      itemUnitId: boxItemUnitId,
+      price: '12',
+      source: 'COMPUTED',
+    });
 
     const withOverride = await h.api().put(`/api/v1/items/${itemId}/prices`).set(auth).send({
       prices: [
@@ -113,9 +130,16 @@ describe('sales price lists', () => {
     const overrideResolved = await h.api()
       .get(`/api/v1/price-lists/${wholesale.id}/item-prices?itemIds=${itemId}`)
       .set(auth);
-    const overrideItem = (overrideResolved.body as { itemId: string; units: { unitId: string; price: string | null; source: string | null }[] }[])
+    const overrideItem = (overrideResolved.body as {
+      itemId: string;
+      units: { unitId: string; itemUnitId: string | null; price: string | null; source: string | null }[];
+    }[])
       .find((row) => row.itemId === itemId)!;
-    expect(overrideItem.units.find((unit) => unit.unitId === boxResponse.body.id)).toMatchObject({ price: '11.5', source: 'LIST' });
+    expect(overrideItem.units.find((unit) => unit.unitId === boxResponse.body.id)).toMatchObject({
+      itemUnitId: boxItemUnitId,
+      price: '11.5',
+      source: 'LIST',
+    });
 
     const retailBaseRow = await h.api().put(`/api/v1/items/${itemId}/prices`).set(auth).send({
       prices: [{ priceListId: retail.id, unitId: baseUnit.id, price: '1.250' }],
@@ -123,6 +147,14 @@ describe('sales price lists', () => {
     expect(retailBaseRow.status).toBe(400);
     const report = await h.api().get(`/api/v1/reports/price-lists?priceListIds=${wholesale.id}&includeUnits=true`).set(auth);
     expect(report.status).toBe(200);
+    const invalidPriceListFilter = await h.api()
+      .get(`/api/v1/reports/price-lists?priceListIds=${wholesale.id},0`)
+      .set(auth);
+    expect(invalidPriceListFilter.status).toBe(400);
+    const invalidItemGroupFilter = await h.api()
+      .get('/api/v1/reports/price-lists?itemGroupId=not-an-id')
+      .set(auth);
+    expect(invalidItemGroupFilter.status).toBe(400);
     expect(report.body.items).toEqual(expect.arrayContaining([
       expect.objectContaining({ itemId, prices: expect.arrayContaining([expect.objectContaining({ priceListId: wholesale.id, price: '1' })]) }),
     ]));

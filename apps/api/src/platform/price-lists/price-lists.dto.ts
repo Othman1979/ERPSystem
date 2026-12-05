@@ -16,6 +16,8 @@ import {
 import { PageQueryDto } from '../../common/paging/page-query.dto.js';
 
 const ID = /^\d+$/;
+const POSITIVE_ID = /^[1-9]\d*$/;
+const POSITIVE_ID_LIST = /^[1-9]\d*(,[1-9]\d*)*$/;
 const MONEY = /^\d{1,15}(\.\d{1,3})?$/;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const queryBoolean = ({ value }: { value: unknown }) => value === true || value === 'true';
@@ -123,15 +125,17 @@ export class PriceListsReportQueryDto extends PageQueryDto {
   @IsIn(['ar', 'en'])
   lang?: 'ar' | 'en';
 
+  @ApiPropertyOptional({ pattern: POSITIVE_ID_LIST.source, maxLength: 4096 })
   @IsOptional()
   @IsString()
-  @Matches(/^\d+(,\d+)*$/)
+  @Matches(POSITIVE_ID_LIST)
   @MaxLength(4096)
   priceListIds?: string;
 
+  @ApiPropertyOptional({ pattern: POSITIVE_ID.source })
   @IsOptional()
   @IsString()
-  @Matches(ID)
+  @Matches(POSITIVE_ID)
   itemGroupId?: string;
 
   @IsOptional()

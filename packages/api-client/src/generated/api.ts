@@ -4042,6 +4042,8 @@ export interface SalesPriceHintsDto {
 export type SalesPriceHintHistoryDtoCustomer = {
   code?: string;
   nameAr?: string;
+  /** @nullable */
+  nameEn?: string | null;
 };
 
 export interface SalesPriceHintHistoryDto {
@@ -10277,6 +10279,8 @@ export const ResolvedPriceListUnitDtoSource = {
 export interface ResolvedPriceListUnitDto {
   unitId: string;
   /** @nullable */
+  itemUnitId: string | null;
+  /** @nullable */
   price: string | null;
   /** @nullable */
   source: ResolvedPriceListUnitDtoSource;
@@ -13992,14 +13996,15 @@ export type ReportsControllerPriceListsReportParams = {
    * @maxLength 100
    */
   q?: string;
-  format?: ReportsControllerPriceListsReportFormat;
-  lang?: ReportsControllerPriceListsReportLang;
   /**
    * @maxLength 4096
-   * @pattern ^\d+(,\d+)*$
+   * @pattern ^[1-9]\d*(,[1-9]\d*)*$
    */
   priceListIds?: string;
+  /** @pattern ^[1-9]\d*$ */
   itemGroupId?: string;
+  format?: ReportsControllerPriceListsReportFormat;
+  lang?: ReportsControllerPriceListsReportLang;
   /** @maxLength 100 */
   search?: string;
   includeInactiveItems?: boolean;

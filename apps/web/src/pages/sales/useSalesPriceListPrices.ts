@@ -5,7 +5,7 @@ import type { SalesFormLine } from './salesLines';
 
 interface ResolvedItem {
   itemId: string;
-  units: { unitId: string; price: string | null; source: string | null }[];
+  units: { itemUnitId: string | null; price: string | null; source: string | null }[];
 }
 
 export function useSalesPriceListPrices(
@@ -34,7 +34,7 @@ export function useSalesPriceListPrices(
   const prices = useMemo(() => {
     const result = new Map<string, Map<string, string | null>>();
     for (const item of query.data ?? []) {
-      result.set(item.itemId, new Map(item.units.map((unit) => [unit.unitId, unit.price])));
+      result.set(item.itemId, new Map(item.units.map((unit) => [unit.itemUnitId ?? '', unit.price])));
     }
     return result;
   }, [query.data]);

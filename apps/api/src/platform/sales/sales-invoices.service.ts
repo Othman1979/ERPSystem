@@ -757,6 +757,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
       invoiceNo: string | null;
       customerCode: string;
       customerNameAr: string;
+      customerNameEn: string | null;
       netAmount: Decimal;
       taxAmount: Decimal;
       qtyBase: Decimal;
@@ -764,7 +765,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
       WITH ranked AS (
         SELECT l.item_id AS itemId, i.customer_id AS customerId,
                i.invoice_date AS invoiceDate, i.invoice_no AS invoiceNo,
-               p.code AS customerCode, p.name_ar AS customerNameAr,
+               p.code AS customerCode, p.name_ar AS customerNameAr, p.name_en AS customerNameEn,
                l.net_amount AS netAmount, l.tax_amount AS taxAmount, l.qty_base AS qtyBase,
                ROW_NUMBER() OVER (PARTITION BY l.item_id ORDER BY i.invoice_date DESC, i.id DESC, l.id DESC) AS allRank,
                ROW_NUMBER() OVER (PARTITION BY l.item_id, i.customer_id ORDER BY i.invoice_date DESC, i.id DESC, l.id DESC) AS customerRank
@@ -780,11 +781,11 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
            AND l.item_id IN (${Prisma.join(itemIds)})
            AND ${branchSql(Prisma.raw('i.branch_id'))}
       )
-      SELECT itemId, customerId, 'ALL' AS scope, invoiceDate, invoiceNo, customerCode, customerNameAr,
+      SELECT itemId, customerId, 'ALL' AS scope, invoiceDate, invoiceNo, customerCode, customerNameAr, customerNameEn,
              netAmount, taxAmount, qtyBase
         FROM ranked WHERE allRank = 1
       UNION ALL
-      SELECT itemId, customerId, 'CUSTOMER' AS scope, invoiceDate, invoiceNo, customerCode, customerNameAr,
+      SELECT itemId, customerId, 'CUSTOMER' AS scope, invoiceDate, invoiceNo, customerCode, customerNameAr, customerNameEn,
              netAmount, taxAmount, qtyBase
         FROM ranked WHERE ${customerScope}`;
     const history = new Map(rows.map((row) => [`${row.itemId}:${row.scope}`, row]));
@@ -794,7 +795,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
             ...convertPriceHintToUnit(row.netAmount, row.taxAmount, row.qtyBase, factor),
             invoiceDate: row.invoiceDate.toISOString().slice(0, 10),
             invoiceNo: row.invoiceNo,
-            customer: { code: row.customerCode, nameAr: row.customerNameAr },
+            customer: { code: row.customerCode, nameAr: row.customerNameAr, nameEn: row.customerNameEn },
           }
         : null;
     return {

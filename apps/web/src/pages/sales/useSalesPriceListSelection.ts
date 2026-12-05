@@ -14,6 +14,7 @@ export function useSalesPriceListSelection(initialId: string | null | undefined,
   const [priceListId, setPriceListId] = useState<string | undefined>(initialId ?? undefined);
   const manuallyChanged = useRef(false);
   const previousCustomerId = useRef(customerId);
+  const pendingDefaultForCustomer = useRef<string | null | undefined>(initialId ? undefined : customerId ?? null);
   const lists = useQuery({
     queryKey: ['price-lists'],
     queryFn: ({ signal }) => apiFetchData<SalesPriceList[]>('/api/v1/price-lists', { signal }),
@@ -24,27 +25,46 @@ export function useSalesPriceListSelection(initialId: string | null | undefined,
     queryFn: ({ signal }) => partiesControllerGet(customerId!, { signal }).then((response) => response.data),
   });
   useEffect(() => {
+    const retail = lists.data?.find((list) => list.code === 'RETAIL' && list.isActive);
     if (previousCustomerId.current !== customerId) {
       previousCustomerId.current = customerId;
-      if (!manuallyChanged.current) {
-        const retail = lists.data?.find((list) => list.code === 'RETAIL');
-        setPriceListId(customer.data?.defaultPriceListId ?? retail?.id);
+      manuallyChanged.current = false;
+      pendingDefaultForCustomer.current = customerId ?? null;
+      if (!customerId) {
+        pendingDefaultForCustomer.current = undefined;
+        if (retail) setPriceListId(retail.id);
       }
       return;
     }
-    if (initialId && !priceListId && !manuallyChanged.current) {
-      setPriceListId(initialId);
+    const pendingCustomerId = pendingDefaultForCustomer.current;
+    if (pendingCustomerId === null && !customerId && lists.data) {
+      setPriceListId(retail?.id);
+      pendingDefaultForCustomer.current = undefined;
       return;
     }
-    if (!initialId && !priceListId && lists.data) {
-      const retail = lists.data.find((list) => list.code === 'RETAIL');
-      setPriceListId(customer.data?.defaultPriceListId ?? retail?.id);
+    if (
+      pendingCustomerId &&
+      pendingCustomerId === customerId &&
+      customer.data?.id === pendingCustomerId &&
+      lists.data &&
+      !manuallyChanged.current
+    ) {
+      const defaultList = lists.data.find(
+        (list) => list.id === customer.data?.defaultPriceListId && list.isActive,
+      );
+      setPriceListId(defaultList?.id ?? retail?.id);
+      pendingDefaultForCustomer.current = undefined;
+      return;
     }
-  }, [customer.data?.defaultPriceListId, customerId, initialId, lists.data, priceListId]);
+    if (!initialId && !priceListId && lists.data && !customerId && !manuallyChanged.current) {
+      setPriceListId(retail?.id);
+    }
+  }, [customer.data?.defaultPriceListId, customer.data?.id, customerId, initialId, lists.data, priceListId]);
   return {
     priceListId,
     setPriceListId: (id: string | undefined) => {
       manuallyChanged.current = true;
+      pendingDefaultForCustomer.current = undefined;
       setPriceListId(id);
     },
     lists: (lists.data ?? []).filter((list) => list.isActive || list.id === initialId),

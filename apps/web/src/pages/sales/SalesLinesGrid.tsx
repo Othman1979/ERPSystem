@@ -1,5 +1,6 @@
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { Button, InputNumber, Typography } from 'antd';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GridHint } from '../../components/GridHint';
 import { GridSelect } from '../../components/GridSelect';
@@ -26,6 +27,7 @@ export function SalesLinesGrid({
   nextKey,
   lineError,
   priceGaps,
+  renderAfterLine,
 }: {
   lines: SalesLineDraft[];
   onChange: (lines: SalesLineDraft[]) => void;
@@ -37,6 +39,7 @@ export function SalesLinesGrid({
   lineError?: string;
   /** Row indexes whose unit price is missing; marked as errors. */
   priceGaps: ReadonlySet<number>;
+  renderAfterLine?: (line: SalesLineDraft, row: number) => ReactNode;
 }) {
   const { t } = useTranslation();
 
@@ -71,9 +74,9 @@ export function SalesLinesGrid({
               <th style={{ width: 36 }} />
             </tr>
           </thead>
-          <tbody>
-            {lines.map((l, row) => (
-              <tr key={l.key}>
+          {lines.map((l, row) => (
+            <tbody key={l.key}>
+              <tr>
                 <td className="row-no">{row + 1}</td>
                 <td>
                   <GridSelect
@@ -166,8 +169,13 @@ export function SalesLinesGrid({
                   />
                 </td>
               </tr>
-            ))}
-          </tbody>
+              {renderAfterLine?.(l, row) && (
+                <tr className="invoice-line-hint-row">
+                  <td colSpan={7}>{renderAfterLine(l, row)}</td>
+                </tr>
+              )}
+            </tbody>
+          ))}
         </table>
       </div>
       <div className="entry-grid-footer">

@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { apiFetchData } from '@erp/api-client';
 import i18n from '../i18n';
-import { SalesPriceHints } from './SalesPriceHints';
+import { SalesPriceHint, SalesPriceHintsProvider } from './SalesPriceHints';
 
 vi.mock('@erp/api-client', () => ({ apiFetchData: vi.fn() }));
 
@@ -21,18 +21,24 @@ async function renderHints(customerId?: string) {
   act(() => {
     root!.render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <SalesPriceHints
+        <SalesPriceHintsProvider
           lines={[
-            { key: 1, itemId: '1' },
-            { key: 2, itemId: '2', itemUnitId: 'box' },
+            { itemId: '1' },
+            { itemId: '2', itemUnitId: '19' },
           ]}
           customerId={customerId}
-          itemLabel={(itemId) => `Item ${itemId}`}
-        />
+        >
+          <div>
+            <SalesPriceHint itemId="1" customerId={customerId} />
+            <SalesPriceHint itemId="2" itemUnitId="19" customerId={customerId} pricesIncludeTax />
+          </div>
+        </SalesPriceHintsProvider>
       </QueryClientProvider>,
     );
   });
-  await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  });
   return host;
 }
 
@@ -49,7 +55,7 @@ afterEach(() => {
 });
 
 describe('SalesPriceHints', () => {
-  it('batches requested units and renders informational customer and general history', async () => {
+  it('batches lines and formats tax-aware per-line history', async () => {
     vi.mocked(apiFetchData).mockResolvedValueOnce({ lines: [
       {
         itemId: '1',
@@ -57,19 +63,30 @@ describe('SalesPriceHints', () => {
         lastSale: {
           unitPrice: '1.250',
           unitPriceInclTax: '1.450',
-          invoiceDate: '2026-02-01',
+          invoiceDate: '2026-11-10',
           invoiceNo: 'S-1',
-          customer: { code: 'CUS-1', nameAr: 'Customer one' },
+          customer: { code: 'CUS-1', nameAr: 'عميل واحد', nameEn: 'Customer one' },
         },
         lastSaleToCustomer: {
           unitPrice: '1.100',
-          unitPriceInclTax: '1.276',
-          invoiceDate: '2026-01-15',
+          unitPriceInclTax: '1.200',
+          invoiceDate: '2026-11-10',
           invoiceNo: 'S-2',
-          customer: { code: 'CUS-1', nameAr: 'Customer one' },
+          customer: { code: 'CUS-1', nameAr: 'عميل واحد', nameEn: 'Customer one' },
         },
       },
-      { itemId: '2', itemUnitId: 'box', lastSale: null, lastSaleToCustomer: null },
+      {
+        itemId: '2',
+        itemUnitId: '19',
+        lastSale: {
+          unitPrice: '2.000',
+          unitPriceInclTax: '2.320',
+          invoiceDate: '2026-11-09',
+          invoiceNo: 'S-3',
+          customer: { code: 'CUS-2', nameAr: 'عميل اثنان', nameEn: 'Customer two' },
+        },
+        lastSaleToCustomer: null,
+      },
     ] } as never);
 
     const container = await renderHints('customer-1');
@@ -80,13 +97,24 @@ describe('SalesPriceHints', () => {
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({
-          lines: [{ itemId: '1' }, { itemId: '2', itemUnitId: 'box' }],
+          lines: [{ itemId: '1' }, { itemId: '2', itemUnitId: '19' }],
           customerId: 'customer-1',
         }),
       }),
     );
-    expect(container.textContent).toContain('1.250');
-    expect(container.textContent).toContain('Last sale to this customer');
-    expect(container.textContent).toContain('No posted sales history.');
+    const hints = [...container.querySelectorAll('[data-testid="sales-price-hint"]')];
+    expect(hints).toHaveLength(2);
+    expect(hints[0]?.textContent).toContain('Last sale: 1.250 (10/11/2026 – CUS-1 — Customer one)');
+    expect(hints[0]?.textContent).toContain('Last sale to this customer: 1.100 (10/11/2026)');
+    expect(hints[1]?.textContent).toContain('Last sale: 2.320 (09/11/2026 – CUS-2 — Customer two)');
+    expect(hints[1]?.textContent).toContain('No previous sales for this customer');
+  });
+
+  it('renders nothing when there is no history and no customer', async () => {
+    vi.mocked(apiFetchData).mockResolvedValueOnce({
+      lines: [{ itemId: '1', itemUnitId: null, lastSale: null, lastSaleToCustomer: null }],
+    } as never);
+    const container = await renderHints();
+    expect(container.querySelector('[data-testid="sales-price-hint"]')).toBeNull();
   });
 });

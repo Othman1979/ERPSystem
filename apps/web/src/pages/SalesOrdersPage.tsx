@@ -65,7 +65,7 @@ import { ReservationPanel, type ReservationLine } from './sales/ReservationPanel
 import { SalesLinesGrid, type SalesLineDraft } from './sales/SalesLinesGrid';
 import { missingSalesPriceLines } from './sales/salesLines';
 import { salesApprovalHint, salesOrderBody } from './sales/orderPayload';
-import { SalesPriceHints } from '../components/SalesPriceHints';
+import { SalesPriceHint, SalesPriceHintsProvider } from '../components/SalesPriceHints';
 import { useSalesPriceListSelection } from './sales/useSalesPriceListSelection';
 import { useSalesPriceListPrices } from './sales/useSalesPriceListPrices';
 
@@ -427,10 +427,10 @@ function OrderEditor({
     );
   }, [order, rememberItems]);
   const itemOptions = items.withSelected(lines.map((l) => l.itemId)).map((row) => ({ value: row.id, label: codeAndName(row) }));
-  const priceOf = useCallback((itemId: string, unitId?: string) => {
+  const priceOf = useCallback((itemId: string, itemUnitId?: string) => {
     const item = items.byId(itemId);
     const mapped = resolvedPrices.prices.get(itemId);
-    const price = mapped ? mapped.get(unitId ?? item?.baseUnitId ?? '') : item?.salePrice;
+    const price = mapped ? mapped.get(itemUnitId ?? '') : item?.salePrice;
     return item
       ? defaultSalesUnitPrice({ ...item, salePrice: price }, taxTreatment, pricesIncludeTax, taxRateFor(item))
       : undefined;
@@ -445,7 +445,8 @@ function OrderEditor({
         line.itemId ? [[`${line.itemId}:${line.itemUnitId ?? ''}`, priceOf(line.itemId, line.itemUnitId)] as const] : [],
       ),
     );
-    setLines((current) => repriceSalesLinesByList(current, previousSuggestedPrices.current, suggestedPrices));
+    const previous = previousSuggestedPrices.current;
+    setLines((current) => repriceSalesLinesByList(current, previous, suggestedPrices));
     previousSuggestedPrices.current = suggestedPrices;
   }, [priceList.priceListId, priceList.selected?.isActive, resolvedPrices.isLoading, resolvedPrices.prices, taxTreatment, pricesIncludeTax, taxRateById, defaultTaxId, priceOf]);
 
@@ -659,24 +660,29 @@ function OrderEditor({
           })}
         />
       )}
-      <SalesLinesGrid
-        lines={lines}
-        onChange={setLines}
-        itemOptions={itemOptions}
-        onItemSearch={items.onSearch}
-        priceOf={priceOf}
-        nextKey={() => {
-          lineSeq.current += 1;
-          return lineSeq.current;
-        }}
-        lineError={tried && missing.lines ? t('common.requiredField') : undefined}
-        priceGaps={new Set(tried ? priceGaps : [])}
-      />
-      <SalesPriceHints
-        lines={lines}
-        customerId={customerId}
-        itemLabel={(itemId) => codeAndName(items.byId(itemId) ?? { code: itemId, nameAr: itemId, nameEn: null })}
-      />
+      <SalesPriceHintsProvider lines={lines} customerId={customerId}>
+        <SalesLinesGrid
+          lines={lines}
+          onChange={setLines}
+          itemOptions={itemOptions}
+          onItemSearch={items.onSearch}
+          priceOf={priceOf}
+          nextKey={() => {
+            lineSeq.current += 1;
+            return lineSeq.current;
+          }}
+          lineError={tried && missing.lines ? t('common.requiredField') : undefined}
+          priceGaps={new Set(tried ? priceGaps : [])}
+          renderAfterLine={(line) => (
+            <SalesPriceHint
+              itemId={line.itemId}
+              itemUnitId={line.itemUnitId}
+              customerId={customerId}
+              pricesIncludeTax={pricesIncludeTax}
+            />
+          )}
+        />
+      </SalesPriceHintsProvider>
       <ReservationPanel warehouseId={warehouseId} lines={reservationLines} checkStock={false} />
 
       {cancelOpen && (
