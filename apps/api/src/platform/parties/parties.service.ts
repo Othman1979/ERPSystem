@@ -204,6 +204,7 @@ export class PartiesService {
     const { db } = this.support.tenant();
     const party = await db.party.findFirst({ where: { id } });
     if (!party) throw DomainError.notFound('Party', id.toString());
+    const code = dto.code?.trim();
     const taxTreatment = dto.taxTreatment ?? party.taxTreatment;
     const supplierTaxTreatment = dto.supplierTaxTreatment ?? party.supplierTaxTreatment;
     const partyType = dto.partyType ?? party.partyType;
@@ -218,47 +219,90 @@ export class PartiesService {
           ? dto.taxExemptionExpiresAt
           : party.taxExemptionExpiresAt,
     });
-    const updated = await db.party.update({
-      where: { id },
-      data: {
-        ...(dto.nameAr !== undefined ? { nameAr: dto.nameAr } : {}),
-        ...(dto.nameEn !== undefined ? { nameEn: dto.nameEn } : {}),
-        ...(dto.partyType !== undefined ? { partyType: dto.partyType } : {}),
-        ...(dto.taxNumber !== undefined ? { taxNumber: dto.taxNumber } : {}),
-        ...(dto.taxTreatment !== undefined ? { taxTreatment: dto.taxTreatment } : {}),
-        ...(dto.supplierTaxTreatment !== undefined
-          ? { supplierTaxTreatment: dto.supplierTaxTreatment }
-          : {}),
-        ...(dto.taxExemptionRef !== undefined ? { taxExemptionRef: dto.taxExemptionRef } : {}),
-        ...(dto.taxExemptionExpiresAt !== undefined
-          ? {
-              taxExemptionExpiresAt:
-                dto.taxExemptionExpiresAt === null ? null : new Date(dto.taxExemptionExpiresAt),
-            }
-          : {}),
-        ...(dto.nationalId !== undefined ? { nationalId: dto.nationalId } : {}),
-        ...(dto.nationalIdKind !== undefined ? { nationalIdKind: dto.nationalIdKind } : {}),
-        ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
-        ...(dto.address !== undefined ? { address: dto.address } : {}),
-        ...(dto.city !== undefined ? { city: dto.city } : {}),
-        ...(dto.creditLimit !== undefined
-          ? { creditLimit: dto.creditLimit === null ? null : new Decimal(dto.creditLimit) }
-          : {}),
-        ...(dto.paymentTermsDays !== undefined
-          ? { paymentTermsDays: dto.paymentTermsDays }
-          : {}),
-        ...(dto.isCashCustomer !== undefined
-          ? { isCashCustomer: dto.isCashCustomer }
-          : {}),
-        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
-        updatedBy: this.support.userId() ?? null,
-      },
-    });
+    let updated: typeof party;
+    try {
+      updated = await db.party.update({
+        where: { id },
+        data: {
+          ...(code !== undefined ? { code } : {}),
+          ...(dto.nameAr !== undefined ? { nameAr: dto.nameAr } : {}),
+          ...(dto.nameEn !== undefined ? { nameEn: dto.nameEn } : {}),
+          ...(dto.partyType !== undefined ? { partyType: dto.partyType } : {}),
+          ...(dto.taxNumber !== undefined ? { taxNumber: dto.taxNumber } : {}),
+          ...(dto.taxTreatment !== undefined ? { taxTreatment: dto.taxTreatment } : {}),
+          ...(dto.supplierTaxTreatment !== undefined
+            ? { supplierTaxTreatment: dto.supplierTaxTreatment }
+            : {}),
+          ...(dto.taxExemptionRef !== undefined ? { taxExemptionRef: dto.taxExemptionRef } : {}),
+          ...(dto.taxExemptionExpiresAt !== undefined
+            ? {
+                taxExemptionExpiresAt:
+                  dto.taxExemptionExpiresAt === null ? null : new Date(dto.taxExemptionExpiresAt),
+              }
+            : {}),
+          ...(dto.nationalId !== undefined ? { nationalId: dto.nationalId } : {}),
+          ...(dto.nationalIdKind !== undefined ? { nationalIdKind: dto.nationalIdKind } : {}),
+          ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
+          ...(dto.address !== undefined ? { address: dto.address } : {}),
+          ...(dto.city !== undefined ? { city: dto.city } : {}),
+          ...(dto.creditLimit !== undefined
+            ? { creditLimit: dto.creditLimit === null ? null : new Decimal(dto.creditLimit) }
+            : {}),
+          ...(dto.paymentTermsDays !== undefined
+            ? { paymentTermsDays: dto.paymentTermsDays }
+            : {}),
+          ...(dto.isCashCustomer !== undefined
+            ? { isCashCustomer: dto.isCashCustomer }
+            : {}),
+          ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+          updatedBy: this.support.userId() ?? null,
+        },
+      });
+    } catch (err) {
+      if ((err as { code?: string }).code === 'P2002') {
+        throw new DomainError(ErrorCode.CONFLICT, 'Party code already exists', { field: 'code' });
+      }
+      throw err;
+    }
+    const changedFields = [
+      'code',
+      'nameAr',
+      'nameEn',
+      'partyType',
+      'taxNumber',
+      'taxTreatment',
+      'supplierTaxTreatment',
+      'taxExemptionRef',
+      'taxExemptionExpiresAt',
+      'nationalId',
+      'nationalIdKind',
+      'phone',
+      'address',
+      'city',
+      'creditLimit',
+      'paymentTermsDays',
+      'isCashCustomer',
+      'isActive',
+    ] as const;
+    const before: Record<string, unknown> = {};
+    const after: Record<string, unknown> = {};
+    for (const field of changedFields) {
+      const previous = party[field];
+      const next = updated[field];
+      const auditValue = (value: unknown) =>
+        value instanceof Date ? value.toISOString() : value instanceof Decimal ? value.toString() : value;
+      const previousValue = auditValue(previous);
+      const nextValue = auditValue(next);
+      if (JSON.stringify(previousValue) === JSON.stringify(nextValue)) continue;
+      before[field] = previousValue;
+      after[field] = nextValue;
+    }
     await this.audit.log({
       action: 'party.update',
       entityType: 'party',
       entityId: id,
-      after: { code: updated.code },
+      before,
+      after,
     });
     return this.get(id);
   }

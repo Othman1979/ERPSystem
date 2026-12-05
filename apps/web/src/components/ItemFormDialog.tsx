@@ -9,6 +9,7 @@ import { Alert, Form, Input, InputNumber, Radio, Select, Switch, message } from 
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  ApiError,
   catalogControllerCreateItem,
   catalogControllerListGroups,
   catalogControllerUpdateItem,
@@ -85,7 +86,7 @@ export function ItemFormDialog({
         nameEn: editing.nameEn,
         description: editing.description,
         itemKind: editing.itemKind,
-        baseUnitId: undefined,
+        baseUnitId: editing.baseUnitId,
         itemGroupId: editing.itemGroup?.id ?? undefined,
         taxCategoryId: editing.taxCategoryId ?? undefined,
         defaultWarehouseId: editing.defaultWarehouseId ?? undefined,
@@ -127,9 +128,12 @@ export function ItemFormDialog({
       onSaved(created);
     },
     onError: (err) => {
-      apiMessage.error(
-        apiErrorText(t, err),
-      );
+      const field = err instanceof ApiError ? err.details?.field : undefined;
+      if (field === 'code' || field === 'itemKind' || field === 'baseUnitId') {
+        form.setFields([{ name: field, errors: [apiErrorText(t, err)] }]);
+      } else {
+        apiMessage.error(apiErrorText(t, err));
+      }
     },
   });
 
@@ -157,14 +161,15 @@ export function ItemFormDialog({
         <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)}>
           <FormSection title={t('common.basicInfo')} icon={<InfoCircleOutlined />}>
             <Form.Item name="code" label={t('items.code')} rules={[{ required: true }]}>
-              <Input maxLength={50} disabled={!!editing} />
+              <Input maxLength={50} />
             </Form.Item>
             <Form.Item name="itemKind" label={t('items.kind')} initialValue="STOCK" className="span-2">
               <Radio.Group
                 optionType="button"
                 buttonStyle="solid"
-                disabled={!!editing}
-                options={ITEM_KINDS.filter((kind) => !excludeKinds?.includes(kind)).map((kind) => ({
+                options={ITEM_KINDS.filter(
+                  (kind) => !excludeKinds?.includes(kind) || (editing && kind === editing.itemKind),
+                ).map((kind) => ({
                   value: kind,
                   label: t(ITEM_KIND_LABEL_KEY[kind]),
                 }))}
@@ -189,7 +194,6 @@ export function ItemFormDialog({
               <Select
                 showSearch
                 optionFilterProp="label"
-                disabled={!!editing}
                 options={(units ?? [])
                   .filter((unit) => unit.id)
                   .map((unit) => ({
