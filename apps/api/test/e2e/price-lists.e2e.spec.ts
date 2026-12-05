@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { bootApi, kit, PASS, stopApi, type Booted } from './support/sales-order-kit.js';
+import { addMember } from './support/members.js';
 
 const PORT = 3907;
 const RUN = Date.now().toString(36);
@@ -160,5 +161,79 @@ describe('sales price lists', () => {
     ]));
     const reportItems = report.body.items as { itemId: string; units: unknown[] }[];
     expect(reportItems.find((row) => row.itemId === itemId)?.units).toHaveLength(1);
+  }, 60_000);
+
+  it('counts only sales documents in branches accessible to the reader', async () => {
+    const token = await registerTenant('branch-usage');
+    const auth = h.auth(token);
+    const lists = (await h.api().get('/api/v1/price-lists').set(auth)).body as {
+      id: string;
+      code: string;
+      usageCount: { documents: number };
+    }[];
+    const retail = lists.find((row) => row.code === 'RETAIL')!;
+    const [tenant] = (await boot!.db.query(
+      'SELECT t.id AS tenantId, c.id AS companyId FROM tenants t JOIN companies c ON c.tenant_id = t.id WHERE t.name = ?',
+      [`branch-usage ${RUN}`],
+    )) as { tenantId: bigint; companyId: bigint }[];
+    const [main] = (await boot!.db.query(
+      "SELECT id FROM branches WHERE tenant_id = ? AND code = 'MAIN'",
+      [tenant!.tenantId],
+    )) as { id: bigint }[];
+    const now = new Date();
+    const branch = (await boot!.db.query(
+      'INSERT INTO branches (tenant_id, company_id, code, name_ar, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)',
+      [tenant!.tenantId, tenant!.companyId, 'B2', 'فرع 2', now, now],
+    )) as { insertId: bigint };
+    const b2Id = branch.insertId.toString();
+    const fiscalYear = await h.api().post('/api/v1/fiscal-years').set(auth).send({
+      code: '2025',
+      startDate: '2025-01-01',
+      endDate: '2025-12-31',
+    });
+    expect(fiscalYear.status).toBe(201);
+    const units = (await h.api().get('/api/v1/units').set(auth)).body as { id: string; code: string }[];
+    const unit = units.find((row) => row.code === 'PCS')!;
+    const item = await h.api().post('/api/v1/items').set(auth).send({
+      code: `ITEM-${RUN}`,
+      nameAr: 'صنف',
+      itemKind: 'STOCK',
+      baseUnitId: unit.id,
+    });
+    expect(item.status).toBe(201);
+    const customer = await h.api().post('/api/v1/parties').set(auth).send({
+      code: `CUSTOMER-${RUN}`,
+      nameAr: 'عميل',
+      partyType: 'CUSTOMER',
+    });
+    expect(customer.status).toBe(201);
+    const warehouse = await h.api().post('/api/v1/warehouses').set(auth).send({
+      code: `WH-${RUN}`,
+      nameAr: 'مستودع',
+    });
+    expect(warehouse.status).toBe(201);
+    const invoice = await h.api().post('/api/v1/sales-invoices').set(auth).set('X-Branch-Id', b2Id).send({
+      invoiceDate: '2025-02-10',
+      customerId: customer.body.id,
+      warehouseId: warehouse.body.id,
+      paymentType: 'CREDIT',
+      priceListId: retail.id,
+      lines: [{ itemId: item.body.id, qty: '1', unitPrice: '1.000' }],
+    });
+    expect(invoice.status).toBe(201);
+
+    const member = await addMember(boot!.base, token, {
+      email: `price-list-branch-${RUN}@test.dev`,
+      roleCode: 'ACCOUNTANT',
+      password: PASS,
+      defaultBranchId: main!.id.toString(),
+      branchIds: [main!.id.toString()],
+    });
+    const ownerUsage = ((await h.api().get('/api/v1/price-lists').set(auth)).body as typeof lists)
+      .find((row) => row.code === 'RETAIL')!.usageCount.documents;
+    const memberUsage = ((await h.api().get('/api/v1/price-lists').set(h.auth(member.token))).body as typeof lists)
+      .find((row) => row.code === 'RETAIL')!.usageCount.documents;
+    expect(ownerUsage).toBe(1);
+    expect(memberUsage).toBe(0);
   }, 60_000);
 });

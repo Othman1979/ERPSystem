@@ -5,6 +5,7 @@ import { DomainError } from '../../common/errors/domain.error.js';
 import { ErrorCode } from '../../common/errors/error-codes.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { pageWindow } from '../../common/paging/page-query.dto.js';
+import { branchWhere } from '../../common/branch/branch-context.js';
 import { DocumentSupportService } from './document-support.service.js';
 import type {
   CreatePriceListDto,
@@ -58,17 +59,17 @@ export class PriceListsService {
       }),
       db.salesInvoice.groupBy({
         by: ['priceListId'],
-        where: { companyId, priceListId: { in: ids } },
+        where: { companyId, priceListId: { in: ids }, AND: [branchWhere()] },
         _count: { _all: true },
       }),
       db.salesQuote.groupBy({
         by: ['priceListId'],
-        where: { companyId, priceListId: { in: ids } },
+        where: { companyId, priceListId: { in: ids }, AND: [branchWhere()] },
         _count: { _all: true },
       }),
       db.salesOrder.groupBy({
         by: ['priceListId'],
-        where: { companyId, priceListId: { in: ids } },
+        where: { companyId, priceListId: { in: ids }, AND: [branchWhere()] },
         _count: { _all: true },
       }),
       db.party.groupBy({
