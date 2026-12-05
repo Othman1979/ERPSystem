@@ -10,6 +10,7 @@ import { CreateWarehouseDto, UpdateWarehouseDto } from './dto/inventory.dto.js';
 import { PlanLimitsService } from '../../common/plan-limits/plan-limits.service.js';
 import { currentCompanyFilter } from '../../common/cls/current-company.js';
 import { PartyUsageRegistry } from '../parties/party-usage.registry.js';
+import { CodeSequenceService } from '../shared/code-sequence.service.js';
 
 @Injectable()
 export class WarehousesService {
@@ -17,6 +18,7 @@ export class WarehousesService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly planLimits: PlanLimitsService,
+    private readonly codeSequences: CodeSequenceService,
     partyUsage: PartyUsageRegistry,
   ) {
     partyUsage.register('inventory', async (tx, partyId) =>
@@ -118,13 +120,14 @@ export class WarehousesService {
       // The plan check locks the tenant row, so it and the insert share one transaction.
       const wh = await db.$transaction(async (tx) => {
         await this.planLimits.assertWarehouseSlotAvailable(tx);
+        const code = dto.code?.trim() ? dto.code : await this.codeSequences.next(tx, tenantId, companyId, 'WAREHOUSE');
         return tx.warehouse.create({
           data: {
             tenantId,
             companyId,
             branchId: dto.branchId ? BigInt(dto.branchId) : null,
             consignmentSupplierId: supplierId,
-            code: dto.code,
+            code,
             nameAr: dto.nameAr,
             nameEn: dto.nameEn ?? null,
             address: dto.address ?? null,
@@ -136,7 +139,7 @@ export class WarehousesService {
         action: 'warehouse.create',
         entityType: 'warehouse',
         entityId: wh.id,
-        after: { code: dto.code, nameAr: dto.nameAr },
+        after: { code: wh.code, nameAr: dto.nameAr },
       });
       return db.warehouse.findFirstOrThrow({
         where: { id: wh.id },

@@ -286,4 +286,81 @@ export class FiscalService {
       orderBy: [{ documentType: 'asc' }],
     });
   }
+
+  async updateSequence(id: bigint, dto: { prefix?: string; nextNumber?: number; padding?: number }) {
+    if (dto.prefix === undefined && dto.nextNumber === undefined && dto.padding === undefined) {
+      throw new DomainError(ErrorCode.VALIDATION, 'At least one sequence field must be provided');
+    }
+    const { tenantId, db } = this.tenant();
+    const companyId = await this.companyId(db);
+    const result = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id
+        FROM companies
+        WHERE tenant_id = ${tenantId} AND id = ${companyId}
+        FOR UPDATE
+      `;
+      await tx.$queryRaw`
+        SELECT id
+        FROM document_sequences
+        WHERE tenant_id = ${tenantId} AND company_id = ${companyId} AND id = ${id}
+        FOR UPDATE
+      `;
+      const sequence = await tx.documentSequence.findFirst({ where: { tenantId, companyId, id } });
+      if (!sequence) throw DomainError.notFound('DocumentSequence', id.toString());
+      if (dto.nextNumber !== undefined && dto.nextNumber < sequence.nextNumber) {
+        throw new DomainError(
+          ErrorCode.CONFLICT,
+          'nextNumber cannot be lower than the current document sequence',
+          { field: 'nextNumber', currentNextNumber: sequence.nextNumber },
+        );
+      }
+      if (dto.prefix !== undefined && dto.prefix !== sequence.prefix && sequence.documentType !== 'YEAR_CLOSING') {
+        const duplicatePrefix = await tx.documentSequence.findFirst({
+          where: {
+            tenantId,
+            companyId,
+            documentType: sequence.documentType,
+            fiscalYearId: { not: sequence.fiscalYearId },
+            prefix: dto.prefix,
+            id: { not: id },
+          },
+          select: { id: true },
+        });
+        if (duplicatePrefix) {
+          throw new DomainError(
+            ErrorCode.CONFLICT,
+            'Document sequence prefix is already used for this document type in another fiscal year',
+            { field: 'prefix' },
+          );
+        }
+      }
+      const updated = await tx.documentSequence.update({
+        where: { tenantId_id: { tenantId, id } },
+        data: dto,
+      });
+      return { sequence, updated };
+    });
+
+    await this.audit.log({
+      action: 'document_sequence.update',
+      entityType: 'document_sequence',
+      entityId: id,
+      before: {
+        documentType: result.sequence.documentType,
+        fiscalYearId: result.sequence.fiscalYearId.toString(),
+        prefix: result.sequence.prefix,
+        nextNumber: result.sequence.nextNumber,
+        padding: result.sequence.padding,
+      },
+      after: {
+        documentType: result.updated.documentType,
+        fiscalYearId: result.updated.fiscalYearId.toString(),
+        prefix: result.updated.prefix,
+        nextNumber: result.updated.nextNumber,
+        padding: result.updated.padding,
+      },
+    });
+    return result.updated;
+  }
 }

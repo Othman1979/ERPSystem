@@ -438,3 +438,17 @@ export const DOCUMENT_TYPE_PREFIXES: Record<string, string> = {
   LEAVE_REQUEST: 'LV',
   PAYROLL_SETTLEMENT: 'FS',
 };
+
+/** Company-scoped master-data code prefixes (Phase 39). */
+export const CODE_SEQUENCE_PREFIXES = {
+  CUSTOMER: 'CUS-',
+  SUPPLIER: 'SUP-',
+  ITEM: 'ITEM-',
+  WAREHOUSE: 'WH-',
+  EMPLOYEE: 'EMP-',
+  COST_CENTER: 'CC-',
+  CASH_BOX: 'CB-',
+} as const;
+
+export type CodeSequenceEntityType = keyof typeof CODE_SEQUENCE_PREFIXES;
+export const CODE_SEQUENCE_PADDING = 3;

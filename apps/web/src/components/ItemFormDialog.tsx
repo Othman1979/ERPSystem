@@ -118,6 +118,9 @@ export function ItemFormDialog({
     },
     onSuccess: (created) => {
       invalidate();
+      if (!editing && !form.getFieldValue('code')?.trim()) {
+        apiMessage.success(t('sequences.generatedCode', { code: created.code }));
+      }
       if (saveAndNew.current) {
         saveAndNew.current = false;
         form.resetFields();
@@ -160,8 +163,8 @@ export function ItemFormDialog({
       >
         <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)}>
           <FormSection title={t('common.basicInfo')} icon={<InfoCircleOutlined />}>
-            <Form.Item name="code" label={t('items.code')} rules={[{ required: true }]}>
-              <Input maxLength={50} />
+            <Form.Item name="code" label={t('items.code')} rules={editing ? [{ required: true }] : []}>
+              <Input maxLength={50} placeholder={!editing ? t('sequences.automatic') : undefined} />
             </Form.Item>
             <Form.Item name="itemKind" label={t('items.kind')} initialValue="STOCK" className="span-2">
               <Radio.Group

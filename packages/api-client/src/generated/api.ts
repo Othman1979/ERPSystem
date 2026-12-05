@@ -689,6 +689,25 @@ export interface DocumentSequenceDto {
   updatedAt: string;
 }
 
+export interface UpdateDocumentSequenceDto {
+  /**
+     * @minLength 1
+     * @maxLength 20
+     * @pattern ^\S+$
+     */
+  prefix?: string;
+  /**
+     * @minimum 1
+     * @maximum 2147483647
+     */
+  nextNumber?: number;
+  /**
+     * @minimum 1
+     * @maximum 10
+     */
+  padding?: number;
+}
+
 export interface UnitDto {
   id: string;
   tenantId: string;
@@ -997,6 +1016,47 @@ export interface UpdateCompanyEntryDto {
   /** @maxLength 191 */
   legalNameEn?: string;
   isActive?: boolean;
+}
+
+export type CodeSequenceDtoEntityType = typeof CodeSequenceDtoEntityType[keyof typeof CodeSequenceDtoEntityType];
+
+
+export const CodeSequenceDtoEntityType = {
+  CUSTOMER: 'CUSTOMER',
+  SUPPLIER: 'SUPPLIER',
+  ITEM: 'ITEM',
+  WAREHOUSE: 'WAREHOUSE',
+  EMPLOYEE: 'EMPLOYEE',
+  COST_CENTER: 'COST_CENTER',
+  CASH_BOX: 'CASH_BOX',
+} as const;
+
+export interface CodeSequenceDto {
+  entityType: CodeSequenceDtoEntityType;
+  prefix: string;
+  nextNumber: number;
+  padding: number;
+  preview: string;
+  highestUsed: number;
+}
+
+export interface UpdateCodeSequenceDto {
+  /**
+     * @minLength 1
+     * @maxLength 20
+     * @pattern ^\S+$
+     */
+  prefix?: string;
+  /**
+     * @minimum 1
+     * @maximum 2147483647
+     */
+  nextNumber?: number;
+  /**
+     * @minimum 1
+     * @maximum 10
+     */
+  padding?: number;
 }
 
 export interface JournalVoucherKindDto {
@@ -1742,11 +1802,8 @@ export const CreatePartyDtoNationalIdKind = {
 } as const;
 
 export interface CreatePartyDto {
-  /**
-     * @minLength 1
-     * @maxLength 50
-     */
-  code: string;
+  /** @maxLength 50 */
+  code?: string;
   /**
      * @minLength 1
      * @maxLength 191
@@ -1913,11 +1970,8 @@ export interface CostCenterDto {
 }
 
 export interface CreateCostCenterDto {
-  /**
-     * @minLength 1
-     * @maxLength 50
-     */
-  code: string;
+  /** @maxLength 50 */
+  code?: string;
   /**
      * @minLength 1
      * @maxLength 191
@@ -2681,11 +2735,8 @@ export const CreateItemDtoItemKind = {
 } as const;
 
 export interface CreateItemDto {
-  /**
-     * @minLength 1
-     * @maxLength 50
-     */
-  code: string;
+  /** @maxLength 50 */
+  code?: string;
   /**
      * @minLength 1
      * @maxLength 191
@@ -2931,11 +2982,8 @@ export interface WarehouseDetailDto {
 }
 
 export interface CreateWarehouseDto {
-  /**
-     * @minLength 1
-     * @maxLength 50
-     */
-  code: string;
+  /** @maxLength 50 */
+  code?: string;
   /**
      * @minLength 1
      * @maxLength 191
@@ -7890,11 +7938,8 @@ export interface CashBoxListItemDto {
 }
 
 export interface CreateCashBoxDto {
-  /**
-     * @minLength 1
-     * @maxLength 50
-     */
-  code: string;
+  /** @maxLength 50 */
+  code?: string;
   /**
      * @minLength 1
      * @maxLength 191
@@ -9153,7 +9198,7 @@ export interface CreateEmployeeDto {
   taxDependants?: boolean;
   taxOtherExemption?: string;
   /** @maxLength 50 */
-  code: string;
+  code?: string;
   /** @maxLength 191 */
   nameAr: string;
   /** @maxLength 191 */
@@ -14896,6 +14941,59 @@ export const fiscalControllerListSequences = async (params?: FiscalControllerLis
 
 
 
+export type fiscalControllerUpdateSequenceResponse200 = {
+  data: DocumentSequenceDto
+  status: 200
+}
+
+export type fiscalControllerUpdateSequenceResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type fiscalControllerUpdateSequenceResponseSuccess = (fiscalControllerUpdateSequenceResponse200) & {
+  headers: Headers;
+};
+export type fiscalControllerUpdateSequenceResponseError = (fiscalControllerUpdateSequenceResponseDefault) & {
+  headers: Headers;
+};
+
+export const getFiscalControllerUpdateSequenceUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/document-sequences/${id}`
+}
+
+export const fiscalControllerUpdateSequence = async (id: string,
+    updateDocumentSequenceDto: UpdateDocumentSequenceDto, options?: Parameters<typeof apiFetch>[1]): Promise<fiscalControllerUpdateSequenceResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<fiscalControllerUpdateSequenceResponseSuccess>(getFiscalControllerUpdateSequenceUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateDocumentSequenceDto)
+  }
+);}
+
+
+
 export type settingsControllerListUnitsResponse200 = {
   data: UnitDto[]
   status: 200
@@ -15710,6 +15808,97 @@ return apiFetch<companiesControllerUpdateResponseSuccess>(getCompaniesController
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(updateCompanyEntryDto)
+  }
+);}
+
+
+
+export type codeSequencesControllerListResponse200 = {
+  data: CodeSequenceDto[]
+  status: 200
+}
+
+export type codeSequencesControllerListResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type codeSequencesControllerListResponseSuccess = (codeSequencesControllerListResponse200) & {
+  headers: Headers;
+};
+export type codeSequencesControllerListResponseError = (codeSequencesControllerListResponseDefault) & {
+  headers: Headers;
+};
+
+export const getCodeSequencesControllerListUrl = () => {
+
+
+
+
+  return `/api/v1/code-sequences`
+}
+
+export const codeSequencesControllerList = async ( options?: Parameters<typeof apiFetch>[1]): Promise<codeSequencesControllerListResponseSuccess> => {
+
+  return apiFetch<codeSequencesControllerListResponseSuccess>(getCodeSequencesControllerListUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type codeSequencesControllerUpdateResponse200 = {
+  data: CodeSequenceDto
+  status: 200
+}
+
+export type codeSequencesControllerUpdateResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type codeSequencesControllerUpdateResponseSuccess = (codeSequencesControllerUpdateResponse200) & {
+  headers: Headers;
+};
+export type codeSequencesControllerUpdateResponseError = (codeSequencesControllerUpdateResponseDefault) & {
+  headers: Headers;
+};
+
+export const getCodeSequencesControllerUpdateUrl = (entityType: 'CUSTOMER' | 'SUPPLIER' | 'ITEM' | 'WAREHOUSE' | 'EMPLOYEE' | 'COST_CENTER' | 'CASH_BOX',) => {
+
+
+
+
+  return `/api/v1/code-sequences/${entityType}`
+}
+
+export const codeSequencesControllerUpdate = async (entityType: 'CUSTOMER' | 'SUPPLIER' | 'ITEM' | 'WAREHOUSE' | 'EMPLOYEE' | 'COST_CENTER' | 'CASH_BOX',
+    updateCodeSequenceDto: UpdateCodeSequenceDto, options?: Parameters<typeof apiFetch>[1]): Promise<codeSequencesControllerUpdateResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<codeSequencesControllerUpdateResponseSuccess>(getCodeSequencesControllerUpdateUrl(entityType),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateCodeSequenceDto)
   }
 );}
 

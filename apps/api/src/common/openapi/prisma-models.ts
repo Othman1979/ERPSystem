@@ -898,6 +898,28 @@ export class JournalVoucherKindRow {
   updatedAt!: string;
 }
 
+/** Scalar columns of the Prisma model `CodeSequence`, as JSON. */
+export class CodeSequenceRow {
+  @ApiProperty({ type: 'string' })
+  id!: string;
+  @ApiProperty({ type: 'string' })
+  tenantId!: string;
+  @ApiProperty({ type: 'string' })
+  companyId!: string;
+  @ApiProperty({ type: 'string' })
+  entityType!: string;
+  @ApiProperty({ type: 'string' })
+  prefix!: string;
+  @ApiProperty({ type: 'integer' })
+  nextNumber!: number;
+  @ApiProperty({ type: 'integer' })
+  padding!: number;
+  @ApiProperty({ type: 'string', format: 'date-time' })
+  createdAt!: string;
+  @ApiProperty({ type: 'string', format: 'date-time' })
+  updatedAt!: string;
+}
+
 /** Scalar columns of the Prisma model `JournalEntry`, as JSON. */
 export class JournalEntryRow {
   @ApiProperty({ type: 'string' })

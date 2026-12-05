@@ -26,7 +26,6 @@ import {
   fiscalControllerClosingPreview,
   fiscalControllerCreateYear,
   fiscalControllerGetYear,
-  fiscalControllerListSequences,
   fiscalControllerListYears,
   fiscalControllerOpenPeriod,
   fiscalControllerOpenYear,
@@ -391,13 +390,6 @@ function YearDetailPanel({
     queryKey: ['fiscal-year', yearId],
     queryFn: ({ signal }) => fiscalControllerGetYear(yearId, { signal }).then((r) => r.data),
   });
-  const sequencesQuery = useQuery({
-    queryKey: ['doc-sequences', yearId],
-    queryFn: ({ signal }) =>
-      fiscalControllerListSequences({ fiscalYearId: yearId }, { signal }).then((r) => r.data),
-  });
-  const { data: sequences } = sequencesQuery;
-
   return (
     <Tabs
       size="small"
@@ -456,29 +448,6 @@ function YearDetailPanel({
                       </Button>
                     ),
                 },
-              ]}
-             scroll={{ x: 'max-content' }}/>
-          ),
-        },
-        {
-          key: 'sequences',
-          label: t('fiscal.sequences'),
-          children: (
-            <Table
-              rowKey="id"
-              size="small"
-              dataSource={sequences ?? []}
-              locale={tableLocale(sequencesQuery)}
-              pagination={false}
-              columns={[
-                {
-                  title: t('fiscal.documentType'),
-                  dataIndex: 'documentType',
-                  render: (value: string) =>
-                    t(`fiscal.documentTypes.${value}`, { defaultValue: value }),
-                },
-                { title: t('fiscal.prefix'), dataIndex: 'prefix' },
-                { title: t('fiscal.nextNumber'), dataIndex: 'nextNumber', width: 110 },
               ]}
              scroll={{ x: 'max-content' }}/>
           ),

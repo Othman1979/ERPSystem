@@ -13,7 +13,7 @@ import type {
  * cleared number `null`.
  */
 export interface PartyFormValues {
-  code: string;
+  code?: string;
   nameAr: string;
   nameEn?: string | null;
   partyType: PartyType;
@@ -64,7 +64,7 @@ export function partyUpdateBody(v: PartyFormValues): UpdatePartyDto {
 /** The body of POST /parties: empty optional fields absent. */
 export function partyCreateBody(v: PartyFormValues): CreatePartyDto {
   const body: CreatePartyDto = {
-    code: v.code,
+    code: absent(v.code),
     nameAr: v.nameAr,
     nameEn: absent(v.nameEn),
     partyType: v.partyType,

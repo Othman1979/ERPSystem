@@ -87,7 +87,10 @@ export function PartyFormDialog({
       return response.data;
     },
     onSuccess: (created) => {
-      apiMessage.success(t('common.saved'));
+      const generatedCode = !editing && !form.getFieldValue('code')?.trim();
+      apiMessage.success(
+        generatedCode ? t('sequences.generatedCode', { code: created.code }) : t('common.saved'),
+      );
       void queryClient.invalidateQueries({ queryKey: ['parties'] });
       if (saveAndNew.current) {
         saveAndNew.current = false;
@@ -166,8 +169,8 @@ export function PartyFormDialog({
               </>
             }
           >
-            <Form.Item name="code" label={t('parties.code')} rules={[{ required: true }]}>
-              <Input maxLength={50} />
+            <Form.Item name="code" label={t('parties.code')} rules={editing ? [{ required: true }] : []}>
+              <Input maxLength={50} placeholder={!editing ? t('sequences.automatic') : undefined} />
             </Form.Item>
             <Form.Item
               name="partyType"

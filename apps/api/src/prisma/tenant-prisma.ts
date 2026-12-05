@@ -35,6 +35,7 @@ export const TENANT_MODELS = [
   'Account',
   'AccountMapping',
   'DocumentSequence',
+  'CodeSequence',
   'JournalEntry',
   'JournalVoucherKind',
   'JournalLine',

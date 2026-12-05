@@ -73,10 +73,10 @@ export class ItemUnitInputDto {
 }
 
 export class CreateItemDto {
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(50)
-  code!: string;
+  code?: string;
 
   @IsString()
   @MinLength(1)
@@ -218,10 +218,10 @@ export class UpdateItemDto {
 }
 
 export class CreateWarehouseDto {
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(50)
-  code!: string;
+  code?: string;
 
   @IsString()
   @MinLength(1)

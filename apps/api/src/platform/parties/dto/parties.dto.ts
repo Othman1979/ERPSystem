@@ -26,10 +26,10 @@ const TAX_TREATMENTS = ['STANDARD', 'EXEMPT_ENTITY', 'DEVELOPMENT_ZONE', 'EXPORT
 const SUPPLIER_TAX_TREATMENTS = ['STANDARD', 'ZERO_RATED', 'EXEMPT'] as const;
 
 export class CreatePartyDto {
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(50)
-  code!: string;
+  code?: string;
 
   @IsString()
   @MinLength(1)
