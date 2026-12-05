@@ -32,6 +32,7 @@ afterEach(() => {
   host?.remove();
   host = undefined;
   document.body.innerHTML = '';
+  vi.useRealTimers();
 });
 
 describe('LineHintPopover', () => {
@@ -60,6 +61,53 @@ describe('LineHintPopover', () => {
       anchor.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
     });
     expect(document.body.textContent).toContain('Price hint');
+  });
+
+  it('keeps the popover open when the pointer enters its content before the close delay', () => {
+    vi.useFakeTimers();
+    const container = render(<button>Use last price</button>);
+    const anchor = container.querySelector('.line-hint-anchor')!;
+    act(() => {
+      anchor.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    const popup = document.body.querySelector('.line-hint-popover-content')!;
+
+    act(() => {
+      anchor.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: popup }));
+      vi.advanceTimersByTime(100);
+    });
+    act(() => {
+      popup.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: anchor }));
+      vi.advanceTimersByTime(100);
+    });
+    expect(document.body.textContent).toContain('Use last price');
+    expect(document.body.querySelector('.ant-popover.ant-zoom-big-leave')).toBeNull();
+
+    act(() => {
+      popup.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: null }));
+      vi.advanceTimersByTime(149);
+    });
+    expect(document.body.querySelector('.ant-popover.ant-zoom-big-leave')).toBeNull();
+    act(() => vi.advanceTimersByTime(1));
+    expect(document.body.querySelector('.ant-popover.ant-zoom-big-leave')).not.toBeNull();
+  });
+
+  it('closes after the delay when the pointer leaves the anchor without re-entering', () => {
+    vi.useFakeTimers();
+    const container = render(<span>Price hint</span>);
+    const anchor = container.querySelector('.line-hint-anchor')!;
+    act(() => {
+      anchor.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    act(() => {
+      anchor.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: null }));
+      vi.advanceTimersByTime(149);
+    });
+
+    expect(document.body.textContent).toContain('Price hint');
+    expect(document.body.querySelector('.ant-popover.ant-zoom-big-leave')).toBeNull();
+    act(() => vi.advanceTimersByTime(1));
+    expect(document.body.querySelector('.ant-popover.ant-zoom-big-leave')).not.toBeNull();
   });
 
   it('stays open when focus moves to a popup button and allows the button action', () => {
