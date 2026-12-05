@@ -33,6 +33,7 @@ const session = vi.hoisted(() => ({
 vi.mock('../auth/AuthContext', () => ({
   useAuth: () => ({
     can: (permission: string) => session.permissions.includes(permission),
+    hasModule: () => false,
     me: {
       user: { id: session.userId },
       currentMembership: { roleCode: session.roleCode, approvalLimit: null, permissions: session.permissions },

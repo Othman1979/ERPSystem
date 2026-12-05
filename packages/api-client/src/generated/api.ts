@@ -1715,6 +1715,8 @@ export interface PartyDto {
   nameEn: string | null;
   partyType: PartyType;
   /** @nullable */
+  defaultPriceListId: string | null;
+  /** @nullable */
   taxNumber: string | null;
   taxTreatment: CustomerTaxTreatment;
   supplierTaxTreatment: SupplierTaxTreatment;
@@ -1812,6 +1814,11 @@ export interface CreatePartyDto {
   /** @maxLength 191 */
   nameEn?: string;
   partyType: CreatePartyDtoPartyType;
+  /**
+     * @nullable
+     * @pattern ^\d+$
+     */
+  defaultPriceListId?: string | null;
   /** @maxLength 50 */
   taxNumber?: string;
   taxTreatment?: CreatePartyDtoTaxTreatment;
@@ -1896,6 +1903,11 @@ export interface UpdatePartyDto {
      */
   nameEn?: string | null;
   partyType?: UpdatePartyDtoPartyType;
+  /**
+     * @nullable
+     * @pattern ^\d+$
+     */
+  defaultPriceListId?: string | null;
   /**
      * @maxLength 50
      * @nullable
@@ -2280,6 +2292,7 @@ export const CustomRolePermission = {
   fiscalmanage: 'fiscal.manage',
   fiscalclose: 'fiscal.close',
   itemmanage: 'item.manage',
+  pricemanage: 'price.manage',
   warehousemanage: 'warehouse.manage',
   stockmovement: 'stock.movement',
   partiesmanage: 'parties.manage',
@@ -2324,7 +2337,7 @@ export interface TenantRoleDto {
 export interface SaveTenantRoleDto {
   /** @pattern ^[A-Z0-9_-]{2,50}$ */
   code: string;
-  /** @maxItems 34 */
+  /** @maxItems 35 */
   permissions: CustomRolePermission[];
   /**
      * @minLength 1
@@ -4012,6 +4025,48 @@ export interface ConsignmentAgingResponseDto {
   ageBucket: ConsignmentAgingResponseDtoAgeBucket;
 }
 
+export interface SalesPriceHintLineDto {
+  itemId: string;
+  itemUnitId?: string;
+}
+
+export interface SalesPriceHintsDto {
+  /**
+     * @minItems 1
+     * @maxItems 200
+     */
+  lines: SalesPriceHintLineDto[];
+  customerId?: string;
+}
+
+export type SalesPriceHintHistoryDtoCustomer = {
+  code?: string;
+  nameAr?: string;
+};
+
+export interface SalesPriceHintHistoryDto {
+  unitPrice: string;
+  unitPriceInclTax: string;
+  invoiceDate: string;
+  /** @nullable */
+  invoiceNo: string | null;
+  customer: SalesPriceHintHistoryDtoCustomer;
+}
+
+export interface SalesPriceHintLineResponseDto {
+  itemId: string;
+  /** @nullable */
+  itemUnitId: string | null;
+  /** @nullable */
+  lastSale: SalesPriceHintHistoryDto | null;
+  /** @nullable */
+  lastSaleToCustomer: SalesPriceHintHistoryDto | null;
+}
+
+export interface SalesPriceHintsResponseDto {
+  lines: SalesPriceHintLineResponseDto[];
+}
+
 export type InvoicePaymentType = typeof InvoicePaymentType[keyof typeof InvoicePaymentType];
 
 
@@ -4019,6 +4074,14 @@ export const InvoicePaymentType = {
   CASH: 'CASH',
   CREDIT: 'CREDIT',
 } as const;
+
+export interface SalesPriceListRefDto {
+  id: string;
+  code: string;
+  nameAr: string;
+  /** @nullable */
+  nameEn: string | null;
+}
 
 export interface SalesCustomerRefDto {
   id: string;
@@ -4050,6 +4113,8 @@ export interface SalesInvoiceListItemDto {
   /** @nullable */
   dueDate: string | null;
   customerId: string;
+  /** @nullable */
+  priceListId: string | null;
   taxTreatment: CustomerTaxTreatment;
   warehouseId: string;
   paymentType: InvoicePaymentType;
@@ -4097,6 +4162,8 @@ export interface SalesInvoiceListItemDto {
   createdBy: string | null;
   /** @nullable */
   updatedBy: string | null;
+  /** @nullable */
+  priceList: SalesPriceListRefDto | null;
   customer: SalesCustomerRefDto;
   warehouse: SalesWarehouseRefDto;
   _count: SalesLineCountDto;
@@ -4358,6 +4425,8 @@ export interface SalesInvoiceDetailDto {
   /** @nullable */
   dueDate: string | null;
   customerId: string;
+  /** @nullable */
+  priceListId: string | null;
   taxTreatment: CustomerTaxTreatment;
   warehouseId: string;
   paymentType: InvoicePaymentType;
@@ -4405,6 +4474,8 @@ export interface SalesInvoiceDetailDto {
   createdBy: string | null;
   /** @nullable */
   updatedBy: string | null;
+  /** @nullable */
+  priceList: SalesPriceListRefDto | null;
   customer: PartyDto;
   warehouse: WarehouseRow;
   /** @nullable */
@@ -4469,6 +4540,8 @@ export interface CreateSalesInvoiceDto {
   invoiceDate: string;
   dueDate?: string;
   customerId: string;
+  /** @nullable */
+  priceListId?: string | null;
   warehouseId: string;
   paymentType: CreateSalesInvoiceDtoPaymentType;
   cashAccountId?: string;
@@ -4726,6 +4799,8 @@ export interface SalesCycleQuoteListItemDto {
      */
   warehouseId: string | null;
   customerId: string;
+  /** @nullable */
+  priceListId: string | null;
   taxTreatment: CustomerTaxTreatment;
   /** @nullable */
   costCenterId: string | null;
@@ -4768,6 +4843,8 @@ export interface SalesCycleQuoteListItemDto {
   createdBy: string | null;
   /** @nullable */
   updatedBy: string | null;
+  /** @nullable */
+  priceList: SalesPriceListRefDto | null;
   customer: SalesCycleCustomerRefDto;
   _count: SalesCycleLineCountDto;
 }
@@ -4910,6 +4987,8 @@ export interface SalesCycleQuoteDetailDto {
      */
   warehouseId: string | null;
   customerId: string;
+  /** @nullable */
+  priceListId: string | null;
   taxTreatment: CustomerTaxTreatment;
   /** @nullable */
   costCenterId: string | null;
@@ -4954,6 +5033,8 @@ export interface SalesCycleQuoteDetailDto {
   updatedBy: string | null;
   customer: SalesCycleCustomerDto;
   /** @nullable */
+  priceList: SalesPriceListRefDto | null;
+  /** @nullable */
   warehouse: SalesCycleWarehouseRefDto | null;
   /** @nullable */
   costCenter: SalesCycleCostCenterRefDto | null;
@@ -4984,6 +5065,8 @@ export interface CreateSalesQuoteDto {
      */
   validUntil?: string | null;
   customerId: string;
+  /** @nullable */
+  priceListId?: string | null;
   /** Optional: the warehouse the quote is for (its branch applies, ADR-003). */
   warehouseId?: string;
   costCenterId?: string;
@@ -5005,6 +5088,8 @@ export interface UpdateSalesQuoteDto {
      */
   validUntil?: string | null;
   customerId: string;
+  /** @nullable */
+  priceListId?: string | null;
   /** Optional: the warehouse the quote is for (its branch applies, ADR-003). */
   warehouseId?: string;
   costCenterId?: string;
@@ -5091,6 +5176,8 @@ export interface SalesCycleOrderDetailDto {
   /** @nullable */
   expectedDate: string | null;
   customerId: string;
+  /** @nullable */
+  priceListId: string | null;
   taxTreatment: CustomerTaxTreatment;
   warehouseId: string;
   /** @nullable */
@@ -5153,6 +5240,8 @@ export interface SalesCycleOrderDetailDto {
   /** @nullable */
   updatedBy: string | null;
   customer: SalesCycleCustomerDto;
+  /** @nullable */
+  priceList: SalesPriceListRefDto | null;
   warehouse: SalesCycleWarehouseRefDto;
   /** @nullable */
   costCenter: SalesCycleCostCenterRefDto | null;
@@ -5182,6 +5271,8 @@ export interface SalesCycleOrderListItemDto {
   /** @nullable */
   expectedDate: string | null;
   customerId: string;
+  /** @nullable */
+  priceListId: string | null;
   taxTreatment: CustomerTaxTreatment;
   warehouseId: string;
   /** @nullable */
@@ -5243,6 +5334,8 @@ export interface SalesCycleOrderListItemDto {
   createdBy: string | null;
   /** @nullable */
   updatedBy: string | null;
+  /** @nullable */
+  priceList: SalesPriceListRefDto | null;
   customer: SalesCycleCustomerRefDto;
   /** @nullable */
   quote: SalesCycleQuoteNoRefDto | null;
@@ -5292,6 +5385,8 @@ export interface CreateSalesOrderDto {
   orderDate: string;
   expectedDate?: string;
   customerId: string;
+  /** @nullable */
+  priceListId?: string | null;
   /** The warehouse the goods leave from; the order's branch is its branch (ADR-003). */
   warehouseId: string;
   costCenterId?: string;
@@ -5313,6 +5408,8 @@ export interface UpdateSalesOrderDto {
   orderDate: string;
   expectedDate?: string;
   customerId: string;
+  /** @nullable */
+  priceListId?: string | null;
   /** The warehouse the goods leave from; the order's branch is its branch (ADR-003). */
   warehouseId: string;
   costCenterId?: string;
@@ -8139,6 +8236,8 @@ export interface PartyRow {
   nameEn: string | null;
   partyType: PartyType;
   /** @nullable */
+  defaultPriceListId: string | null;
+  /** @nullable */
   taxNumber: string | null;
   taxTreatment: CustomerTaxTreatment;
   supplierTaxTreatment: SupplierTaxTreatment;
@@ -10023,6 +10122,171 @@ export interface PayrollSettlementDeletedDto {
   deleted: boolean;
 }
 
+export interface PriceListUsageCountDto {
+  pricedItems: number;
+  documents: number;
+  parties: number;
+}
+
+export interface PriceListListItemDto {
+  id: string;
+  tenantId: string;
+  companyId: string;
+  code: string;
+  nameAr: string;
+  /** @nullable */
+  nameEn: string | null;
+  isSystem: boolean;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  /** @nullable */
+  createdBy: string | null;
+  usageCount: PriceListUsageCountDto;
+}
+
+export interface CreatePriceListDto {
+  /**
+     * @minLength 1
+     * @maxLength 30
+     */
+  code: string;
+  /**
+     * @minLength 1
+     * @maxLength 191
+     */
+  nameAr: string;
+  /** @maxLength 191 */
+  nameEn?: string;
+}
+
+export interface PriceListRow {
+  id: string;
+  tenantId: string;
+  companyId: string;
+  code: string;
+  nameAr: string;
+  /** @nullable */
+  nameEn: string | null;
+  isSystem: boolean;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  /** @nullable */
+  createdBy: string | null;
+}
+
+export interface UpdatePriceListDto {
+  /**
+     * @minLength 1
+     * @maxLength 191
+     */
+  nameAr?: string;
+  /**
+     * @maxLength 191
+     * @nullable
+     */
+  nameEn?: string | null;
+  isActive?: boolean;
+}
+
+export interface PriceListRefDto {
+  id: string;
+  code: string;
+  nameAr: string;
+  /** @nullable */
+  nameEn: string | null;
+  isActive: boolean;
+}
+
+export type PriceListUnitRefDtoUnit = {
+  id?: string;
+  code?: string;
+  nameAr?: string;
+  /** @nullable */
+  nameEn?: string | null;
+};
+
+export interface PriceListUnitRefDto {
+  unitId: string;
+  factorToBase: string;
+  unit: PriceListUnitRefDtoUnit;
+}
+
+export interface ItemPriceRowDto {
+  priceListId: string;
+  unitId: string;
+  price: string;
+}
+
+/**
+ * @nullable
+ */
+export type ResolvedPriceDtoSource = typeof ResolvedPriceDtoSource[keyof typeof ResolvedPriceDtoSource] | null;
+
+
+export const ResolvedPriceDtoSource = {
+  LIST: 'LIST',
+  COMPUTED: 'COMPUTED',
+  RETAIL: 'RETAIL',
+} as const;
+
+export interface ResolvedPriceDto {
+  priceListId: string;
+  unitId: string;
+  /** @nullable */
+  price: string | null;
+  /** @nullable */
+  source: ResolvedPriceDtoSource;
+}
+
+export interface ItemPricesResponseDto {
+  baseUnitId: string;
+  /** @nullable */
+  salePrice: string | null;
+  lists: PriceListRefDto[];
+  units: PriceListUnitRefDto[];
+  items: ItemPriceRowDto[];
+  resolved: ResolvedPriceDto[];
+}
+
+export interface ItemPriceInputDto {
+  priceListId: string;
+  unitId: string;
+  /** @nullable */
+  price?: string | null;
+}
+
+export interface UpdateItemPricesDto {
+  /** @maxItems 2000 */
+  prices: ItemPriceInputDto[];
+}
+
+/**
+ * @nullable
+ */
+export type ResolvedPriceListUnitDtoSource = typeof ResolvedPriceListUnitDtoSource[keyof typeof ResolvedPriceListUnitDtoSource] | null;
+
+
+export const ResolvedPriceListUnitDtoSource = {
+  LIST: 'LIST',
+  COMPUTED: 'COMPUTED',
+  RETAIL: 'RETAIL',
+} as const;
+
+export interface ResolvedPriceListUnitDto {
+  unitId: string;
+  /** @nullable */
+  price: string | null;
+  /** @nullable */
+  source: ResolvedPriceListUnitDtoSource;
+}
+
+export interface ResolvedPriceListItemDto {
+  itemId: string;
+  units: ResolvedPriceListUnitDto[];
+}
+
 export type EInvoiceTrack = typeof EInvoiceTrack[keyof typeof EInvoiceTrack];
 
 
@@ -10614,6 +10878,68 @@ export interface PurchasesSummaryDto {
   groupBy: PurchasesSummaryDtoGroupBy;
   rows: PurchasesSummaryRowDto[];
   totals: TradeSummaryAmountsDto;
+}
+
+export interface PriceListsReportEntityRefDto {
+  id: string;
+  code: string;
+  nameAr: string;
+  /** @nullable */
+  nameEn: string | null;
+}
+
+/**
+ * @nullable
+ */
+export type PriceListsReportPriceDtoSource = typeof PriceListsReportPriceDtoSource[keyof typeof PriceListsReportPriceDtoSource] | null;
+
+
+export const PriceListsReportPriceDtoSource = {
+  LIST: 'LIST',
+  COMPUTED: 'COMPUTED',
+  RETAIL: 'RETAIL',
+} as const;
+
+export interface PriceListsReportPriceDto {
+  priceListId: string;
+  code: string;
+  nameAr: string;
+  /** @nullable */
+  nameEn: string | null;
+  /** @nullable */
+  price: string | null;
+  /** @nullable */
+  source: PriceListsReportPriceDtoSource;
+}
+
+export interface PriceListsReportUnitDto {
+  unitId: string;
+  code: string;
+  nameAr: string;
+  /** @nullable */
+  nameEn: string | null;
+  prices: PriceListsReportPriceDto[];
+}
+
+export interface PriceListsReportItemDto {
+  itemId: string;
+  code: string;
+  nameAr: string;
+  /** @nullable */
+  nameEn: string | null;
+  /** @nullable */
+  itemGroup: PriceListsReportEntityRefDto | null;
+  baseUnit: PriceListsReportEntityRefDto;
+  prices: PriceListsReportPriceDto[];
+  units?: PriceListsReportUnitDto[];
+}
+
+export interface PriceListsReportResponseDto {
+  items: PriceListsReportItemDto[];
+  priceLists: PriceListRow[];
+  page: number;
+  pageSize: number;
+  total: number;
 }
 
 export interface DashboardSalesBlockDto {
@@ -13397,6 +13723,14 @@ export const PayrollSettlementControllerListStatus = {
   REVERSED: 'REVERSED',
 } as const;
 
+export type PriceListsControllerResolveItemPricesParams = {
+  /**
+   * Comma-separated item ids (maximum 200)
+   * @maxLength 4096
+   */
+  itemIds?: string;
+};
+
 export type EInvoiceControllerListSubmissionsParams = {
   /**
    * @minimum 1
@@ -13640,6 +13974,53 @@ export const ReportsControllerPurchasesSummaryGroupBy = {
   month: 'month',
   supplier: 'supplier',
   item: 'item',
+} as const;
+
+export type ReportsControllerPriceListsReportParams = {
+  /**
+   * @minimum 1
+   * @maximum 10000
+   */
+  page?: number;
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  pageSize?: number;
+  /**
+   * Free-text search; the list decides which fields it matches.
+   * @maxLength 100
+   */
+  q?: string;
+  format?: ReportsControllerPriceListsReportFormat;
+  lang?: ReportsControllerPriceListsReportLang;
+  /**
+   * @maxLength 4096
+   * @pattern ^\d+(,\d+)*$
+   */
+  priceListIds?: string;
+  itemGroupId?: string;
+  /** @maxLength 100 */
+  search?: string;
+  includeInactiveItems?: boolean;
+  includeUnits?: boolean;
+};
+
+export type ReportsControllerPriceListsReportFormat = typeof ReportsControllerPriceListsReportFormat[keyof typeof ReportsControllerPriceListsReportFormat];
+
+
+export const ReportsControllerPriceListsReportFormat = {
+  json: 'json',
+  pdf: 'pdf',
+  xlsx: 'xlsx',
+} as const;
+
+export type ReportsControllerPriceListsReportLang = typeof ReportsControllerPriceListsReportLang[keyof typeof ReportsControllerPriceListsReportLang];
+
+
+export const ReportsControllerPriceListsReportLang = {
+  ar: 'ar',
+  en: 'en',
 } as const;
 
 export type ReportsControllerDashboardSummaryParams = {
@@ -20606,6 +20987,58 @@ export const consignmentControllerAging = async (params?: ConsignmentControllerA
     method: 'GET'
 
 
+  }
+);}
+
+
+
+export type salesControllerSalesPriceHintsResponse200 = {
+  data: SalesPriceHintsResponseDto
+  status: 200
+}
+
+export type salesControllerSalesPriceHintsResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type salesControllerSalesPriceHintsResponseSuccess = (salesControllerSalesPriceHintsResponse200) & {
+  headers: Headers;
+};
+export type salesControllerSalesPriceHintsResponseError = (salesControllerSalesPriceHintsResponseDefault) & {
+  headers: Headers;
+};
+
+export const getSalesControllerSalesPriceHintsUrl = () => {
+
+
+
+
+  return `/api/v1/sales/price-hints`
+}
+
+export const salesControllerSalesPriceHints = async (salesPriceHintsDto: SalesPriceHintsDto, options?: Parameters<typeof apiFetch>[1]): Promise<salesControllerSalesPriceHintsResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<salesControllerSalesPriceHintsResponseSuccess>(getSalesControllerSalesPriceHintsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(salesPriceHintsDto)
   }
 );}
 
@@ -31541,6 +31974,287 @@ export const payrollSettlementControllerDelete = async (id: string, options?: Pa
 
 
 
+export type priceListsControllerListResponse200 = {
+  data: PriceListListItemDto[]
+  status: 200
+}
+
+export type priceListsControllerListResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type priceListsControllerListResponseSuccess = (priceListsControllerListResponse200) & {
+  headers: Headers;
+};
+export type priceListsControllerListResponseError = (priceListsControllerListResponseDefault) & {
+  headers: Headers;
+};
+
+export const getPriceListsControllerListUrl = () => {
+
+
+
+
+  return `/api/v1/price-lists`
+}
+
+export const priceListsControllerList = async ( options?: Parameters<typeof apiFetch>[1]): Promise<priceListsControllerListResponseSuccess> => {
+
+  return apiFetch<priceListsControllerListResponseSuccess>(getPriceListsControllerListUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type priceListsControllerCreateResponse201 = {
+  data: PriceListRow
+  status: 201
+}
+
+export type priceListsControllerCreateResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type priceListsControllerCreateResponseSuccess = (priceListsControllerCreateResponse201) & {
+  headers: Headers;
+};
+export type priceListsControllerCreateResponseError = (priceListsControllerCreateResponseDefault) & {
+  headers: Headers;
+};
+
+export const getPriceListsControllerCreateUrl = () => {
+
+
+
+
+  return `/api/v1/price-lists`
+}
+
+export const priceListsControllerCreate = async (createPriceListDto: CreatePriceListDto, options?: Parameters<typeof apiFetch>[1]): Promise<priceListsControllerCreateResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<priceListsControllerCreateResponseSuccess>(getPriceListsControllerCreateUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createPriceListDto)
+  }
+);}
+
+
+
+export type priceListsControllerUpdateResponse200 = {
+  data: PriceListRow
+  status: 200
+}
+
+export type priceListsControllerUpdateResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type priceListsControllerUpdateResponseSuccess = (priceListsControllerUpdateResponse200) & {
+  headers: Headers;
+};
+export type priceListsControllerUpdateResponseError = (priceListsControllerUpdateResponseDefault) & {
+  headers: Headers;
+};
+
+export const getPriceListsControllerUpdateUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/price-lists/${id}`
+}
+
+export const priceListsControllerUpdate = async (id: string,
+    updatePriceListDto: UpdatePriceListDto, options?: Parameters<typeof apiFetch>[1]): Promise<priceListsControllerUpdateResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<priceListsControllerUpdateResponseSuccess>(getPriceListsControllerUpdateUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updatePriceListDto)
+  }
+);}
+
+
+
+export type priceListsControllerItemPricesResponse200 = {
+  data: ItemPricesResponseDto
+  status: 200
+}
+
+export type priceListsControllerItemPricesResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type priceListsControllerItemPricesResponseSuccess = (priceListsControllerItemPricesResponse200) & {
+  headers: Headers;
+};
+export type priceListsControllerItemPricesResponseError = (priceListsControllerItemPricesResponseDefault) & {
+  headers: Headers;
+};
+
+export const getPriceListsControllerItemPricesUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/items/${id}/prices`
+}
+
+export const priceListsControllerItemPrices = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<priceListsControllerItemPricesResponseSuccess> => {
+
+  return apiFetch<priceListsControllerItemPricesResponseSuccess>(getPriceListsControllerItemPricesUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type priceListsControllerUpdateItemPricesResponse200 = {
+  data: ItemPricesResponseDto
+  status: 200
+}
+
+export type priceListsControllerUpdateItemPricesResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type priceListsControllerUpdateItemPricesResponseSuccess = (priceListsControllerUpdateItemPricesResponse200) & {
+  headers: Headers;
+};
+export type priceListsControllerUpdateItemPricesResponseError = (priceListsControllerUpdateItemPricesResponseDefault) & {
+  headers: Headers;
+};
+
+export const getPriceListsControllerUpdateItemPricesUrl = (id: string,) => {
+
+
+
+
+  return `/api/v1/items/${id}/prices`
+}
+
+export const priceListsControllerUpdateItemPrices = async (id: string,
+    updateItemPricesDto: UpdateItemPricesDto, options?: Parameters<typeof apiFetch>[1]): Promise<priceListsControllerUpdateItemPricesResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<priceListsControllerUpdateItemPricesResponseSuccess>(getPriceListsControllerUpdateItemPricesUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateItemPricesDto)
+  }
+);}
+
+
+
+export type priceListsControllerResolveItemPricesResponse200 = {
+  data: ResolvedPriceListItemDto[]
+  status: 200
+}
+
+export type priceListsControllerResolveItemPricesResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type priceListsControllerResolveItemPricesResponseSuccess = (priceListsControllerResolveItemPricesResponse200) & {
+  headers: Headers;
+};
+export type priceListsControllerResolveItemPricesResponseError = (priceListsControllerResolveItemPricesResponseDefault) & {
+  headers: Headers;
+};
+
+export const getPriceListsControllerResolveItemPricesUrl = (id: string,
+    params?: PriceListsControllerResolveItemPricesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/price-lists/${id}/item-prices?${stringifiedParams}` : `/api/v1/price-lists/${id}/item-prices`
+}
+
+export const priceListsControllerResolveItemPrices = async (id: string,
+    params?: PriceListsControllerResolveItemPricesParams, options?: Parameters<typeof apiFetch>[1]): Promise<priceListsControllerResolveItemPricesResponseSuccess> => {
+
+  return apiFetch<priceListsControllerResolveItemPricesResponseSuccess>(getPriceListsControllerResolveItemPricesUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
 export type eInvoiceControllerGetSettingsResponse200 = {
   data: EInvoiceSettingsViewDto
   status: 200
@@ -32069,6 +32783,51 @@ export const getReportsControllerPurchasesSummaryUrl = (params?: ReportsControll
 export const reportsControllerPurchasesSummary = async (params?: ReportsControllerPurchasesSummaryParams, options?: Parameters<typeof apiFetch>[1]): Promise<reportsControllerPurchasesSummaryResponseSuccess> => {
 
   return apiFetch<reportsControllerPurchasesSummaryResponseSuccess>(getReportsControllerPurchasesSummaryUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type reportsControllerPriceListsReportResponse200 = {
+  data: PriceListsReportResponseDto
+  status: 200
+}
+
+export type reportsControllerPriceListsReportResponseDefault = {
+  data: ErrorResponseDto
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type reportsControllerPriceListsReportResponseSuccess = (reportsControllerPriceListsReportResponse200) & {
+  headers: Headers;
+};
+export type reportsControllerPriceListsReportResponseError = (reportsControllerPriceListsReportResponseDefault) & {
+  headers: Headers;
+};
+
+export const getReportsControllerPriceListsReportUrl = (params?: ReportsControllerPriceListsReportParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/reports/price-lists?${stringifiedParams}` : `/api/v1/reports/price-lists`
+}
+
+export const reportsControllerPriceListsReport = async (params?: ReportsControllerPriceListsReportParams, options?: Parameters<typeof apiFetch>[1]): Promise<reportsControllerPriceListsReportResponseSuccess> => {
+
+  return apiFetch<reportsControllerPriceListsReportResponseSuccess>(getReportsControllerPriceListsReportUrl(params),
   {
     ...options,
     method: 'GET'

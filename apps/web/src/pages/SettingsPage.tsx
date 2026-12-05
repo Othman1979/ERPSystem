@@ -47,6 +47,7 @@ import { formatPercent } from '../format/number';
 import { EInvoiceSettingsTab } from './einvoice/EInvoiceSettingsTab';
 import { CostCentersTab } from './settings/CostCentersTab';
 import { JournalVoucherKindsTab } from './settings/JournalVoucherKindsTab';
+import { PriceListsTab } from './settings/PriceListsTab';
 import { useAuth } from '../auth/AuthContext';
 import { PERMISSIONS } from '../auth/permissions';
 import { apiErrorText } from '../api/errors';
@@ -331,7 +332,7 @@ export function SettingsPage() {
   const [searchParams] = useSearchParams();
   const activeTab =
     location.pathname === '/settings/voucher-types' ? 'voucherKinds' : searchParams.get('tab') ?? 'company';
-  const { can, me } = useAuth();
+  const { can, hasModule, me } = useAuth();
   return (
     <div>
       <PageHeader title={t('settings.title')} />
@@ -378,6 +379,9 @@ export function SettingsPage() {
             children: <LookupTable kind="taxCategory" title={t('settings.taxCategories')} />,
           },
           { key: 'costCenters', label: t('costCenters.title'), children: <CostCentersTab /> },
+          ...(hasModule('TRADE')
+            ? [{ key: 'priceLists', label: t('settings.priceLists.title'), children: <PriceListsTab /> }]
+            : []),
           { key: 'voucherKinds', label: t('nav.voucherTypes'), children: <JournalVoucherKindsTab /> },
           {
             key: 'payments',

@@ -6,6 +6,7 @@ import { GridSelect } from '../../components/GridSelect';
 import { cellLabel } from '../../components/gridA11y';
 import { UnitCell } from '../../components/UnitCell';
 import type { SalesFormLine } from './salesLines';
+import { dec } from '../../format/number';
 
 /** A line of a sales form, keyed while it is on screen. */
 export interface SalesLineDraft extends SalesFormLine {
@@ -31,7 +32,7 @@ export function SalesLinesGrid({
   itemOptions: { value: string; label: string }[];
   onItemSearch: (text: string) => void;
   /** Default unit price of an item, used when the line has none yet. */
-  priceOf: (itemId: string) => string | undefined;
+  priceOf: (itemId: string, unitId?: string) => string | undefined;
   nextKey: () => number;
   lineError?: string;
   /** Row indexes whose unit price is missing; marked as errors. */
@@ -92,7 +93,21 @@ export function SalesLinesGrid({
                     itemId={l.itemId}
                     value={l.itemUnitId}
                     label={cellLabel(t, t('procurement.unit'), row)}
-                    onChange={(itemUnitId) => update(l.key, { itemUnitId })}
+                    onChange={(itemUnitId) => {
+                      if (!l.itemId) {
+                        update(l.key, { itemUnitId });
+                        return;
+                      }
+                      const previousDefault = priceOf(l.itemId, l.itemUnitId);
+                      const nextDefault = priceOf(l.itemId, itemUnitId);
+                      const isAutomatic =
+                        !l.unitPrice?.trim() ||
+                        (previousDefault !== undefined && dec(l.unitPrice).eq(previousDefault));
+                      update(l.key, {
+                        itemUnitId,
+                        ...(isAutomatic && nextDefault !== undefined ? { unitPrice: nextDefault } : {}),
+                      });
+                    }}
                   />
                 </td>
                 <td className="num-cell">

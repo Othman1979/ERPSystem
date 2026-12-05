@@ -31,6 +31,7 @@ import { ItemBalancesTab } from './reports/ItemBalancesTab';
 import { LedgerTable, sideCell, type LedgerLine, type LedgerSummary } from './reports/LedgerTable';
 import { TaxSummaryTab } from './reports/TaxSummaryTab';
 import { TradeSummaryTab } from './reports/TradeSummaryTab';
+import { PriceListsReportTab } from './reports/PriceListsReportTab';
 import { ExportButtons } from '../components/ExportButtons';
 import { formatMoney } from '../format/number';
 import { useAccounts } from '../hooks/useAccounts';
@@ -52,7 +53,7 @@ const TB_COLUMNS = [
 
 /** Lines per "load more" page of a statement (ADR-022 §4). */
 const STATEMENT_PAGE_LIMIT = 100;
-const REPORT_TAB_KEYS = ['tb', 'is', 'bs', 'cf', 'gl', 'statement', 'cc', 'items', 'aging', 'tax', 'sales', 'purchases'] as const;
+const REPORT_TAB_KEYS = ['tb', 'is', 'bs', 'cf', 'gl', 'statement', 'cc', 'items', 'aging', 'tax', 'sales', 'price-lists', 'purchases'] as const;
 
 /**
  * Company-wide reports (ADR-003 §13–§14): only for a member with access to every
@@ -441,6 +442,9 @@ export function ReportsPage() {
         <ModuleNotEnabled />
       ),
     },
+    ...(hasModule('TRADE')
+      ? [{ key: 'price-lists', label: t('reports.priceLists'), children: <PriceListsReportTab /> }]
+      : []),
     {
       key: 'purchases',
       label: t('reports.purchasesSummary'),

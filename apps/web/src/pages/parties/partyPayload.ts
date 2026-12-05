@@ -27,6 +27,7 @@ export interface PartyFormValues {
   phone?: string | null;
   creditLimit?: string | null;
   paymentTermsDays?: number | null;
+  defaultPriceListId?: string | null;
   isCashCustomer: boolean;
   isActive: boolean;
 }
@@ -55,6 +56,7 @@ export function partyUpdateBody(v: PartyFormValues): UpdatePartyDto {
     phone: cleared(v.phone),
     creditLimit: cleared(v.creditLimit),
     paymentTermsDays: v.paymentTermsDays ?? null,
+    defaultPriceListId: v.partyType === 'SUPPLIER' ? null : cleared(v.defaultPriceListId),
     isCashCustomer: v.isCashCustomer,
     isActive: v.isActive,
   };
@@ -78,6 +80,7 @@ export function partyCreateBody(v: PartyFormValues): CreatePartyDto {
     phone: absent(v.phone),
     creditLimit: absent(v.creditLimit),
     paymentTermsDays: v.paymentTermsDays ?? undefined,
+    defaultPriceListId: v.partyType === 'SUPPLIER' ? undefined : absent(v.defaultPriceListId),
     isCashCustomer: v.isCashCustomer,
     isActive: v.isActive,
   };

@@ -22,6 +22,20 @@ export class SalesCashAccountRefDto extends PickType(AccountRow, ['id', 'code', 
 /** Journal entry summary of a document, null while it is a draft. */
 export class SalesJournalRefDto extends PickType(JournalEntryRow, ['id', 'entryNo', 'status'] as const) {}
 
+export class SalesPriceListRefDto {
+  @ApiProperty({ type: 'string' })
+  id!: string;
+
+  @ApiProperty({ type: 'string' })
+  code!: string;
+
+  @ApiProperty({ type: 'string' })
+  nameAr!: string;
+
+  @ApiProperty({ type: 'string', nullable: true })
+  nameEn!: string | null;
+}
+
 /** Unit summary of an item unit. */
 export class SalesUnitRefDto extends PickType(UnitRow, ['id', 'code', 'nameAr'] as const) {}
 
@@ -74,6 +88,9 @@ export class SalesInvoiceReturnRefDto extends PickType(SalesReturnRow, ['id', 'r
 
 /** A sales invoice list row (SalesInvoicesService.list): customer, warehouse, line count and balance. */
 export class SalesInvoiceListItemDto extends SalesInvoiceRow {
+  @ApiProperty({ type: () => SalesPriceListRefDto, nullable: true })
+  priceList!: SalesPriceListRefDto | null;
+
   @ApiProperty({ type: () => SalesCustomerRefDto })
   customer!: SalesCustomerRefDto;
 
@@ -92,6 +109,9 @@ export class SalesInvoiceListItemDto extends SalesInvoiceRow {
 
 /** A sales invoice with its lines, customer, journal entry, returns and e-invoice state (SalesInvoicesService.get). */
 export class SalesInvoiceDetailDto extends SalesInvoiceRow {
+  @ApiProperty({ type: () => SalesPriceListRefDto, nullable: true })
+  priceList!: SalesPriceListRefDto | null;
+
   @ApiProperty({ type: () => PartyDto })
   customer!: PartyDto;
 

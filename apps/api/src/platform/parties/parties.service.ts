@@ -23,6 +23,7 @@ import {
   assertCustomerTaxPartyType,
 } from '../shared/customer-tax.js';
 import { assertSupplierTaxPartyType } from '../shared/supplier-tax.js';
+import { PriceListsService } from '../shared/price-lists.service.js';
 
 /** Unified customers/suppliers (docs/BUILD_PLAN.md §7.5, partyType BOTH ok). */
 @Injectable()
@@ -32,6 +33,7 @@ export class PartiesService {
     private readonly codeSequences: CodeSequenceService,
     private readonly audit: AuditService,
     private readonly usage: PartyUsageRegistry,
+    private readonly priceLists: PriceListsService,
   ) {}
 
   /**
@@ -162,6 +164,16 @@ export class PartiesService {
     const supplierTaxTreatment = dto.supplierTaxTreatment ?? 'STANDARD';
     assertCustomerTaxPartyType(dto.partyType, taxTreatment);
     assertSupplierTaxPartyType(dto.partyType, supplierTaxTreatment);
+    const defaultPriceListId = dto.defaultPriceListId === undefined
+      ? null
+      : await this.priceLists.validatePartyDefaultPriceList(
+          tenantId,
+          companyId,
+          dto.defaultPriceListId,
+          null,
+          dto.partyType,
+          db,
+        );
     assertCustomerTaxPartyRequirements({
       taxTreatment,
       taxNumber: dto.taxNumber,
@@ -185,6 +197,7 @@ export class PartiesService {
           nameAr: dto.nameAr,
           nameEn: dto.nameEn ?? null,
           partyType: dto.partyType,
+          defaultPriceListId,
           taxNumber: dto.taxNumber ?? null,
           taxTreatment,
           supplierTaxTreatment,
@@ -207,19 +220,31 @@ export class PartiesService {
       action: 'party.create',
       entityType: 'party',
       entityId: created.id,
-      after: { code: created.code, partyType: created.partyType },
+      after: {
+        code: created.code,
+        partyType: created.partyType,
+        defaultPriceListId: created.defaultPriceListId?.toString() ?? null,
+      },
     });
     return this.get(created.id);
   }
 
   async update(id: bigint, dto: UpdatePartyDto) {
-    const { db } = this.support.tenant();
+    const { tenantId, db } = this.support.tenant();
     const party = await db.party.findFirst({ where: { id } });
     if (!party) throw DomainError.notFound('Party', id.toString());
     const code = dto.code?.trim();
     const taxTreatment = dto.taxTreatment ?? party.taxTreatment;
     const supplierTaxTreatment = dto.supplierTaxTreatment ?? party.supplierTaxTreatment;
     const partyType = dto.partyType ?? party.partyType;
+    const defaultPriceListId = await this.priceLists.validatePartyDefaultPriceList(
+      tenantId,
+      party.companyId,
+      dto.defaultPriceListId === undefined ? party.defaultPriceListId?.toString() ?? null : dto.defaultPriceListId,
+      party.defaultPriceListId,
+      partyType,
+      db,
+    );
     assertCustomerTaxPartyType(partyType, taxTreatment);
     assertSupplierTaxPartyType(partyType, supplierTaxTreatment);
     assertCustomerTaxPartyRequirements({
@@ -240,6 +265,7 @@ export class PartiesService {
           ...(dto.nameAr !== undefined ? { nameAr: dto.nameAr } : {}),
           ...(dto.nameEn !== undefined ? { nameEn: dto.nameEn } : {}),
           ...(dto.partyType !== undefined ? { partyType: dto.partyType } : {}),
+          ...(dto.defaultPriceListId !== undefined ? { defaultPriceListId } : {}),
           ...(dto.taxNumber !== undefined ? { taxNumber: dto.taxNumber } : {}),
           ...(dto.taxTreatment !== undefined ? { taxTreatment: dto.taxTreatment } : {}),
           ...(dto.supplierTaxTreatment !== undefined
@@ -281,6 +307,7 @@ export class PartiesService {
       'nameAr',
       'nameEn',
       'partyType',
+      'defaultPriceListId',
       'taxNumber',
       'taxTreatment',
       'supplierTaxTreatment',
@@ -302,7 +329,13 @@ export class PartiesService {
       const previous = party[field];
       const next = updated[field];
       const auditValue = (value: unknown) =>
-        value instanceof Date ? value.toISOString() : value instanceof Decimal ? value.toString() : value;
+        value instanceof Date
+          ? value.toISOString()
+          : typeof value === 'bigint'
+            ? value.toString()
+            : value instanceof Decimal
+              ? value.toString()
+              : value;
       const previousValue = auditValue(previous);
       const nextValue = auditValue(next);
       if (JSON.stringify(previousValue) === JSON.stringify(nextValue)) continue;

@@ -22,6 +22,7 @@ const MODULE_CONTROLLERS: Record<string, 'INVENTORY' | 'TRADE' | 'PAYROLL'> = {
   'platform/reports/reports.controller.ts': 'TRADE',
   'platform/sales/sales-cycle.controller.ts': 'TRADE',
   'platform/sales/sales.controller.ts': 'TRADE',
+  'platform/price-lists/price-lists.controller.ts': 'TRADE',
 };
 
 const CORE_HANDLER_OVERRIDES: Record<string, string[]> = {

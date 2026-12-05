@@ -4,7 +4,7 @@ import { Alert, Button, Input, InputNumber, Popconfirm, Select, Space, Table, Ty
 import { DatePicker } from '../components/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
 import { formatDate } from '../format/date';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
@@ -57,7 +57,7 @@ import { amountCell, qtyCell, unitCostCell } from '../format/cells';
 import { isAuthoredBy } from './procurement/orderPayload';
 import { salesCycleKeys, invalidateSalesCycle } from './sales/cycleQueryKeys';
 import { CustomerFilter } from './sales/CustomerFilter';
-import { defaultSalesUnitPrice, redefaultSalesPrices, type SalesPriceItem } from './sales/customerPricing';
+import { defaultSalesUnitPrice, redefaultSalesPrices, repriceSalesLinesByList, type SalesPriceItem } from './sales/customerPricing';
 import { useCustomerTaxTreatment } from './sales/useCustomerTaxTreatment';
 import { apiErrorText as errorText } from '../components/ExportButtons';
 import { OrderInvoiceModal } from './sales/OrderInvoiceModal';
@@ -65,6 +65,9 @@ import { ReservationPanel, type ReservationLine } from './sales/ReservationPanel
 import { SalesLinesGrid, type SalesLineDraft } from './sales/SalesLinesGrid';
 import { missingSalesPriceLines } from './sales/salesLines';
 import { salesApprovalHint, salesOrderBody } from './sales/orderPayload';
+import { SalesPriceHints } from '../components/SalesPriceHints';
+import { useSalesPriceListSelection } from './sales/useSalesPriceListSelection';
+import { useSalesPriceListPrices } from './sales/useSalesPriceListPrices';
 
 // ------------------------------------------------------------------ types
 
@@ -72,7 +75,7 @@ import { salesApprovalHint, salesOrderBody } from './sales/orderPayload';
 type Screen = { kind: 'list' } | { kind: 'new' } | { kind: 'order'; id: string };
 
 /** An item as the item picker holds it: a search result, or a line of a saved order. */
-type ItemRow = Pick<ItemListItemDto, 'id' | 'code' | 'nameAr' | 'nameEn' | 'itemKind' | 'salePrice' | 'taxCategoryId'>;
+type ItemRow = Pick<ItemListItemDto, 'id' | 'code' | 'nameAr' | 'nameEn' | 'itemKind' | 'salePrice' | 'taxCategoryId'> & { baseUnitId?: string };
 
 /** Role code of the owner: the owner approves every order (ADR-027 §6). */
 const OWNER_ROLE = 'OWNER';
@@ -344,6 +347,7 @@ function OrderEditor({
   const [orderDate, setOrderDate] = useState<Dayjs>(order ? dayjs(order.orderDate) : dayjs());
   const [expectedDate, setExpectedDate] = useState<Dayjs | null>(order?.expectedDate ? dayjs(order.expectedDate) : null);
   const [customerId, setCustomerId] = useState<string | undefined>(order?.customerId);
+  const priceList = useSalesPriceListSelection(order?.priceListId, customerId);
   const customerTaxTreatment = useCustomerTaxTreatment(customerId);
   const taxTreatment = customerTaxTreatment ?? 'STANDARD';
   const [warehouseId, setWarehouseId] = useState<string | undefined>(order?.warehouseId);
@@ -363,6 +367,7 @@ function OrderEditor({
       : [{ key: 1 }, { key: 2 }],
   );
   const lineSeq = useRef(lines.length);
+  const resolvedPrices = useSalesPriceListPrices(priceList.priceListId, priceList.selected?.isActive ?? false, lines);
 
   // Items are searched on the server; the lines' own items stay labelled.
   const items = useRemoteOptions<ItemRow>({
@@ -422,12 +427,34 @@ function OrderEditor({
     );
   }, [order, rememberItems]);
   const itemOptions = items.withSelected(lines.map((l) => l.itemId)).map((row) => ({ value: row.id, label: codeAndName(row) }));
+  const priceOf = useCallback((itemId: string, unitId?: string) => {
+    const item = items.byId(itemId);
+    const mapped = resolvedPrices.prices.get(itemId);
+    const price = mapped ? mapped.get(unitId ?? item?.baseUnitId ?? '') : item?.salePrice;
+    return item
+      ? defaultSalesUnitPrice({ ...item, salePrice: price }, taxTreatment, pricesIncludeTax, taxRateFor(item))
+      : undefined;
+  }, [items.byId, resolvedPrices.prices, taxTreatment, pricesIncludeTax, taxRateById, defaultTaxId]);
+  const linesRef = useRef(lines);
+  linesRef.current = lines;
+  const previousSuggestedPrices = useRef(new Map<string, string | undefined>());
+  useEffect(() => {
+    if (resolvedPrices.isLoading || !priceList.selected?.isActive) return;
+    const suggestedPrices = new Map(
+      linesRef.current.flatMap((line) =>
+        line.itemId ? [[`${line.itemId}:${line.itemUnitId ?? ''}`, priceOf(line.itemId, line.itemUnitId)] as const] : [],
+      ),
+    );
+    setLines((current) => repriceSalesLinesByList(current, previousSuggestedPrices.current, suggestedPrices));
+    previousSuggestedPrices.current = suggestedPrices;
+  }, [priceList.priceListId, priceList.selected?.isActive, resolvedPrices.isLoading, resolvedPrices.prices, taxTreatment, pricesIncludeTax, taxRateById, defaultTaxId, priceOf]);
 
   const persist = async (): Promise<string> => {
     const body = salesOrderBody({
       orderDate: orderDate.format('YYYY-MM-DD'),
       expectedDate: expectedDate?.format('YYYY-MM-DD'),
       customerId: customerId!,
+      priceListId: priceList.priceListId,
       warehouseId: warehouseId!,
       costCenterId,
       paymentTermsDays: paymentTermsDays ?? undefined,
@@ -579,6 +606,16 @@ function OrderEditor({
             onChange={setCustomerId}
           />
         </DocField>
+        <DocField label={t('sales.priceList')}>
+          <Select
+            value={priceList.priceListId}
+            onChange={priceList.setPriceListId}
+            options={priceList.lists.map((row) => ({
+              value: row.id,
+              label: `${row.code} — ${displayName(row)}${row.isActive ? '' : ` (${t('common.inactive')})`}`,
+            }))}
+          />
+        </DocField>
         <DocField field="warehouse" label={t('sales.warehouse')} required error={requiredError(missing.warehouse)}>
           <GridSelect
             status={requiredError(missing.warehouse) ? 'error' : undefined}
@@ -627,18 +664,18 @@ function OrderEditor({
         onChange={setLines}
         itemOptions={itemOptions}
         onItemSearch={items.onSearch}
-        priceOf={(itemId) => {
-          const item = items.byId(itemId);
-          return item
-            ? defaultSalesUnitPrice(item, taxTreatment, pricesIncludeTax, taxRateFor(item))
-            : undefined;
-        }}
+        priceOf={priceOf}
         nextKey={() => {
           lineSeq.current += 1;
           return lineSeq.current;
         }}
         lineError={tried && missing.lines ? t('common.requiredField') : undefined}
         priceGaps={new Set(tried ? priceGaps : [])}
+      />
+      <SalesPriceHints
+        lines={lines}
+        customerId={customerId}
+        itemLabel={(itemId) => codeAndName(items.byId(itemId) ?? { code: itemId, nameAr: itemId, nameEn: null })}
       />
       <ReservationPanel warehouseId={warehouseId} lines={reservationLines} checkStock={false} />
 

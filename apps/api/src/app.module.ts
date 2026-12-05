@@ -40,6 +40,7 @@ import { ExportModule } from './platform/export/export.module.js';
 import { MonitoringModule } from './platform/monitoring/monitoring.module.js';
 import { TestSupportModule } from './platform/monitoring/test-support.module.js';
 import { DocumentLocksModule } from './platform/document-locks/document-locks.module.js';
+import { PriceListsModule } from './platform/price-lists/price-lists.module.js';
 
 @Module({
   imports: [
@@ -71,6 +72,7 @@ import { DocumentLocksModule } from './platform/document-locks/document-locks.mo
     TreasuryModule,
     PayrollModule,
     DocumentLocksModule,
+    PriceListsModule,
     EInvoiceModule,
     ReportsModule,
     ExportModule,

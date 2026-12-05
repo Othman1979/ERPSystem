@@ -17,6 +17,7 @@ import {
   WarehouseRow,
 } from '../../../common/openapi/prisma-models.js';
 import { SalesOrderStatus, SalesReservation } from '../../../generated/prisma/enums.js';
+import { SalesPriceListRefDto } from './sales-response.dto.js';
 
 // ----------------------------------------------------------- shared refs
 
@@ -69,6 +70,9 @@ export class SalesCycleQuoteStatusRefDto extends PickType(SalesQuoteRow, ['id', 
 
 /** A sales quote list row (SalesQuotesService.list): customer and line count. */
 export class SalesCycleQuoteListItemDto extends SalesQuoteRow {
+  @ApiProperty({ type: () => SalesPriceListRefDto, nullable: true })
+  priceList!: SalesPriceListRefDto | null;
+
   @ApiProperty({ type: () => SalesCycleCustomerRefDto })
   customer!: SalesCycleCustomerRefDto;
 
@@ -89,6 +93,9 @@ export class SalesCycleQuoteLineViewDto extends SalesQuoteLineRow {
 export class SalesCycleQuoteDetailDto extends SalesQuoteRow {
   @ApiProperty({ type: () => SalesCycleCustomerDto })
   customer!: SalesCycleCustomerDto;
+
+  @ApiProperty({ type: () => SalesPriceListRefDto, nullable: true })
+  priceList!: SalesPriceListRefDto | null;
 
   @ApiProperty({ type: () => SalesCycleWarehouseRefDto, nullable: true })
   warehouse!: SalesCycleWarehouseRefDto | null;
@@ -113,6 +120,9 @@ export class SalesCycleOrderOfQuoteDto extends PickType(SalesOrderRow, ['id', 'o
 
 /** A sales order list row (SalesOrdersService.list): customer, source quote and line count. */
 export class SalesCycleOrderListItemDto extends SalesOrderRow {
+  @ApiProperty({ type: () => SalesPriceListRefDto, nullable: true })
+  priceList!: SalesPriceListRefDto | null;
+
   @ApiProperty({ type: () => SalesCycleCustomerRefDto })
   customer!: SalesCycleCustomerRefDto;
 
@@ -136,6 +146,9 @@ export class SalesCycleOrderLineViewDto extends SalesOrderLineRow {
 export class SalesCycleOrderDetailDto extends SalesOrderRow {
   @ApiProperty({ type: () => SalesCycleCustomerDto })
   customer!: SalesCycleCustomerDto;
+
+  @ApiProperty({ type: () => SalesPriceListRefDto, nullable: true })
+  priceList!: SalesPriceListRefDto | null;
 
   @ApiProperty({ type: () => SalesCycleWarehouseRefDto })
   warehouse!: SalesCycleWarehouseRefDto;

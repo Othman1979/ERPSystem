@@ -17,6 +17,7 @@ import { Prisma, type SupplierTaxTreatment } from '../../generated/prisma/client
 import type { PrismaService } from '../../prisma/prisma.service.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { DocumentSupportService } from '../shared/document-support.service.js';
+import { convertPriceHintToUnit } from '../shared/price-hint-units.js';
 import {
   dayKey,
   foldMonths,
@@ -682,14 +683,9 @@ export class PurchaseInvoicesService implements OnModuleInit, InvoiceSettlement 
         factorToBase: Decimal,
       ): PurchasePriceHintHistoryDto | null => {
         if (!row) return null;
-        const unitPrice = new Decimal(row.netAmount).div(row.qtyBase).mul(factorToBase);
-        const unitPriceInclTax = new Decimal(row.netAmount)
-          .plus(row.taxAmount)
-          .div(row.qtyBase)
-          .mul(factorToBase);
+        const prices = convertPriceHintToUnit(row.netAmount, row.taxAmount, row.qtyBase, factorToBase);
         return {
-          unitPrice: round6(unitPrice).toString(),
-          unitPriceInclTax: round6(unitPriceInclTax).toString(),
+          ...prices,
           date: row.invoiceDate.toISOString().slice(0, 10),
           supplierName: row.supplierNameAr,
           supplierNameEn: row.supplierNameEn,

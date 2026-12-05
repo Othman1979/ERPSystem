@@ -48,6 +48,7 @@ const UNCOVERED: Record<string, string> = {
   'POST /api/v1/bank-statements/{id}/import': 'multipart upload: the file check runs before the lookup, the sweep sends JSON',
   'DELETE /api/v1/document-locks/{docType}/{id}': 'release is intentionally idempotent and only deletes the caller’s own lock (covered by golden-posted-edit lock isolation/lifecycle tests)',
   'PUT /api/v1/code-sequences/{entityType}': 'keyed by entity type rather than a tenant record id; code-sequences.e2e verifies tenant-specific settings',
+  'POST /api/v1/sales/price-hints': 'body-only item identifiers; explicitly exercised against tenant B below',
 };
 
 type Op = { method: string; path: string; query: string[] };
@@ -194,6 +195,8 @@ describe('Tenant isolation sweep (ADR-010 §10.4)', () => {
     await create('/warehouses', { code: 'W', nameAr: `W ${MARK}` }, 'warehouse');
     await create('/item-groups', { code: 'G', nameAr: `G ${MARK}` }, 'itemGroup');
     await create('/items', { code: 'I', nameAr: `I ${MARK}`, baseUnitId: id.unit, itemKind: 'STOCK' }, 'item');
+    const priceLists = (await asA('get', '/price-lists')).body as { id: string; code: string }[];
+    id.priceList = priceLists.find((priceList) => priceList.code === 'RETAIL')!.id;
     // Phase 16 (ADR-031): a manufactured item with a draft bill of materials, for the /boms routes.
     await create('/items', { code: 'M', nameAr: `M ${MARK}`, baseUnitId: id.unit, itemKind: 'MANUFACTURED' }, 'manufacturedItem');
     await create('/boms', { itemId: id.manufacturedItem, outputQty: '1', lines: [{ componentItemId: id.item, qty: '1' }] }, 'bom');
@@ -393,6 +396,7 @@ describe('Tenant isolation sweep (ADR-010 §10.4)', () => {
       'journal-entries': p.endsWith('/post') ? id.journalDraft : id.journal,
       parties: id.customer,
       'item-groups': id.itemGroup,
+      'price-lists': id.priceList,
       items: id.item,
       'item-barcodes': id.barcode,
       warehouses: id.warehouse,
@@ -448,6 +452,8 @@ describe('Tenant isolation sweep (ADR-010 §10.4)', () => {
 
   /** A valid body for each change, so the request reaches the tenant lookup. */
   function bodyFor(p: string): object {
+    if (p === '/api/v1/price-lists/{id}') return { nameAr: `Edited ${MARK}` };
+    if (p === '/api/v1/items/{id}/prices') return { prices: [] };
     if (p === '/api/v1/document-sequences/{id}') return bodies.documentSequence;
     if (p === '/api/v1/journal-entries/{id}') {
       return { entryDate: '2026-04-01', lines: [{ accountId: id.account, debit: '1' }, { accountId: id.bankAccountGl, credit: '1' }] };
@@ -533,6 +539,7 @@ describe('Tenant isolation sweep (ADR-010 §10.4)', () => {
       // The requirements preview takes a quantity: a valid one reaches the lookup.
       const suffix = o.path.endsWith('/requirements')
         ? '?qty=1'
+        : o.path.endsWith('/price-lists/{id}/item-prices') ? `?itemIds=${id.item}`
         : o.path.endsWith('/payroll/employees/{id}/statement') ? '?from=2026-01-01&to=2026-01-31' : '';
       const url = fill(o.path, values) + suffix;
       const req = api()[o.method.toLowerCase() as 'get'](url).set(auth(b)).set(idem());
@@ -551,6 +558,14 @@ describe('Tenant isolation sweep (ADR-010 §10.4)', () => {
     expect(wrong).toEqual([]);
     expect(exercised).toBeGreaterThan(70);
   }, 180_000);
+
+  it("does not return sales history for an item identifier from tenant A", async () => {
+    const response = await api().post('/api/v1/sales/price-hints').set(auth(b)).send({
+      lines: [{ itemId: id.item }],
+    });
+    expect(response.status).toBe(400);
+    expect(bodyText(response)).not.toContain(MARK);
+  });
 
   it("B gets 404 for A's order and invoice on the phase 14 invoicing routes (ADR-027 §4)", async () => {
     // Named explicitly on top of the generic walk above, so a rename of a route cannot drop them silently.
@@ -586,6 +601,7 @@ describe('Tenant isolation sweep (ADR-010 §10.4)', () => {
       customerId: id.customer,
       supplierId: id.supplier,
       itemId: id.item,
+      itemGroupId: id.itemGroup,
       employeeId: id.employee,
       warehouseId: id.warehouse,
       fiscalYearId: id.fiscalYear,
@@ -611,6 +627,7 @@ describe('Tenant isolation sweep (ADR-010 §10.4)', () => {
       const params = new URLSearchParams();
       for (const q of o.query) {
         if (byName[q]) params.set(q, byName[q]!);
+        else if (q === 'itemIds') params.set(q, id.item);
         else if (/Id$/.test(q)) unknown.push(`${o.path}?${q}`);
       }
       if (o.query.includes('partyType')) params.set('partyType', 'CUSTOMER');

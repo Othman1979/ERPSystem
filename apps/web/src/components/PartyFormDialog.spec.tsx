@@ -25,12 +25,14 @@ window.matchMedia ??= (query: string) =>
 const api = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
+  fetch: vi.fn(),
 }));
 
 vi.mock('@erp/api-client', async (original) => ({
   ...(await original<typeof import('@erp/api-client')>()),
   partiesControllerCreate: (...args: unknown[]) => api.create(...args),
   partiesControllerUpdate: (...args: unknown[]) => api.update(...args),
+  apiFetchData: (...args: unknown[]) => api.fetch(...args),
 }));
 
 const createdParty = {
@@ -66,6 +68,10 @@ const editingParty = {
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
 let queryClient: QueryClient;
+
+beforeEach(() => {
+  api.fetch.mockResolvedValue([]);
+});
 
 function Harness({ editing, includeCode = true }: { editing?: PartyDto; includeCode?: boolean }) {
   const [open, setOpen] = useState(true);
@@ -212,6 +218,7 @@ describe('PartyFormDialog persistence', () => {
     await until(() => expect(api.update).toHaveBeenCalledTimes(1));
     expect(api.update).toHaveBeenCalledWith('party-existing', {
       code: 'SUP-EDITED',
+      defaultPriceListId: null,
       nameAr: 'المورد الحالي',
       nameEn: 'Existing supplier',
       partyType: 'SUPPLIER',

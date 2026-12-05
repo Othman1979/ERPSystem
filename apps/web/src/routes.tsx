@@ -494,6 +494,7 @@ export const APP_GROUPS: AppGroup[] = [
       reportLink('statement', 'reports.partyStatement', <SolutionOutlined />, 'nav.sectionPartyReports'),
       reportLink('aging', 'reports.aging', <CalendarOutlined />, 'nav.sectionPartyReports'),
       reportLink('sales', 'reports.salesSummary', <ShoppingCartOutlined />, 'nav.groupSales'),
+      { ...reportLink('price-lists', 'reports.priceLists', <ShoppingCartOutlined />, 'nav.groupSales'), module: 'TRADE' },
       reportLink('purchases', 'reports.purchasesSummary', <ShoppingOutlined />, 'nav.groupPurchases'),
       { key: 'stock-movements', to: '/stock?tab=movements', label: 'stock.movements', icon: <BarChartOutlined />, section: 'nav.groupInventory', permission: PERMISSIONS.TENANT_READ, module: 'INVENTORY' },
       { key: 'stock-valuation', to: '/stock?tab=valuation', label: 'stock.valuation', icon: <BarChartOutlined />, section: 'nav.groupInventory', permission: PERMISSIONS.REPORTS_VIEW, module: 'INVENTORY' },

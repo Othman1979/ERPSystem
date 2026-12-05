@@ -18,6 +18,9 @@ import type { PrismaService } from '../../prisma/prisma.service.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { PlanLimitsService } from '../../common/plan-limits/plan-limits.service.js';
 import { DocumentSupportService } from '../shared/document-support.service.js';
+import { PriceListsService } from '../shared/price-lists.service.js';
+import { convertPriceHintToUnit } from '../shared/price-hint-units.js';
+import type { SalesPriceHintsDto } from '../price-lists/price-lists.dto.js';
 import { PartiesService } from '../parties/parties.service.js';
 import {
   assertCustomerTaxDocuments,
@@ -205,6 +208,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
     private readonly bom: BomService,
     private readonly yearClosingDrafts: YearClosingDraftRegistry,
     private readonly documentLocks: DocumentLocksService,
+    private readonly priceLists: PriceListsService,
   ) {}
 
   onModuleInit(): void {
@@ -635,6 +639,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
           where,
           include: {
             customer: { select: { id: true, code: true, nameAr: true, nameEn: true } },
+            priceList: { select: { id: true, code: true, nameAr: true, nameEn: true } },
             warehouse: { select: { id: true, code: true, nameAr: true } },
           },
           orderBy,
@@ -662,6 +667,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
           where,
           include: {
             customer: { select: { id: true, code: true, nameAr: true, nameEn: true } },
+            priceList: { select: { id: true, code: true, nameAr: true, nameEn: true } },
             warehouse: { select: { id: true, code: true, nameAr: true } },
           },
           orderBy,
@@ -685,6 +691,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
       where: { id, ...branchWhere() },
       include: {
         customer: true,
+        priceList: { select: { id: true, code: true, nameAr: true, nameEn: true } },
         warehouse: true,
         cashAccount: { select: { id: true, code: true, nameAr: true } },
         lines: {
@@ -707,6 +714,96 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
     return {
       ...withBalance(inv, await this.creditedFor(db, [inv.id])),
       einvoice: await this.einvoice.stateOf('SALES_INVOICE', inv.id),
+    };
+  }
+
+  async priceHints(dto: SalesPriceHintsDto) {
+    const { tenantId, db } = this.support.tenant();
+    const companyId = await this.support.companyId(db);
+    const itemIds = [...new Set(dto.lines.map((line) => BigInt(line.itemId)))];
+    const customerId = dto.customerId ? BigInt(dto.customerId) : null;
+    if (customerId) {
+      const customer = await db.party.findFirst({
+        where: { id: customerId, companyId, partyType: { in: ['CUSTOMER', 'BOTH'] } },
+        select: { id: true },
+      });
+      if (!customer) throw new DomainError(ErrorCode.VALIDATION, 'Customer not found', { field: 'customerId' });
+    }
+    const items = await db.item.findMany({
+      where: { id: { in: itemIds }, companyId },
+      select: {
+        id: true,
+        units: { where: { isActive: true }, select: { id: true, factorToBase: true } },
+      },
+    });
+    if (items.length !== itemIds.length) {
+      throw new DomainError(ErrorCode.VALIDATION, 'One or more items are unavailable', { field: 'lines.itemId' });
+    }
+    const byItem = new Map(items.map((item) => [item.id, item]));
+    const factors = dto.lines.map((line) => {
+      if (!line.itemUnitId) return new Decimal(1);
+      const unit = byItem.get(BigInt(line.itemId))?.units.find((row) => row.id === BigInt(line.itemUnitId!));
+      if (!unit) throw new DomainError(ErrorCode.VALIDATION, 'Item unit is unavailable', { field: 'lines.itemUnitId' });
+      return unit.factorToBase;
+    });
+    const customerScope = customerId
+      ? Prisma.sql`(customerId = ${customerId} AND customerRank = 1)`
+      : Prisma.sql`FALSE`;
+    const rows = await db.$queryRaw<{
+      itemId: bigint;
+      customerId: bigint;
+      scope: 'ALL' | 'CUSTOMER';
+      invoiceDate: Date;
+      invoiceNo: string | null;
+      customerCode: string;
+      customerNameAr: string;
+      netAmount: Decimal;
+      taxAmount: Decimal;
+      qtyBase: Decimal;
+    }[]>`
+      WITH ranked AS (
+        SELECT l.item_id AS itemId, i.customer_id AS customerId,
+               i.invoice_date AS invoiceDate, i.invoice_no AS invoiceNo,
+               p.code AS customerCode, p.name_ar AS customerNameAr,
+               l.net_amount AS netAmount, l.tax_amount AS taxAmount, l.qty_base AS qtyBase,
+               ROW_NUMBER() OVER (PARTITION BY l.item_id ORDER BY i.invoice_date DESC, i.id DESC, l.id DESC) AS allRank,
+               ROW_NUMBER() OVER (PARTITION BY l.item_id, i.customer_id ORDER BY i.invoice_date DESC, i.id DESC, l.id DESC) AS customerRank
+          FROM sales_invoice_lines l
+          JOIN sales_invoices i ON i.tenant_id = l.tenant_id AND i.id = l.invoice_id
+          JOIN parties p ON p.tenant_id = i.tenant_id AND p.id = i.customer_id
+         WHERE l.tenant_id = ${tenantId}
+           AND i.tenant_id = ${tenantId}
+           AND p.tenant_id = ${tenantId}
+           AND i.company_id = ${companyId}
+           AND i.status = 'POSTED'
+           AND l.qty_base > 0
+           AND l.item_id IN (${Prisma.join(itemIds)})
+           AND ${branchSql(Prisma.raw('i.branch_id'))}
+      )
+      SELECT itemId, customerId, 'ALL' AS scope, invoiceDate, invoiceNo, customerCode, customerNameAr,
+             netAmount, taxAmount, qtyBase
+        FROM ranked WHERE allRank = 1
+      UNION ALL
+      SELECT itemId, customerId, 'CUSTOMER' AS scope, invoiceDate, invoiceNo, customerCode, customerNameAr,
+             netAmount, taxAmount, qtyBase
+        FROM ranked WHERE ${customerScope}`;
+    const history = new Map(rows.map((row) => [`${row.itemId}:${row.scope}`, row]));
+    const toHint = (row: (typeof rows)[number] | undefined, factor: Decimal) =>
+      row
+        ? {
+            ...convertPriceHintToUnit(row.netAmount, row.taxAmount, row.qtyBase, factor),
+            invoiceDate: row.invoiceDate.toISOString().slice(0, 10),
+            invoiceNo: row.invoiceNo,
+            customer: { code: row.customerCode, nameAr: row.customerNameAr },
+          }
+        : null;
+    return {
+      lines: dto.lines.map((line, index) => ({
+        itemId: line.itemId,
+        itemUnitId: line.itemUnitId ?? null,
+        lastSale: toHint(history.get(`${line.itemId}:ALL`), factors[index]!),
+        lastSaleToCustomer: customerId ? toHint(history.get(`${line.itemId}:CUSTOMER`), factors[index]!) : null,
+      })),
     };
   }
 
@@ -901,6 +998,13 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
       const lines = calculation.lines;
       // Share-lock the header centre before the row that references it (ADR-024 §1.4).
       if (dto.costCenterId) await this.costCenters.assertUsable(tx, tenantId, companyId, BigInt(dto.costCenterId));
+      const priceListId = await this.priceLists.validateDocumentPriceList(
+        tenantId,
+        companyId,
+        dto.priceListId,
+        null,
+        tx,
+      );
       const created = await tx.salesInvoice.create({
         data: {
           tenantId,
@@ -910,6 +1014,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
           invoiceDate,
           dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
           customerId: BigInt(dto.customerId),
+          priceListId: priceListId ?? null,
           taxTreatment: customer.taxTreatment,
           warehouseId: BigInt(dto.warehouseId),
           paymentType: dto.paymentType,
@@ -985,6 +1090,14 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
         throw new DomainError(ErrorCode.CONFLICT, 'Only draft invoices can be modified');
       }
       await this.documentLocks.requireHeld(tx, 'SALES_INVOICE', id);
+      const saved = await tx.salesInvoice.findFirstOrThrow({ where: { id }, select: { priceListId: true } });
+      const priceListId = await this.priceLists.validateDocumentPriceList(
+        tenantId,
+        companyId,
+        dto.priceListId,
+        saved.priceListId,
+        tx,
+      );
       const customer = await this.parties.assertActiveCustomer(BigInt(dto.customerId), tx);
       assertCustomerTaxDocuments(customer, new Date(dto.invoiceDate));
       const zeroRatedCategory = isZeroRatedTreatment(customer.taxTreatment)
@@ -1011,6 +1124,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
           invoiceDate: new Date(dto.invoiceDate),
           dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
           customerId: BigInt(dto.customerId),
+          priceListId: priceListId === undefined ? saved.priceListId : priceListId,
           taxTreatment: customer.taxTreatment,
           warehouseId: BigInt(dto.warehouseId),
           paymentType: dto.paymentType,
@@ -1154,6 +1268,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
             costCenterId: true,
             pricesIncludeTax: true,
             paymentTermsDays: true,
+            priceListId: true,
           },
         });
         const customer = await this.parties.assertActiveCustomer(header.customerId, tx);
@@ -1226,6 +1341,7 @@ export class SalesInvoicesService implements OnModuleInit, InvoiceSettlement {
             invoiceDate,
             dueDate,
             customerId: header.customerId,
+            priceListId: header.priceListId,
             taxTreatment: customer.taxTreatment,
             warehouseId: header.warehouseId,
             paymentType,

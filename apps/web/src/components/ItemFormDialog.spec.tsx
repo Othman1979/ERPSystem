@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App as AntApp } from 'antd';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ItemListItemDto } from '@erp/api-client';
 import i18n from '../i18n';
 
@@ -23,10 +23,12 @@ window.requestAnimationFrame ??= (callback) => window.setTimeout(() => callback(
 window.cancelAnimationFrame ??= (handle) => window.clearTimeout(handle);
 
 const ok = <T,>(data: T) => Promise.resolve({ data, status: 200, headers: new Headers() });
-const api = vi.hoisted(() => ({ update: vi.fn() }));
+const api = vi.hoisted(() => ({ update: vi.fn(), fetch: vi.fn() }));
+const auth = vi.hoisted(() => ({ canManagePrices: true }));
 vi.mock('@erp/api-client', async (original) => ({
   ...(await original<typeof import('@erp/api-client')>()),
   catalogControllerUpdateItem: (...args: unknown[]) => api.update(...args),
+  apiFetchData: (...args: unknown[]) => api.fetch(...args),
   catalogControllerListGroups: () => ok([]),
   settingsControllerListTaxCategories: () => ok([]),
   settingsControllerListUnits: () => ok([
@@ -34,6 +36,12 @@ vi.mock('@erp/api-client', async (original) => ({
     { id: 'unit-box', code: 'BOX', nameAr: 'Box' },
   ]),
   warehousesControllerList: () => ok([]),
+}));
+vi.mock('../auth/AuthContext', () => ({
+  useAuth: () => ({
+    can: (permission: string) => permission !== 'price.manage' || auth.canManagePrices,
+    hasModule: () => true,
+  }),
 }));
 
 const { ItemFormDialog } = await import('./ItemFormDialog');
@@ -44,16 +52,28 @@ beforeAll(async () => {
   await i18n.changeLanguage('en');
 });
 
+beforeEach(() => {
+  api.fetch.mockImplementation((path: string) =>
+    Promise.resolve(
+      path.includes('/prices')
+        ? { baseUnitId: 'unit-pcs', salePrice: null, lists: [], units: [], items: [], resolved: [] }
+        : [{ id: 'retail', code: 'RETAIL', nameAr: 'التجزئة', nameEn: 'Retail', isActive: true, isSystem: true }],
+    ),
+  );
+});
+
 afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
   host?.remove();
   document.body.innerHTML = '';
+  auth.canManagePrices = true;
 });
 
 const renderDialog = async (
   excludeKinds?: ('STOCK' | 'MANUFACTURED' | 'RECIPE' | 'SERVICE')[],
   editing?: ItemListItemDto,
+  initialValues?: { baseUnitId: string },
 ) => {
   host = document.createElement('div');
   document.body.appendChild(host);
@@ -65,6 +85,7 @@ const renderDialog = async (
           <ItemFormDialog
             open
             editing={editing}
+            initialValues={initialValues}
             excludeKinds={excludeKinds}
             onSaved={() => undefined}
             onCancel={() => undefined}
@@ -88,6 +109,18 @@ describe('ItemFormDialog kind exclusions', () => {
   it('keeps every kind when no exclusions are supplied', async () => {
     await renderDialog();
     expect(document.querySelector('.ant-modal')?.textContent).toContain(i18n.t('items.recipe'));
+  });
+
+  it('disables sale price editing without price.manage', async () => {
+    auth.canManagePrices = false;
+    await renderDialog(undefined, undefined, { baseUnitId: 'unit-pcs' });
+    const modal = document.querySelector('.ant-modal')!;
+    const retailRow = [...modal.querySelectorAll('tr')].find((row) =>
+      row.textContent?.includes('RETAIL'),
+    );
+    const priceInput = retailRow?.querySelector<HTMLInputElement>('input[role="spinbutton"]');
+    expect(priceInput).toBeDefined();
+    expect(priceInput?.disabled).toBe(true);
   });
 
   it('keeps code, kind and base unit editable and includes them in an edit request', async () => {

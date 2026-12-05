@@ -45,6 +45,7 @@ describe('system reports in one ribbon group', () => {
       '/reports?tab=statement',
       '/reports?tab=aging',
       '/reports?tab=sales',
+      '/reports?tab=price-lists',
       '/reports?tab=purchases',
       '/stock?tab=movements',
       '/stock?tab=valuation',
@@ -54,6 +55,7 @@ describe('system reports in one ribbon group', () => {
     expect(links.map((link) => link.section)).toEqual([
       ...Array(7).fill('nav.groupAccounting'),
       ...Array(2).fill('nav.sectionPartyReports'),
+      'nav.groupSales',
       'nav.groupSales',
       'nav.groupPurchases',
       ...Array(3).fill('nav.groupInventory'),

@@ -17,6 +17,8 @@ import {
 } from './dto/sales.dto.js';
 import { ExportQueryDto } from '../printing/dto/export.dto.js';
 import { PrintingService } from '../printing/printing.service.js';
+import { SalesPriceHintsDto } from '../price-lists/price-lists.dto.js';
+import { SalesPriceHintsResponseDto } from '../price-lists/price-lists-response.dto.js';
 import { salesInvoicePrint, salesReturnPrint } from './sales.print.js';
 import {
   SalesInvoiceDetailDto,
@@ -35,6 +37,14 @@ export class SalesController {
     private readonly returns: SalesReturnsService,
     private readonly printing: PrintingService,
   ) {}
+
+  @Post('sales/price-hints')
+  @HttpCode(200)
+  @RequirePermission(PERMISSIONS.SALES_MANAGE)
+  @ApiOkResponse({ type: SalesPriceHintsResponseDto })
+  salesPriceHints(@Body() dto: SalesPriceHintsDto) {
+    return this.invoices.priceHints(dto);
+  }
 
   // ------------------------------------------------------- sales invoices
 

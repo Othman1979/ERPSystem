@@ -42,6 +42,7 @@ interface Props {
   onItemSearch?: (text: string) => void;
   onItemOpen?: () => void;
   onCreateItem?: (lineKey: number, row: number, typedText: string) => void;
+  priceOf?: (itemId: string, unitId?: string) => string | undefined;
   /** Column header for the price field (unit price vs unit cost). */
   priceLabel?: string;
   /** Increment to auto-focus the first cell (e.g. when a form opens). */
@@ -98,6 +99,7 @@ export function InvoiceLinesGrid({
   onItemSearch,
   onItemOpen,
   onCreateItem,
+  priceOf,
   priceLabel,
   focusSignal,
   lockedItems = false,
@@ -257,7 +259,9 @@ export function InvoiceLinesGrid({
                     update(l.key, {
                       itemId: v,
                       itemUnitId: undefined,
-                      ...(l.price == null && item?.price != null ? { price: item.price } : {}),
+                      ...(l.price == null && (priceOf?.(v) ?? item?.price) != null
+                        ? { price: priceOf?.(v) ?? item?.price }
+                        : {}),
                     });
                   }}
                   onEnterSelect={() => advance(row, 1)}

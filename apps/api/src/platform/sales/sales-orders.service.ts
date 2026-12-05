@@ -19,6 +19,7 @@ import { WarehousesService } from '../inventory/warehouses.service.js';
 import { PartiesService } from '../parties/parties.service.js';
 import { allocateDocumentNo } from '../shared/document-numbering.js';
 import { DocumentSupportService } from '../shared/document-support.service.js';
+import { PriceListsService } from '../shared/price-lists.service.js';
 import {
   assertCustomerTaxDocuments,
   ensureZeroRatedCategory,
@@ -74,6 +75,7 @@ interface OrderHeader {
   orderDate: Date;
   expectedDate: Date | null;
   customerId: bigint;
+  priceListId?: bigint | null;
   taxTreatment: CustomerTaxTreatment;
   warehouseId: bigint;
   costCenterId: bigint | null;
@@ -109,6 +111,7 @@ export class SalesOrdersService {
     private readonly parties: PartiesService,
     private readonly costCenters: CostCentersService,
     private readonly ledger: ReportsService,
+    private readonly priceLists: PriceListsService,
   ) {}
 
   /** Numbered page `{ items, page, pageSize, total }` (ADR-022), the caller's branches only. */
@@ -159,7 +162,11 @@ export class SalesOrdersService {
       rows: async (tx, window) => {
         const page = await tx.salesOrder.findMany({
           where,
-          include: { customer: customerRef, quote: { select: { id: true, quoteNo: true } } },
+          include: {
+            customer: customerRef,
+            priceList: { select: { id: true, code: true, nameAr: true, nameEn: true } },
+            quote: { select: { id: true, quoteNo: true } },
+          },
           orderBy,
           ...window,
         });
@@ -178,6 +185,7 @@ export class SalesOrdersService {
       where: { id, AND: [branchWhere()] },
       include: {
         customer: customerRef,
+        priceList: { select: { id: true, code: true, nameAr: true, nameEn: true } },
         warehouse: { select: { id: true, code: true, nameAr: true } },
         costCenter: { select: { id: true, code: true, nameAr: true } },
         quote: { select: { id: true, quoteNo: true, status: true } },
@@ -198,6 +206,13 @@ export class SalesOrdersService {
       db.$transaction(async (tx) => {
         const settings = await lockCompanySales(tx, tenantId, companyId);
         const customer = await this.parties.assertActiveCustomer(customerId, tx);
+        const priceListId = await this.priceLists.validateDocumentPriceList(
+          tenantId,
+          companyId,
+          dto.priceListId,
+          null,
+          tx,
+        );
         assertCustomerTaxDocuments(customer, new Date(dto.orderDate));
         const zeroRatedCategory = isZeroRatedTreatment(customer.taxTreatment)
           ? await ensureZeroRatedCategory(tx, tenantId)
@@ -209,7 +224,7 @@ export class SalesOrdersService {
           customer.taxTreatment,
           zeroRatedCategory?.id,
         );
-        const header = this.header(dto, customerId, customer.taxTreatment);
+        const header = { ...this.header(dto, customerId, customer.taxTreatment), priceListId: priceListId ?? null };
         return this.writeOrder(tx, tenantId, companyId, branchId, settings.pricesIncludeTax, header, lines);
       }, POSTING_TX_OPTIONS),
     );
@@ -232,6 +247,14 @@ export class SalesOrdersService {
         assertBranchAllowed(row.branch_id);
         assertStatus('sales order', row.status, ['DRAFT'], 'edited');
         const customer = await this.parties.assertActiveCustomer(customerId, tx);
+        const saved = await tx.salesOrder.findFirstOrThrow({ where: { id }, select: { priceListId: true } });
+        const priceListId = await this.priceLists.validateDocumentPriceList(
+          tenantId,
+          companyId,
+          dto.priceListId,
+          saved.priceListId,
+          tx,
+        );
         assertCustomerTaxDocuments(customer, new Date(dto.orderDate));
         const zeroRatedCategory = isZeroRatedTreatment(customer.taxTreatment)
           ? await ensureZeroRatedCategory(tx, tenantId)
@@ -243,7 +266,10 @@ export class SalesOrdersService {
           customer.taxTreatment,
           zeroRatedCategory?.id,
         );
-        const header = this.header(dto, customerId, customer.taxTreatment);
+        const header = {
+          ...this.header(dto, customerId, customer.taxTreatment),
+          priceListId: priceListId === undefined ? saved.priceListId : priceListId,
+        };
         if (header.costCenterId) await this.costCenters.assertUsable(tx, tenantId, companyId, header.costCenterId);
         await tx.salesOrderLine.deleteMany({ where: { orderId: id } });
         await tx.salesOrder.update({
@@ -430,6 +456,7 @@ export class SalesOrdersService {
             warehouseId: BigInt(warehouseId),
             costCenterId,
             salesQuoteId: quoteId,
+            priceListId: sq.priceListId,
             pricesIncludeTax: sq.pricesIncludeTax,
             paymentTermsDays: dto.paymentTermsDays ?? null,
             description: sq.description,
@@ -539,6 +566,7 @@ export class SalesOrdersService {
       orderDate: h.orderDate,
       expectedDate: h.expectedDate,
       customerId: h.customerId,
+      priceListId: h.priceListId ?? null,
       taxTreatment: h.taxTreatment,
       warehouseId: h.warehouseId,
       costCenterId: h.costCenterId,

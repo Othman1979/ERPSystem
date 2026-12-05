@@ -15,6 +15,7 @@ import { WarehousesService } from '../inventory/warehouses.service.js';
 import { PartiesService } from '../parties/parties.service.js';
 import { allocateDocumentNo } from '../shared/document-numbering.js';
 import { DocumentSupportService } from '../shared/document-support.service.js';
+import { PriceListsService } from '../shared/price-lists.service.js';
 import {
   assertCustomerTaxDocuments,
   ensureZeroRatedCategory,
@@ -41,6 +42,7 @@ interface QuoteLineInput {
 /** A quote's header as written from a draft. */
 interface QuoteHeader {
   customerId: bigint;
+  priceListId?: bigint | null;
   taxTreatment: CustomerTaxTreatment;
   warehouseId: bigint | null;
   costCenterId: bigint | null;
@@ -64,6 +66,7 @@ export class SalesQuotesService {
     private readonly warehouses: WarehousesService,
     private readonly parties: PartiesService,
     private readonly costCenters: CostCentersService,
+    private readonly priceLists: PriceListsService,
   ) {}
 
   /** Numbered page `{ items, page, pageSize, total }` (ADR-022), the caller's branches only. */
@@ -114,7 +117,7 @@ export class SalesQuotesService {
       rows: async (tx, window) => {
         const page = await tx.salesQuote.findMany({
           where,
-          include: { customer: customerRef },
+          include: { customer: customerRef, priceList: { select: { id: true, code: true, nameAr: true, nameEn: true } } },
           orderBy,
           ...window,
         });
@@ -133,6 +136,7 @@ export class SalesQuotesService {
       where: { id, AND: [branchWhere()] },
       include: {
         customer: customerRef,
+        priceList: { select: { id: true, code: true, nameAr: true, nameEn: true } },
         warehouse: { select: { id: true, code: true, nameAr: true } },
         costCenter: { select: { id: true, code: true, nameAr: true } },
         lines: { orderBy: { lineNo: 'asc' }, include: { item: itemRef, itemUnit: unitRef } },
@@ -176,7 +180,22 @@ export class SalesQuotesService {
           dto.validUntil,
           settings.quoteValidityDays,
         );
-        return this.writeQuote(tx, tenantId, companyId, branchId, settings.pricesIncludeTax, header, lines);
+        const priceListId = await this.priceLists.validateDocumentPriceList(
+          tenantId,
+          companyId,
+          dto.priceListId,
+          null,
+          tx,
+        );
+        return this.writeQuote(
+          tx,
+          tenantId,
+          companyId,
+          branchId,
+          settings.pricesIncludeTax,
+          { ...header, priceListId: priceListId ?? null },
+          lines,
+        );
       }, POSTING_TX_OPTIONS),
     );
     await this.audit.log({ action: 'sales_quote.create', entityType: 'sales_quote', entityId: id });
@@ -199,7 +218,10 @@ export class SalesQuotesService {
         assertBranchAllowed(row.branch_id);
         assertStatus('sales quote', row.status, ['DRAFT'], 'edited');
         const customer = await this.parties.assertActiveCustomer(customerId, tx);
-        const saved = await tx.salesQuote.findFirstOrThrow({ where: { id }, select: { quoteDate: true, validUntil: true } });
+        const saved = await tx.salesQuote.findFirstOrThrow({
+          where: { id },
+          select: { quoteDate: true, validUntil: true, priceListId: true },
+        });
         const quoteDate = dto.quoteDate ? new Date(dto.quoteDate) : saved.quoteDate;
         assertCustomerTaxDocuments(customer, quoteDate);
         const zeroRatedCategory = isZeroRatedTreatment(customer.taxTreatment)
@@ -223,12 +245,22 @@ export class SalesQuotesService {
           validUntil,
           settings.quoteValidityDays,
         );
+        const priceListId = await this.priceLists.validateDocumentPriceList(
+          tenantId,
+          companyId,
+          dto.priceListId,
+          saved.priceListId,
+          tx,
+        );
         if (header.costCenterId) await this.costCenters.assertUsable(tx, tenantId, companyId, header.costCenterId);
         await tx.salesQuoteLine.deleteMany({ where: { quoteId: id } });
         await tx.salesQuote.update({
           where: { id },
           data: {
-            ...this.headerColumns(header),
+            ...this.headerColumns({
+              ...header,
+              priceListId: priceListId === undefined ? saved.priceListId : priceListId,
+            }),
             branchId,
             pricesIncludeTax: settings.pricesIncludeTax,
             ...documentTotals(lines.map((l) => l.line)),
@@ -339,6 +371,7 @@ export class SalesQuotesService {
         );
         const header: QuoteHeader = {
           customerId: src.customerId,
+          priceListId: src.priceListId,
           taxTreatment: customer.taxTreatment,
           warehouseId: src.warehouseId,
           costCenterId: src.costCenterId,
@@ -403,6 +436,7 @@ export class SalesQuotesService {
     }
     return {
       customerId,
+      priceListId: null,
       taxTreatment,
       warehouseId,
       costCenterId: dto.costCenterId ? BigInt(dto.costCenterId) : null,
@@ -415,6 +449,7 @@ export class SalesQuotesService {
   private headerColumns(h: QuoteHeader) {
     return {
       customerId: h.customerId,
+      priceListId: h.priceListId ?? null,
       taxTreatment: h.taxTreatment,
       warehouseId: h.warehouseId,
       costCenterId: h.costCenterId,
