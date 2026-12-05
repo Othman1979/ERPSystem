@@ -21,7 +21,7 @@ import { DatePicker } from '../components/DatePicker';
 import { apiErrorText } from '../components/ExportButtons';
 import dayjs, { type Dayjs } from 'dayjs';
 import { formatDate } from '../format/date';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { selectCashBank, useAccounts } from '../hooks/useAccounts';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
@@ -67,7 +67,7 @@ import { useCostCenters } from '../hooks/useCostCenters';
 import { CostCenterLabel, CostCenterSelect } from '../components/CostCenterField';
 import { PrintPdfButton } from '../components/PrintPdfButton';
 import { useNewFromUrl } from '../useNewFromUrl';
-import { salesInvoiceBody, salesInvoiceFormDefaults } from './sales/invoicePayload';
+import { salesInvoiceBody, salesInvoiceEnteredQty, salesInvoiceFormDefaults } from './sales/invoicePayload';
 import { warehouseSearchMatches, warehouseSearchText } from './sales/warehouseSearch';
 import { InvoiceDiscountField } from './sales/InvoiceDiscountField';
 import {
@@ -107,8 +107,11 @@ import {
 } from '@erp/api-client';
 import { idemHeaders } from '../idempotency';
 import { codeAndName, displayName } from '../i18n/displayName';
-import { defaultSalesUnitPrice, redefaultSalesPrices } from './sales/customerPricing';
+import { defaultSalesUnitPrice, redefaultSalesPrices, rememberSalesPriceSuggestion, salesPriceKey } from './sales/customerPricing';
 import { useCustomerTaxTreatment } from './sales/useCustomerTaxTreatment';
+import { useSalesPriceListSelection } from './sales/useSalesPriceListSelection';
+import { useSalesPriceListPrices } from './sales/useSalesPriceListPrices';
+import { SalesPriceHint, SalesPriceHintsProvider } from '../components/SalesPriceHints';
 import { amountCell, qtyCell, unitCostCell } from '../format/cells';
 import { dec, formatAmount } from '../format/number';
 import { invalidateStockDocument } from '../stockQueries';
@@ -132,13 +135,14 @@ type ReturnLine = SalesReturnLineViewDto;
 type ItemRow = Pick<
   ItemListItemDto,
   'id' | 'code' | 'nameAr' | 'nameEn' | 'itemKind' | 'salePrice' | 'taxCategoryId'
-> & { taxRate?: string };
+> & { taxRate?: string; baseUnitId?: string };
 
 interface SalesInvoiceDraft {
   invoiceDate: string;
   dueDate: string | null;
   customerId: string | null;
   customerOption: { value: string; label: string } | null;
+  priceListId: string | null;
   warehouseId: string | null;
   paymentType: 'CASH' | 'CREDIT';
   cashAccountId: string | null;
@@ -609,7 +613,7 @@ function InvoiceForm({
   onSaved: (id: string) => void;
   onLockBlocked?: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const company = useCompany();
   const { can, me, companyId } = useAuth();
   const editLock = useDocumentLock('SALES_INVOICE', isNew ? null : invoice?.id, !isNew && !loading && invoice?.status === 'DRAFT');
@@ -644,6 +648,7 @@ function InvoiceForm({
     invoice?.dueDate ? dayjs(invoice.dueDate) : null,
   );
   const [customerId, setCustomerId] = useState<string | undefined>(invoice?.customerId);
+  const priceList = useSalesPriceListSelection(invoice?.priceListId, customerId);
   const customerTaxTreatment = useCustomerTaxTreatment(customerId);
   const taxTreatment = customerTaxTreatment ?? 'STANDARD';
   const [warehouseId, setWarehouseId] = useState<string | undefined>(invoice?.warehouseId);
@@ -659,13 +664,19 @@ function InvoiceForm({
       return invoice.lines.map((l, i) => ({
         key: i + 1,
         itemId: l.itemId,
-        qty: l.qtyBase,
+        itemUnitId: l.itemUnitId ?? undefined,
+        qty: salesInvoiceEnteredQty(l),
         price: l.unitPrice,
         discountPct: l.discountPct,
       }));
     }
     return [emptyInvoiceLine(1), emptyInvoiceLine(2)];
   });
+  const resolvedPrices = useSalesPriceListPrices(
+    priceList.priceListId,
+    priceList.selected?.isActive ?? false,
+    lines,
+  );
 
   const warehouseOptions = lookups.warehouses.map((w) => ({
     value: w.id,
@@ -712,6 +723,7 @@ function InvoiceForm({
                 salePrice: l.item.salePrice ?? null,
                 taxCategoryId: l.item.taxCategoryId ?? null,
                 taxRate: l.taxRate,
+                baseUnitId: l.item.baseUnitId,
               },
             ]
           : [],
@@ -719,13 +731,26 @@ function InvoiceForm({
     );
   }, [invoice, rememberItems]);
   const pricesIncludeTax = invoice?.pricesIncludeTax ?? company.data?.pricesIncludeTax ?? false;
+  const priceOf = useCallback((itemId: string, itemUnitId?: string) => {
+    const item = items.byId(itemId);
+    const mapped = resolvedPrices.prices.get(itemId);
+    const price = mapped ? mapped.get(itemUnitId ?? '') : item?.salePrice;
+    return item
+      ? defaultSalesUnitPrice(
+          { ...item, salePrice: price },
+          taxTreatment,
+          pricesIncludeTax,
+          lookups.taxRateById.get(item.taxCategoryId ?? '') ?? lookups.taxRateById.get(lookups.defaultTaxId ?? '') ?? '0',
+        )
+      : undefined;
+  }, [items.byId, resolvedPrices.prices, taxTreatment, pricesIncludeTax, lookups.taxRateById, lookups.defaultTaxId]);
   const itemOptions = items
     .withSelected(lines.map((l) => l.itemId))
     .map((row) => {
       const option = itemOption(row, lookups.taxRateById, lookups.defaultTaxId);
       return {
         ...option,
-        price: defaultSalesUnitPrice(row, taxTreatment, pricesIncludeTax, option.taxRate) ?? null,
+        price: priceOf(row.id) ?? null,
       };
     });
   const previousTreatment = useRef<CustomerTaxTreatment>(invoice?.taxTreatment ?? 'STANDARD');
@@ -752,6 +777,35 @@ function InvoiceForm({
     }
     previousTreatment.current = customerTaxTreatment;
   }, [customerTaxTreatment, items, lookups.defaultTaxId, lookups.taxRateById, pricesIncludeTax, itemOptions]);
+  const linesRef = useRef(lines);
+  linesRef.current = lines;
+  const previousListPrices = useRef(new Map<string, string | undefined>());
+  const rememberPriceSuggestion = useCallback((itemId: string, itemUnitId: string | undefined, price: string) => {
+    rememberSalesPriceSuggestion(previousListPrices.current, itemId, itemUnitId, price);
+  }, []);
+  useEffect(() => {
+    if (resolvedPrices.isLoading || !priceList.selected?.isActive) return;
+    const suggested = new Map(
+      linesRef.current.flatMap((line) =>
+        line.itemId ? [[salesPriceKey(line.itemId, line.itemUnitId), priceOf(line.itemId, line.itemUnitId)] as const] : [],
+      ),
+    );
+    const previous = previousListPrices.current;
+    setLines((current) =>
+      current.map((line) => {
+        if (!line.itemId) return line;
+        const key = salesPriceKey(line.itemId, line.itemUnitId);
+        const next = suggested.get(key);
+        const previousPrice = previous.get(key);
+        const automatic =
+          line.price == null ||
+          line.price.trim() === '' ||
+          (previousPrice !== undefined && dec(line.price).eq(previousPrice));
+        return next !== undefined && automatic ? { ...line, price: next } : line;
+      }),
+    );
+    previousListPrices.current = suggested;
+  }, [priceList.priceListId, priceList.selected?.isActive, resolvedPrices.isLoading, resolvedPrices.prices, taxTreatment, pricesIncludeTax, lookups.taxRateById, lookups.defaultTaxId, priceOf]);
   const selectedItems = items.withSelected(lines.map((line) => line.itemId)).filter((row) =>
     lines.some((line) => line.itemId === row.id),
   );
@@ -763,6 +817,7 @@ function InvoiceForm({
     dueDate: dueDate?.format('YYYY-MM-DD') ?? null,
     customerId: customerId ?? null,
     customerOption: customerOption ?? null,
+    priceListId: priceList.priceListId ?? null,
     warehouseId: warehouseId ?? null,
     paymentType,
     cashAccountId: cashAccountId ?? null,
@@ -780,6 +835,7 @@ function InvoiceForm({
     invoiceDate: initialDraft.current.invoiceDate,
     dueDate: initialDraft.current.dueDate,
     customerId: initialDraft.current.customerId,
+    priceListId: initialDraft.current.priceListId,
     warehouseId: initialDraft.current.warehouseId,
     paymentType: initialDraft.current.paymentType,
     cashAccountId: initialDraft.current.cashAccountId,
@@ -801,6 +857,7 @@ function InvoiceForm({
       invoiceDate: draftValue.invoiceDate,
       dueDate: draftValue.dueDate,
       customerId: draftValue.customerId,
+      priceListId: draftValue.priceListId,
       warehouseId: draftValue.warehouseId,
       paymentType: draftValue.paymentType,
       cashAccountId: draftValue.cashAccountId,
@@ -817,6 +874,7 @@ function InvoiceForm({
       setDueDate(draft.dueDate ? dayjs(draft.dueDate) : null);
       setCustomerId(draft.customerId ?? undefined);
       setCreatedCustomer(draft.customerOption ?? undefined);
+      priceList.setPriceListId(draft.priceListId ?? undefined, { forCustomerId: draft.customerId });
       setWarehouseId(draft.warehouseId ?? undefined);
       setPaymentType(draft.paymentType);
       setCashAccountId(draft.cashAccountId ?? undefined);
@@ -880,6 +938,7 @@ function InvoiceForm({
           invoiceDate: invoiceDate.format('YYYY-MM-DD'),
           dueDate: dueDate?.format('YYYY-MM-DD'),
           customerId,
+          priceListId: priceList.priceListId,
           warehouseId,
           paymentType,
           cashAccountId,
@@ -1014,6 +1073,16 @@ function InvoiceForm({
             createNewLabel={t('parties.new')}
           />
         </DocField>
+        <DocField label={t('sales.priceList')}>
+          <Select
+            value={priceList.priceListId}
+            onChange={(id) => priceList.setPriceListId(id)}
+            options={priceList.lists.map((row) => ({
+              value: row.id,
+              label: `${row.code} — ${displayName(row, i18n.language)}${row.isActive ? '' : ` (${t('common.inactive')})`}`,
+            }))}
+          />
+        </DocField>
         <DocField
           field="warehouse"
           label={t('sales.warehouse')}
@@ -1106,24 +1175,35 @@ function InvoiceForm({
           })}
         />
       )}
-      <InvoiceLinesGrid
-        lines={lines}
-        onChange={setLines}
-        itemOptions={itemOptions}
-        onItemSearch={items.onSearch}
-        onItemOpen={items.onOpen}
-        onCreateItem={
-          can(PERMISSIONS.ITEM_MANAGE)
-            ? (lineKey, row, typedText) => setQuickCreate({ kind: 'item', lineKey, row, typedText })
-            : undefined
-        }
-        lockedItems={orderLinked}
-        maxQtyOf={orderLinked ? (key) => savedQtyByKey.get(key) : undefined}
-        serverAmounts={serverAmounts}
-        serverSummary={serverSummary}
-        serverPreviewRequired
-        zeroRated={taxTreatment !== 'STANDARD'}
-      />
+      <SalesPriceHintsProvider lines={lines} customerId={customerId}>
+        <InvoiceLinesGrid
+          lines={lines}
+          onChange={setLines}
+          itemOptions={itemOptions}
+          onItemSearch={items.onSearch}
+          onItemOpen={items.onOpen}
+          onPriceSuggested={rememberPriceSuggestion}
+          onCreateItem={
+            can(PERMISSIONS.ITEM_MANAGE)
+              ? (lineKey, row, typedText) => setQuickCreate({ kind: 'item', lineKey, row, typedText })
+              : undefined
+          }
+          lockedItems={orderLinked}
+          maxQtyOf={orderLinked ? (key) => savedQtyByKey.get(key) : undefined}
+          serverAmounts={serverAmounts}
+          serverSummary={serverSummary}
+          serverPreviewRequired
+          zeroRated={taxTreatment !== 'STANDARD'}
+          renderAfterLine={(line) => (
+            <SalesPriceHint
+              itemId={line.itemId}
+              itemUnitId={line.itemUnitId}
+              customerId={customerId}
+              pricesIncludeTax={pricesIncludeTax}
+            />
+          )}
+        />
+      </SalesPriceHintsProvider>
       <PartyFormDialog
         open={quickCreate?.kind === 'party'}
         initialValues={quickCreate?.kind === 'party' ? { nameAr: quickCreate.typedText, partyType: 'CUSTOMER' } : undefined}
@@ -1157,6 +1237,7 @@ function InvoiceForm({
             itemKind: created.itemKind,
             salePrice: created.salePrice,
             taxCategoryId: created.taxCategoryId,
+            baseUnitId: created.baseUnitId,
           };
           items.remember([row]);
           void queryClient.invalidateQueries({ queryKey: ['items'] });
@@ -1164,7 +1245,12 @@ function InvoiceForm({
           setQuickCreate(null);
           if (pending?.kind === 'item') {
             const option = itemOption(row, lookups.taxRateById, lookups.defaultTaxId);
-            const price = defaultSalesUnitPrice(row, taxTreatment, pricesIncludeTax, option.taxRate);
+            const price = priceList.selected?.isActive
+              ? undefined
+              : defaultSalesUnitPrice(row, taxTreatment, pricesIncludeTax, option.taxRate);
+            if (price != null && lines.find((line) => line.key === pending.lineKey)?.price == null) {
+              rememberPriceSuggestion(created.id, undefined, price);
+            }
             setLines((current) =>
               current.map((line) =>
                 line.key === pending.lineKey

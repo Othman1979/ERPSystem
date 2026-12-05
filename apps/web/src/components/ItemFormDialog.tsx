@@ -5,14 +5,15 @@ import {
   TagOutlined,
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Form, Input, InputNumber, Radio, Select, Switch, message } from 'antd';
-import { useEffect, useRef } from 'react';
+import { Alert, Form, Input, InputNumber, Radio, Select, Switch, Table, Typography, message } from 'antd';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ApiError,
   catalogControllerCreateItem,
   catalogControllerListGroups,
   catalogControllerUpdateItem,
+  apiFetchData,
   settingsControllerListTaxCategories,
   settingsControllerListUnits,
   warehousesControllerList,
@@ -33,6 +34,28 @@ import {
 } from '../pages/items/itemKinds';
 import { ItemFormulas } from '../pages/manufacturing/ItemFormulas';
 import { apiErrorText } from '../api/errors';
+import { useAuth } from '../auth/AuthContext';
+import { PERMISSIONS } from '../auth/permissions';
+import { displayName } from '../i18n/displayName';
+import { resolvePrice } from '../pages/sales/priceResolver';
+
+interface PriceListRow {
+  id: string;
+  code: string;
+  nameAr: string;
+  nameEn: string | null;
+  isActive: boolean;
+  isSystem: boolean;
+}
+
+interface ItemPricesData {
+  baseUnitId: string;
+  salePrice: string | null;
+  lists: PriceListRow[];
+  units: { unitId: string; factorToBase: string; unit: { id: string; code: string; nameAr: string; nameEn: string | null } }[];
+  items: { priceListId: string; unitId: string; price: string }[];
+  resolved: { priceListId: string; unitId: string; price: string | null; source: string | null }[];
+}
 
 export type ItemFormDialogSaved = ItemDetailDto | ItemDto;
 
@@ -53,11 +76,19 @@ export function ItemFormDialog({
   onSaved,
   onCancel,
 }: ItemFormDialogProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
+  const { can, hasModule } = useAuth();
+  const canManagePrices = can(PERMISSIONS.PRICE_MANAGE);
+  const tradeEnabled = hasModule('TRADE');
   const [form] = Form.useForm<ItemFormValues>();
   const [apiMessage, contextHolder] = message.useMessage();
   const saveAndNew = useRef(false);
+  const [retainedItem, setRetainedItem] = useState<ItemListItemDto | null>(null);
+  const [priceRows, setPriceRows] = useState<Record<string, string>>({});
+  const activeEditing = editing ?? retainedItem;
+  const baseUnitId = Form.useWatch('baseUnitId', form);
+  const salePrice = Form.useWatch('salePrice', form);
   const { data: units } = useQuery({
     queryKey: ['units'],
     queryFn: ({ signal }) => settingsControllerListUnits({ signal }).then((response) => response.data),
@@ -74,28 +105,122 @@ export function ItemFormDialog({
     queryKey: ['tax-categories'],
     queryFn: ({ signal }) => settingsControllerListTaxCategories({ signal }).then((response) => response.data),
   });
+  const priceLists = useQuery({
+    queryKey: ['price-lists'],
+    enabled: open && tradeEnabled,
+    queryFn: ({ signal }) => apiFetchData<PriceListRow[]>('/api/v1/price-lists', { signal }),
+  });
+  const itemPriceQuery = useQuery({
+    queryKey: ['item-prices', activeEditing?.id],
+    enabled: open && tradeEnabled && !!activeEditing?.id,
+    queryFn: ({ signal }) =>
+      apiFetchData<ItemPricesData>(`/api/v1/items/${activeEditing!.id}/prices`, { signal }),
+  });
+  const priceListsForGrid = itemPriceQuery.data?.lists ?? priceLists.data ?? [];
+  const currentBaseUnit = baseUnitId
+    ? {
+        unitId: baseUnitId,
+        factorToBase: '1',
+        unit: (() => {
+          const unit = units?.find((row) => row.id === baseUnitId);
+          return {
+            id: baseUnitId,
+            code: unit?.code ?? '',
+            nameAr: unit?.nameAr ?? '',
+            nameEn: unit?.nameEn ?? null,
+          };
+        })(),
+      }
+    : undefined;
+  const gridUnits = [
+    ...(currentBaseUnit ? [currentBaseUnit] : []),
+    ...(itemPriceQuery.data?.units.filter(
+      (unit) => unit.unitId !== itemPriceQuery.data.baseUnitId && unit.unitId !== baseUnitId,
+    ) ?? []),
+  ];
+  const visibleUnitIds = new Set(gridUnits.map((unit) => unit.unitId));
+  const retailPriceListId = priceListsForGrid.find((list) => list.code === 'RETAIL')?.id;
+  const priceColumns = [
+    { key: 'priceList', title: t('items.priceList'), render: (_: unknown, row: PriceListRow) => `${row.code} — ${displayName(row, i18n.language)}` },
+    ...gridUnits.map((unit) => ({
+      key: unit.unitId,
+      title: `${unit.unit.code} — ${displayName(unit.unit, i18n.language)}`,
+      render: (_: unknown, row: PriceListRow) => {
+        const key = `${row.id}:${unit.unitId}`;
+        if (row.code === 'RETAIL' && unit.unitId === baseUnitId) {
+          return (
+            <Form.Item name="salePrice" noStyle>
+              <InputNumber<string> stringMode min="0" step="0.001" disabled={!canManagePrices} />
+            </Form.Item>
+          );
+        }
+        const resolved = itemPriceQuery.data?.resolved.find(
+          (price) => price.priceListId === row.id && price.unitId === unit.unitId,
+        );
+        const storedPrices = Object.entries(priceRows).map(([key, price]) => {
+          const [priceListId, unitId] = key.split(':');
+          return { priceListId: priceListId!, unitId: unitId!, price };
+        });
+        const computedPlaceholder =
+          resolved?.price ??
+          (retailPriceListId
+            ? resolvePrice({
+                priceListId: row.id,
+                retailPriceListId,
+                unitId: unit.unitId,
+                baseUnitId: baseUnitId ?? unit.unitId,
+                factorToBase: unit.factorToBase,
+                salePrice: salePrice ?? null,
+                storedPrices,
+              }).price ?? undefined
+            : undefined);
+        return (
+          <InputNumber<string>
+            stringMode
+            min="0"
+            step="0.001"
+            value={priceRows[key]}
+            placeholder={computedPlaceholder}
+            disabled={!canManagePrices || !row.isActive}
+            onChange={(value) =>
+              setPriceRows((previous) => {
+                const next = { ...previous };
+                if (value === null || value === undefined || value === '') delete next[key];
+                else next[key] = value;
+                return next;
+              })
+            }
+          />
+        );
+      },
+    })),
+  ];
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setRetainedItem(null);
+      setPriceRows({});
+      return;
+    }
     saveAndNew.current = false;
     form.resetFields();
-    if (editing) {
+    if (activeEditing) {
       form.setFieldsValue({
-        code: editing.code,
-        nameAr: editing.nameAr,
-        nameEn: editing.nameEn,
-        description: editing.description,
-        itemKind: editing.itemKind,
-        baseUnitId: editing.baseUnitId,
-        itemGroupId: editing.itemGroup?.id ?? undefined,
-        taxCategoryId: editing.taxCategoryId ?? undefined,
-        defaultWarehouseId: editing.defaultWarehouseId ?? undefined,
-        salePrice: editing.salePrice ?? undefined,
-        purchasePrice: editing.purchasePrice ?? undefined,
-        minStock: editing.minStock ?? undefined,
-        maxStock: editing.maxStock ?? undefined,
-        salePriceIncludesTax: editing.salePriceIncludesTax,
-        imageUrl: editing.imageUrl ?? undefined,
+        code: activeEditing.code,
+        nameAr: activeEditing.nameAr,
+        nameEn: activeEditing.nameEn,
+        description: activeEditing.description,
+        itemKind: activeEditing.itemKind,
+        baseUnitId: activeEditing.baseUnitId,
+        itemGroupId: activeEditing.itemGroup?.id ?? undefined,
+        taxCategoryId: activeEditing.taxCategoryId ?? undefined,
+        defaultWarehouseId: activeEditing.defaultWarehouseId ?? undefined,
+        salePrice: activeEditing.salePrice ?? undefined,
+        purchasePrice: activeEditing.purchasePrice ?? undefined,
+        minStock: activeEditing.minStock ?? undefined,
+        maxStock: activeEditing.maxStock ?? undefined,
+        salePriceIncludesTax: activeEditing.salePriceIncludesTax,
+        imageUrl: activeEditing.imageUrl ?? undefined,
       });
     } else {
       form.setFieldsValue({
@@ -104,25 +229,69 @@ export function ItemFormDialog({
         ...initialValues,
       });
     }
-  }, [editing, form, initialValues, open]);
+  }, [activeEditing, form, initialValues, open]);
+
+  useEffect(() => {
+    if (!itemPriceQuery.data || retainedItem) return;
+    setPriceRows(Object.fromEntries(itemPriceQuery.data.items.map((row) => [`${row.priceListId}:${row.unitId}`, row.price])));
+  }, [activeEditing?.id, itemPriceQuery.data, retainedItem]);
 
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['items'] });
   const save = useMutation({
     mutationFn: async (values: ItemFormValues) => {
-      if (editing) {
-        const response = await catalogControllerUpdateItem(editing.id, itemUpdateBody(values));
-        return response.data;
+      const itemValues = canManagePrices ? values : { ...values, salePrice: undefined };
+      let savedItem: ItemFormDialogSaved;
+      if (activeEditing) {
+        const body = itemUpdateBody(itemValues);
+        if (!canManagePrices) delete body.salePrice;
+        savedItem = (await catalogControllerUpdateItem(activeEditing.id, body)).data;
+      } else {
+        savedItem = (await catalogControllerCreateItem(itemCreateBody(itemValues))).data;
       }
-      const response = await catalogControllerCreateItem(itemCreateBody(values));
-      return response.data;
+      const existingRows = itemPriceQuery.data?.items ?? [];
+      const requestedRows = Object.entries(priceRows)
+        .filter(([key, price]) => {
+          const [priceListId, unitId] = key.split(':');
+          return (
+            price !== '' &&
+            unitId !== undefined &&
+            visibleUnitIds.has(unitId) &&
+            !(priceListId === retailPriceListId && unitId === baseUnitId)
+          );
+        })
+        .map(([key, price]) => {
+          const [priceListId, unitId] = key.split(':');
+          return { priceListId: priceListId!, unitId: unitId!, price };
+        })
+        .sort((a, b) => `${a.priceListId}:${a.unitId}`.localeCompare(`${b.priceListId}:${b.unitId}`));
+      const originalRows = existingRows
+        .map((row) => ({ priceListId: row.priceListId, unitId: row.unitId, price: row.price }))
+        .sort((a, b) => `${a.priceListId}:${a.unitId}`.localeCompare(`${b.priceListId}:${b.unitId}`));
+      const rowsChanged = JSON.stringify(requestedRows) !== JSON.stringify(originalRows);
+      if (tradeEnabled && canManagePrices && rowsChanged) {
+        try {
+          await apiFetchData(`/api/v1/items/${savedItem.id}/prices`, {
+            method: 'PUT',
+            body: JSON.stringify({ prices: requestedRows }),
+            headers: { 'Content-Type': 'application/json' },
+          });
+        } catch (error) {
+          if (!activeEditing) setRetainedItem(savedItem as ItemListItemDto);
+          throw error;
+        }
+      }
+      return savedItem;
     },
     onSuccess: (created) => {
+      setRetainedItem(null);
       invalidate();
-      if (!editing && !form.getFieldValue('code')?.trim()) {
+      if (!activeEditing && !form.getFieldValue('code')?.trim()) {
         apiMessage.success(t('sequences.generatedCode', { code: created.code }));
       }
       if (saveAndNew.current) {
         saveAndNew.current = false;
+        setRetainedItem(null);
+        setPriceRows({});
         form.resetFields();
         form.setFieldsValue({ itemKind: 'STOCK', salePriceIncludesTax: false });
         requestAnimationFrame(() => form.getFieldInstance('code')?.focus?.());
@@ -132,7 +301,7 @@ export function ItemFormDialog({
     },
     onError: (err) => {
       const field = err instanceof ApiError ? err.details?.field : undefined;
-      if (field === 'code' || field === 'itemKind' || field === 'baseUnitId') {
+      if (field === 'code' || field === 'itemKind' || field === 'baseUnitId' || field === 'salePrice') {
         form.setFields([{ name: field, errors: [apiErrorText(t, err)] }]);
       } else {
         apiMessage.error(apiErrorText(t, err));
@@ -144,7 +313,7 @@ export function ItemFormDialog({
     <>
       {contextHolder}
       <FormDialog
-        title={editing ? t('items.edit') : t('items.add')}
+        title={activeEditing ? t('items.edit') : t('items.add')}
         open={open}
         onCancel={onCancel}
         onSave={() => {
@@ -152,7 +321,7 @@ export function ItemFormDialog({
           form.submit();
         }}
         onSaveAndNew={
-          editing
+          activeEditing
             ? undefined
             : () => {
                 saveAndNew.current = true;
@@ -163,15 +332,15 @@ export function ItemFormDialog({
       >
         <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)}>
           <FormSection title={t('common.basicInfo')} icon={<InfoCircleOutlined />}>
-            <Form.Item name="code" label={t('items.code')} rules={editing ? [{ required: true }] : []}>
-              <Input maxLength={50} placeholder={!editing ? t('sequences.automatic') : undefined} />
+            <Form.Item name="code" label={t('items.code')} rules={activeEditing ? [{ required: true }] : []}>
+              <Input maxLength={50} placeholder={!activeEditing ? t('sequences.automatic') : undefined} />
             </Form.Item>
             <Form.Item name="itemKind" label={t('items.kind')} initialValue="STOCK" className="span-2">
               <Radio.Group
                 optionType="button"
                 buttonStyle="solid"
                 options={ITEM_KINDS.filter(
-                  (kind) => !excludeKinds?.includes(kind) || (editing && kind === editing.itemKind),
+                  (kind) => !excludeKinds?.includes(kind) || (activeEditing && kind === activeEditing.itemKind),
                 ).map((kind) => ({
                   value: kind,
                   label: t(ITEM_KIND_LABEL_KEY[kind]),
@@ -227,9 +396,11 @@ export function ItemFormDialog({
           </FormSection>
 
           <FormSection title={t('items.pricing')} icon={<TagOutlined />}>
-            <Form.Item name="salePrice" label={t('items.salePrice')} className="win-w-num">
-              <InputNumber<string> stringMode min="0" step="0.001" />
-            </Form.Item>
+            {!tradeEnabled && (
+              <Form.Item name="salePrice" label={t('items.salePrice')} className="win-w-num">
+                <InputNumber<string> stringMode min="0" step="0.001" disabled={!canManagePrices} />
+              </Form.Item>
+            )}
             <Form.Item name="purchasePrice" label={t('items.purchasePrice')} className="win-w-num">
               <InputNumber<string> stringMode min="0" step="0.001" />
             </Form.Item>
@@ -237,6 +408,20 @@ export function ItemFormDialog({
               <Switch />
             </Form.Item>
           </FormSection>
+          {tradeEnabled && (
+            <FormSection title={t('items.priceListsTitle')} icon={<TagOutlined />}>
+              {!canManagePrices && (
+                <Typography.Text type="secondary">{t('items.priceListsReadOnly')}</Typography.Text>
+              )}
+              <Table<PriceListRow>
+                rowKey="id"
+                size="small"
+                pagination={false}
+                dataSource={priceListsForGrid}
+                columns={priceColumns}
+              />
+            </FormSection>
+          )}
 
           <Form.Item noStyle shouldUpdate>
             {({ getFieldValue }) =>
@@ -264,7 +449,7 @@ export function ItemFormDialog({
             }
           </Form.Item>
         </Form>
-        {editing && ownsFormula(editing.itemKind) && <ItemFormulas itemId={editing.id} />}
+        {activeEditing && ownsFormula(activeEditing.itemKind) && <ItemFormulas itemId={activeEditing.id} />}
       </FormDialog>
     </>
   );

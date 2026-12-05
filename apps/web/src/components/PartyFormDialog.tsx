@@ -1,5 +1,5 @@
 import { IdcardOutlined, PhoneOutlined, WalletOutlined } from '@ant-design/icons';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Form, Input, InputNumber, Radio, Select, Space, Switch, message } from 'antd';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,10 +11,12 @@ import {
   type CustomerTaxTreatment,
   type PartyType,
   type SupplierTaxTreatment,
+  apiFetchData,
 } from '@erp/api-client';
 import { FormDialog, FormSection } from './FormDialog';
 import { partyCreateBody, partyUpdateBody, type PartyFormValues } from '../pages/parties/partyPayload';
 import { apiErrorText } from '../api/errors';
+import { displayName } from '../i18n/displayName';
 
 export interface PartyFormDialogProps {
   open: boolean;
@@ -35,13 +37,21 @@ export function PartyFormDialog({
   onSaved,
   onCancel,
 }: PartyFormDialogProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const [form] = Form.useForm<PartyFormValues>();
   const partyType = Form.useWatch('partyType', form);
   const taxTreatment = Form.useWatch('taxTreatment', form) ?? 'STANDARD';
   const [apiMessage, contextHolder] = message.useMessage();
   const saveAndNew = useRef(false);
+  const priceLists = useQuery({
+    queryKey: ['price-lists'],
+    queryFn: ({ signal }) =>
+      apiFetchData<{ id: string; code: string; nameAr: string; nameEn: string | null; isActive: boolean }[]>(
+        '/api/v1/price-lists',
+        { signal },
+      ),
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -53,6 +63,7 @@ export function PartyFormDialog({
         nameAr: editing.nameAr,
         nameEn: editing.nameEn ?? undefined,
         partyType: editing.partyType,
+        defaultPriceListId: editing.defaultPriceListId ?? undefined,
         taxTreatment: editing.taxTreatment ?? 'STANDARD',
         supplierTaxTreatment: editing.supplierTaxTreatment ?? 'STANDARD',
         taxExemptionRef: editing.taxExemptionRef ?? undefined,
@@ -150,6 +161,7 @@ export function PartyFormDialog({
                 taxTreatment: 'STANDARD',
                 taxExemptionRef: undefined,
                 taxExemptionExpiresAt: undefined,
+                defaultPriceListId: undefined,
               });
             } else if (changed.partyType === 'CUSTOMER') {
               form.setFieldsValue({ supplierTaxTreatment: 'STANDARD' });
@@ -236,6 +248,17 @@ export function PartyFormDialog({
 
           {(partyType === 'CUSTOMER' || partyType === 'BOTH') && (
             <FormSection title={t('parties.taxTreatment')} icon={<IdcardOutlined />}>
+              <Form.Item name="defaultPriceListId" label={t('parties.defaultPriceList')}>
+                <Select
+                  allowClear
+                  options={(priceLists.data ?? [])
+                    .filter((priceList) => priceList.isActive)
+                    .map((priceList) => ({
+                      value: priceList.id,
+                      label: `${priceList.code} — ${displayName(priceList, i18n.language)}`,
+                    }))}
+                />
+              </Form.Item>
               <Form.Item name="taxTreatment" label={t('parties.taxTreatment')} rules={[{ required: true }]}>
                 <Select<CustomerTaxTreatment>
                   options={['STANDARD', 'EXEMPT_ENTITY', 'DEVELOPMENT_ZONE', 'EXPORT'].map((value) => ({

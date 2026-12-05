@@ -31,6 +31,10 @@ import { TaxSummaryService } from './tax-summary.service.js';
 import { taxSummaryTable } from './tax-summary.table.js';
 import { TradeSummaryService } from './trade-summary.service.js';
 import { tradeSummaryTable } from './trade-summary.table.js';
+import { PriceListsService } from '../shared/price-lists.service.js';
+import { PriceListsReportQueryDto } from '../price-lists/price-lists.dto.js';
+import { priceListsTable } from './price-lists.table.js';
+import { PriceListsReportResponseDto } from '../price-lists/price-lists-response.dto.js';
 
 /** Centre columns an income statement by cost centre PDF holds (ADR-024 §1.9); XLSX takes any number. */
 export const PDF_MAX_COST_CENTER_COLUMNS = 12;
@@ -45,6 +49,7 @@ export class ReportsController {
     private readonly trade: TradeSummaryService,
     private readonly dashboard: DashboardService,
     private readonly printing: PrintingService,
+    private readonly priceLists: PriceListsService,
   ) {}
 
   /** Company-wide: only for members with every branch (ADR-003 §13). */
@@ -114,6 +119,14 @@ export class ReportsController {
   @ApiFileResponse(REPORT_FILE_TYPES, PurchasesSummaryDto)
   async purchasesSummary(@Query() q: PurchasesSummaryQueryDto) {
     return this.printing.respond(await this.trade.purchases(q), q, (d, lang) => tradeSummaryTable(d, lang, 'purchases'));
+  }
+
+  @Get('reports/price-lists')
+  @RequiresModule('TRADE')
+  @RequirePermission(PERMISSIONS.REPORTS_VIEW)
+  @ApiFileResponse(REPORT_FILE_TYPES, PriceListsReportResponseDto)
+  async priceListsReport(@Query() q: PriceListsReportQueryDto) {
+    return this.printing.respond(await this.priceLists.report(q), q, priceListsTable);
   }
 
   @Get('dashboard/summary')

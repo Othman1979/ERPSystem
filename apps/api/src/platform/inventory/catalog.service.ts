@@ -21,6 +21,7 @@ import type { ListItemsQueryDto } from './dto/list-queries.dto.js';
 import { isStocked, stockedItemKindFilter, type ItemKindValue } from '../../common/inventory/item-kind.js';
 import { currentCompanyFilter, withAllCompanies } from '../../common/cls/current-company.js';
 import { CodeSequenceService } from '../shared/code-sequence.service.js';
+import { PERMISSIONS } from '../../common/permissions/permissions.js';
 
 /**
  * Item catalog: groups, items, item units and barcodes (§7.4).
@@ -226,6 +227,9 @@ export class CatalogService {
     const { tenantId, db } = this.tenant();
     const companyId = await this.companyId(db);
     const cls = ClsServiceManager.getClsService<RequestContext>();
+    if (dto.salePrice != null && !cls.get('permissions')?.has(PERMISSIONS.PRICE_MANAGE)) {
+      throw new DomainError(ErrorCode.FORBIDDEN, 'Changing sale price requires price.manage', { field: 'salePrice' });
+    }
     await this.validateItemRefs(db, dto);
 
     try {
@@ -278,6 +282,14 @@ export class CatalogService {
     const cls = ClsServiceManager.getClsService<RequestContext>();
     const existing = await db.item.findFirst({ where: { id } });
     if (!existing) throw DomainError.notFound('Item', id.toString());
+    const salePriceChanged =
+      dto.salePrice !== undefined &&
+      (dto.salePrice === null
+        ? existing.salePrice !== null
+        : existing.salePrice === null || !existing.salePrice.equals(dto.salePrice));
+    if (salePriceChanged && !cls.get('permissions')?.has(PERMISSIONS.PRICE_MANAGE)) {
+      throw new DomainError(ErrorCode.FORBIDDEN, 'Changing sale price requires price.manage', { field: 'salePrice' });
+    }
     const itemKind = dto.itemKind ?? existing.itemKind;
     const itemGroupChanged = dto.itemGroupId !== undefined
       && (dto.itemGroupId ?? null) !== (existing.itemGroupId?.toString() ?? null);

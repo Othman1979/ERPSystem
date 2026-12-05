@@ -65,6 +65,11 @@ export class CreateSalesInvoiceDto {
   @Matches(INT_STRING)
   customerId!: string;
 
+  @IsOptional()
+  @IsString()
+  @Matches(INT_STRING)
+  priceListId?: string | null;
+
   @IsString()
   @Matches(INT_STRING)
   warehouseId!: string;

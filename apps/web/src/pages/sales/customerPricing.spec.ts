@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { defaultSalesUnitPrice, redefaultSalesPrices } from './customerPricing';
+import {
+  defaultSalesUnitPrice,
+  redefaultSalesPrices,
+  repriceSalesLinesByList,
+  rememberSalesPriceSuggestion,
+} from './customerPricing';
 
 describe('customer-specific inclusive price defaults', () => {
   const item = { salePrice: '116.000', taxCategoryId: 'T16' };
@@ -27,5 +32,52 @@ describe('customer-specific inclusive price defaults', () => {
     expect(
       redefaultSalesPrices([{ itemId: '1', price: '116.000' }], 'STANDARD', 'EXPORT', true, () => item, () => '16'),
     ).toEqual([{ itemId: '1', price: '100.000' }]);
+  });
+
+  it('re-prices only lines that still match their previous list suggestion', () => {
+    const previous = new Map([
+      ['1:pcs', '1.000'],
+      ['1:box', '12.000'],
+    ]);
+    const next = new Map([
+      ['1:pcs', '1.150'],
+      ['1:box', '11.500'],
+    ]);
+    expect(
+      repriceSalesLinesByList(
+        [
+          { key: 1, itemId: '1', itemUnitId: 'pcs', unitPrice: '1.000' },
+          { key: 2, itemId: '1', itemUnitId: 'box', unitPrice: '12.000' },
+          { key: 3, itemId: '1', itemUnitId: 'pcs', unitPrice: '0.950' },
+        ],
+        previous,
+        next,
+      ),
+    ).toEqual([
+      { key: 1, itemId: '1', itemUnitId: 'pcs', unitPrice: '1.150' },
+      { key: 2, itemId: '1', itemUnitId: 'box', unitPrice: '11.500' },
+      { key: 3, itemId: '1', itemUnitId: 'pcs', unitPrice: '0.950' },
+    ]);
+  });
+
+  it('re-prices the fallback recorded when an item or unit is selected before list resolution', () => {
+    const previous = new Map<string, string | undefined>();
+    rememberSalesPriceSuggestion(previous, '1', undefined, '1.000');
+    expect(
+      repriceSalesLinesByList(
+        [{ key: 1, itemId: '1', unitPrice: '1.000' }],
+        previous,
+        new Map([['1:', '1.150']]),
+      ),
+    ).toEqual([{ key: 1, itemId: '1', unitPrice: '1.150' }]);
+
+    rememberSalesPriceSuggestion(previous, '1', 'carton', '12.000');
+    expect(
+      repriceSalesLinesByList(
+        [{ key: 2, itemId: '1', itemUnitId: 'carton', unitPrice: '12.000' }],
+        previous,
+        new Map([['1:carton', '11.500']]),
+      ),
+    ).toEqual([{ key: 2, itemId: '1', itemUnitId: 'carton', unitPrice: '11.500' }]);
   });
 });

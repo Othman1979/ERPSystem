@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SalesInvoiceDetailDto } from '@erp/api-client';
-import { salesInvoiceBody, salesInvoiceFormDefaults, type SalesInvoiceForm } from './invoicePayload';
+import { salesInvoiceBody, salesInvoiceEnteredQty, salesInvoiceFormDefaults, type SalesInvoiceForm } from './invoicePayload';
 
 const savedInvoice = {
   id: '61',
@@ -23,6 +23,18 @@ const form: SalesInvoiceForm = {
 };
 
 describe('sales invoice defaults', () => {
+  it('reopens a carton quantity in its entered unit instead of its base-unit quantity', () => {
+    const enteredQty = salesInvoiceEnteredQty({ itemUnitId: 'item-unit-12', qty: '3', qtyBase: '36' });
+    expect(salesInvoiceEnteredQty({ itemUnitId: null, qty: '36', qtyBase: '36' })).toBe('36');
+    const body = salesInvoiceBody({
+      ...form,
+      lines: [{ itemId: 'i1', itemUnitId: 'item-unit-12', qty: enteredQty, price: '1.000' }],
+    });
+    expect(body.lines).toEqual([
+      { itemId: 'i1', itemUnitId: 'item-unit-12', qty: '3', unitPrice: '1.000' },
+    ]);
+  });
+
   it('starts a new invoice as CREDIT with no cash account', () => {
     expect(salesInvoiceFormDefaults(undefined)).toEqual({
       paymentType: 'CREDIT',

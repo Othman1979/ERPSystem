@@ -28,6 +28,7 @@ describe('party form bodies', () => {
       code: 'C1',
       nameAr: 'عميل',
       nameEn: null,
+      defaultPriceListId: null,
       partyType: 'CUSTOMER',
       taxTreatment: 'STANDARD',
       supplierTaxTreatment: 'STANDARD',

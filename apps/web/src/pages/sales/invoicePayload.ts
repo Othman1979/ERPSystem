@@ -1,11 +1,16 @@
-import type { CreateSalesInvoiceDto, SalesInvoiceDetailDto } from '@erp/api-client';
+import type { CreateSalesInvoiceDto, SalesInvoiceDetailDto, SalesInvoiceLineViewDto } from '@erp/api-client';
 
 /** An editable line of the sales invoice form; numeric fields are decimal strings. */
 export interface SalesInvoiceFormLine {
   itemId?: string;
+  itemUnitId?: string;
   qty?: string | null;
   price?: string | null;
   discountPct?: string | null;
+}
+
+export function salesInvoiceEnteredQty(line: Pick<SalesInvoiceLineViewDto, 'itemUnitId' | 'qty' | 'qtyBase'>): string {
+  return line.itemUnitId ? line.qty : line.qtyBase;
 }
 
 /** What the sales invoice form holds when the user saves. Dates are 'YYYY-MM-DD'. */
@@ -13,6 +18,7 @@ export interface SalesInvoiceForm {
   invoiceDate: string;
   dueDate?: string;
   customerId: string;
+  priceListId?: string;
   warehouseId: string;
   paymentType: 'CASH' | 'CREDIT';
   cashAccountId?: string;
@@ -55,6 +61,7 @@ export function salesInvoiceBody(form: SalesInvoiceForm, invoice?: SalesInvoiceD
     invoiceDate: form.invoiceDate,
     dueDate: form.dueDate,
     customerId: form.customerId,
+    priceListId: form.priceListId,
     warehouseId: form.warehouseId,
     paymentType: form.paymentType,
     cashAccountId: form.paymentType === 'CASH' ? form.cashAccountId : undefined,
@@ -67,6 +74,7 @@ export function salesInvoiceBody(form: SalesInvoiceForm, invoice?: SalesInvoiceD
         ? [
             {
               itemId: l.itemId,
+              ...(l.itemUnitId ? { itemUnitId: l.itemUnitId } : {}),
               qty: l.qty,
               unitPrice: l.price ?? '0',
               discountPct: l.discountPct ?? undefined,

@@ -46,6 +46,11 @@ export class CreatePartyDto {
 
   @IsOptional()
   @IsString()
+  @Matches(/^\d+$/)
+  defaultPriceListId?: string | null;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(50)
   taxNumber?: string;
 
@@ -134,6 +139,11 @@ export class UpdatePartyDto {
   @IsOptional()
   @IsIn(PARTY_TYPES)
   partyType?: (typeof PARTY_TYPES)[number];
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+$/)
+  defaultPriceListId?: string | null;
 
   @IsOptional()
   @IsString()

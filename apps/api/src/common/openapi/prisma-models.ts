@@ -1132,6 +1132,56 @@ export class ItemUnitRow {
   updatedAt!: string;
 }
 
+/** Scalar columns of the Prisma model `PriceList`, as JSON. */
+export class PriceListRow {
+  @ApiProperty({ type: 'string' })
+  id!: string;
+  @ApiProperty({ type: 'string' })
+  tenantId!: string;
+  @ApiProperty({ type: 'string' })
+  companyId!: string;
+  @ApiProperty({ type: 'string' })
+  code!: string;
+  @ApiProperty({ type: 'string' })
+  nameAr!: string;
+  @ApiProperty({ type: 'string', nullable: true })
+  nameEn!: string | null;
+  @ApiProperty({ type: 'boolean' })
+  isSystem!: boolean;
+  @ApiProperty({ type: 'boolean' })
+  isActive!: boolean;
+  @ApiProperty({ type: 'string', format: 'date-time' })
+  createdAt!: string;
+  @ApiProperty({ type: 'string', format: 'date-time' })
+  updatedAt!: string;
+  @ApiProperty({ type: 'string', nullable: true })
+  createdBy!: string | null;
+}
+
+/** Scalar columns of the Prisma model `ItemPrice`, as JSON. */
+export class ItemPriceRow {
+  @ApiProperty({ type: 'string' })
+  id!: string;
+  @ApiProperty({ type: 'string' })
+  tenantId!: string;
+  @ApiProperty({ type: 'string' })
+  companyId!: string;
+  @ApiProperty({ type: 'string' })
+  priceListId!: string;
+  @ApiProperty({ type: 'string' })
+  itemId!: string;
+  @ApiProperty({ type: 'string' })
+  unitId!: string;
+  @ApiProperty({ type: 'string', format: 'decimal' })
+  price!: string;
+  @ApiProperty({ type: 'string', format: 'date-time' })
+  createdAt!: string;
+  @ApiProperty({ type: 'string', format: 'date-time' })
+  updatedAt!: string;
+  @ApiProperty({ type: 'string', nullable: true })
+  updatedBy!: string | null;
+}
+
 /** Scalar columns of the Prisma model `ItemBarcode`, as JSON. */
 export class ItemBarcodeRow {
   @ApiProperty({ type: 'string' })
@@ -1507,6 +1557,8 @@ export class PartyRow {
   @ApiProperty({ enum: PartyType, enumName: 'PartyType' })
   partyType!: PartyType;
   @ApiProperty({ type: 'string', nullable: true })
+  defaultPriceListId!: string | null;
+  @ApiProperty({ type: 'string', nullable: true })
   taxNumber!: string | null;
   @ApiProperty({ enum: CustomerTaxTreatment, enumName: 'CustomerTaxTreatment' })
   taxTreatment!: CustomerTaxTreatment;
@@ -1690,6 +1742,8 @@ export class SalesInvoiceRow {
   dueDate!: string | null;
   @ApiProperty({ type: 'string' })
   customerId!: string;
+  @ApiProperty({ type: 'string', nullable: true })
+  priceListId!: string | null;
   @ApiProperty({ enum: CustomerTaxTreatment, enumName: 'CustomerTaxTreatment' })
   taxTreatment!: CustomerTaxTreatment;
   @ApiProperty({ type: 'string' })
@@ -2894,6 +2948,8 @@ export class SalesQuoteRow {
   warehouseId!: string | null;
   @ApiProperty({ type: 'string' })
   customerId!: string;
+  @ApiProperty({ type: 'string', nullable: true })
+  priceListId!: string | null;
   @ApiProperty({ enum: CustomerTaxTreatment, enumName: 'CustomerTaxTreatment' })
   taxTreatment!: CustomerTaxTreatment;
   @ApiProperty({ type: 'string', nullable: true })
@@ -3004,6 +3060,8 @@ export class SalesOrderRow {
   expectedDate!: string | null;
   @ApiProperty({ type: 'string' })
   customerId!: string;
+  @ApiProperty({ type: 'string', nullable: true })
+  priceListId!: string | null;
   @ApiProperty({ enum: CustomerTaxTreatment, enumName: 'CustomerTaxTreatment' })
   taxTreatment!: CustomerTaxTreatment;
   @ApiProperty({ type: 'string' })

@@ -41,7 +41,7 @@ const WORKBOOKS: { file: string; models: string[] }[] = [
   },
   { file: '02-accounts.xlsx', models: ['Account', 'AccountMapping', 'CostCenter'] },
   { file: '03-journal.xlsx', models: ['JournalEntry', 'JournalLine', 'JournalVoucherKind'] },
-  { file: '04-items.xlsx', models: ['ItemGroup', 'Item', 'ItemUnit', 'ItemBarcode', 'Warehouse'] },
+  { file: '04-items.xlsx', models: ['ItemGroup', 'Item', 'ItemUnit', 'ItemBarcode', 'Warehouse', 'PriceList', 'ItemPrice'] },
   {
     file: '05-stock.xlsx',
     models: [

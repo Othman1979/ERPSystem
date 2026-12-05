@@ -194,7 +194,7 @@ describe('the active tab follows the page', () => {
       '/reports?tab=tb', '/reports?tab=is', '/reports?tab=bs', '/reports?tab=cf',
       '/reports?tab=gl', '/reports?tab=cc', '/reports?tab=tax',
       '/reports?tab=statement', '/reports?tab=aging',
-      '/reports?tab=sales', '/reports?tab=purchases',
+      '/reports?tab=sales', '/reports?tab=price-lists', '/reports?tab=purchases',
       '/stock?tab=movements', '/stock?tab=valuation', '/reports?tab=items',
       '/consumption', '/recipe-sales', '/payroll?tab=reports',
     ];

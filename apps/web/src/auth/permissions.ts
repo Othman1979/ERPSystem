@@ -32,6 +32,7 @@ export const PERMISSIONS = {
   EINVOICE_MANAGE: 'einvoice.manage',
   REPORTS_VIEW: 'reports.view',
   COST_CENTER_MANAGE: 'cost_center.manage',
+  PRICE_MANAGE: 'price.manage',
   // Purchase permissions per member (ADR-024 §3); an owner holds all three.
   PURCHASE_DIRECT: 'purchase.direct',
   PURCHASE_APPROVE: 'purchase.approve',
