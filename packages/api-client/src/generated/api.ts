@@ -2295,6 +2295,9 @@ export const CustomRolePermission = {
   pricemanage: 'price.manage',
   warehousemanage: 'warehouse.manage',
   stockmovement: 'stock.movement',
+  consignmentreceive: 'consignment.receive',
+  consignmentsettle: 'consignment.settle',
+  consignmentprice: 'consignment.price',
   partiesmanage: 'parties.manage',
   salesmanage: 'sales.manage',
   salespost: 'sales.post',
@@ -2337,7 +2340,7 @@ export interface TenantRoleDto {
 export interface SaveTenantRoleDto {
   /** @pattern ^[A-Z0-9_-]{2,50}$ */
   code: string;
-  /** @maxItems 35 */
+  /** @maxItems 38 */
   permissions: CustomRolePermission[];
   /**
      * @minLength 1
@@ -3962,6 +3965,8 @@ export interface ConsignmentOpenSaleResponseDto {
   createdAt: string;
   openQty: string;
   item: ConsignmentItemResponseDto;
+  /** @nullable */
+  agreedPrice: string | null;
 }
 
 export interface ConsignmentOpenSaleResponseDtoPage {
@@ -6788,6 +6793,11 @@ export interface GoodsNoteLineWithItemDto {
   /** @nullable */
   unitCost: string | null;
   /**
+     * Agreed supplier price per base unit on CONSIGNMENT_IN; reference only, never posted.
+     * @nullable
+     */
+  agreedPrice: string | null;
+  /**
      * ADR-026 §5: the order line this GRN line receives (qty in base units).
      * @nullable
      */
@@ -6880,6 +6890,8 @@ export interface GoodsNoteDetailDto {
 }
 
 export interface GoodsNoteLineDto {
+  /** @nullable */
+  agreedPrice?: string | null;
   itemId: string;
   /** Base-unit quantity. */
   qty: string;

@@ -16,7 +16,11 @@ export function updateConsignmentSelection(
   const next = { ...current };
   for (const sale of sales) {
     if (selected) {
-      next[sale.id] = current[sale.id] ?? { sale, qty: sale.openQty, unitPrice: '' };
+      next[sale.id] = current[sale.id] ?? {
+        sale,
+        qty: sale.openQty,
+        unitPrice: sale.agreedPrice ?? '',
+      };
     } else {
       delete next[sale.id];
     }

@@ -2232,6 +2232,8 @@ export class GoodsNoteLineRow {
   qty!: string;
   @ApiProperty({ type: 'string', format: 'decimal', nullable: true })
   unitCost!: string | null;
+  @ApiProperty({ type: 'string', format: 'decimal', nullable: true, description: "Agreed supplier price per base unit on CONSIGNMENT_IN; reference only, never posted." })
+  agreedPrice!: string | null;
   @ApiProperty({ type: 'string', nullable: true, description: "ADR-026 §5: the order line this GRN line receives (qty in base units)." })
   poLineId!: string | null;
   @ApiProperty({ type: 'string', nullable: true, description: "ADR-026 §9: the issue request line this GIN line issues (qty in base units)." })

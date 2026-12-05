@@ -32,23 +32,24 @@ import { consignmentSettlementBody, updateConsignmentSelection } from './consign
 import { apiErrorText } from '../api/errors';
 
 type Supplier = { id: string; code: string; nameAr: string; nameEn: string | null };
+type ConsignmentSourceRow = Pick<ConsignmentOpenSaleResponseDto, 'sourceType' | 'sourceNo' | 'sourceId'>;
 
-const sourceLabel = (row: ConsignmentOpenSaleResponseDto, t: (key: string) => string) =>
+const sourceLabel = (row: ConsignmentSourceRow, t: (key: string) => string) =>
   `${t(row.sourceType === 'SALES_INVOICE' ? 'consignment.salesInvoice' : 'consignment.stockCount')} ${row.sourceNo ?? `#${row.sourceId}`}`;
 
 export function ConsignmentPage() {
   const { t } = useTranslation();
   const { can } = useAuth();
   const company = useCompany();
-  const purchaseManage = can(PERMISSIONS.PURCHASE_MANAGE);
+  const canSettle = can(PERMISSIONS.CONSIGNMENT_SETTLE);
   const reportsView = can(PERMISSIONS.REPORTS_VIEW);
-  const [tab, setTab] = useState(purchaseManage ? 'open' : 'statement');
+  const [tab, setTab] = useState(canSettle ? 'open' : 'statement');
 
   if (company.isLoading) return <Typography.Text role="status">{t('common.loading')}</Typography.Text>;
-  if (!company.data?.consignmentEnabled || (!purchaseManage && !reportsView)) return null;
+  if (!company.data?.consignmentEnabled || (!canSettle && !reportsView)) return null;
 
   const items = [
-    ...(purchaseManage ? [{ key: 'open', label: t('consignment.tabs.open') }] : []),
+    ...(canSettle ? [{ key: 'open', label: t('consignment.tabs.open') }] : []),
     ...(reportsView
       ? [
           { key: 'statement', label: t('consignment.tabs.statement') },

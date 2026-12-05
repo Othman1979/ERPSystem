@@ -2681,6 +2681,8 @@ model GoodsNoteLine {
   itemId             BigInt   @map("item_id") @db.UnsignedBigInt
   qty                Decimal  @db.Decimal(18, 6)
   unitCost           Decimal? @map("unit_cost") @db.Decimal(18, 6)
+  /// Agreed supplier price per base unit on CONSIGNMENT_IN; reference only, never posted.
+  agreedPrice        Decimal? @map("agreed_price") @db.Decimal(18, 6)
   /// ADR-026 §5: the order line this GRN line receives (qty in base units).
   poLineId           BigInt?  @map("po_line_id") @db.UnsignedBigInt
   /// ADR-026 §9: the issue request line this GIN line issues (qty in base units).

@@ -64,17 +64,21 @@ import { codeAndName } from '../i18n/displayName';
 import { qtyCell, unitCostCell } from '../format/cells';
 import { invalidateStockDocument } from '../stockQueries';
 import { useCompany } from '../components/CompanyProfileForm';
-import { goodsNoteWarehouses, isConsignmentNoteType } from './goods/goodsNoteWarehouses';
-import { EditRowButton } from '../components/EditRowButton';
 import { useAuth } from '../auth/AuthContext';
 import { PERMISSIONS } from '../auth/permissions';
+import { goodsNoteWarehouses, isConsignmentNoteType } from './goods/goodsNoteWarehouses';
+import { EditRowButton } from '../components/EditRowButton';
 import { apiErrorText } from '../api/errors';
+import {
+  availableGoodsNoteTypes,
+  goodsNoteAgreedPriceVisible,
+  type WritableGoodsNoteType,
+} from './goods/goodsNotePermissions';
 
 type GoodsNote = GoodsNoteListItemDto;
 type Item = ItemListItemDto;
 
-const NOTE_TYPES = ['GRN', 'GIN', 'CONSIGNMENT_IN', 'CONSIGNMENT_OUT'] as const;
-type NoteType = (typeof NOTE_TYPES)[number];
+type NoteType = WritableGoodsNoteType;
 
 const TYPE_LABEL: Record<NoteType, string> = {
   GRN: 'goods.entryVoucher',
@@ -167,9 +171,19 @@ export function GoodsNotesSection({
   const queryClient = useQueryClient();
   const company = useCompany();
   const consignmentEnabled = company.data?.consignmentEnabled === true;
-  const availableNoteTypes = NOTE_TYPES.filter(
-    (type) => consignmentEnabled || !isConsignmentNoteType(type),
+  const canStockMovement = can(PERMISSIONS.STOCK_MOVEMENT);
+  const canConsignmentReceive = can(PERMISSIONS.CONSIGNMENT_RECEIVE);
+  const canConsignmentPrice = can(PERMISSIONS.CONSIGNMENT_PRICE);
+  const availableNoteTypes = availableGoodsNoteTypes(
+    consignmentEnabled,
+    canStockMovement,
+    canConsignmentReceive,
   );
+  const canCreateNote = availableNoteTypes.length > 0;
+  const canWriteNote = (type: GoodsNoteType) =>
+    isConsignmentNoteType(type)
+      ? consignmentEnabled && canConsignmentReceive
+      : canStockMovement;
   const [apiMessage, contextHolder] = message.useMessage();
   const [screen, setScreen] = useState<'list' | 'entry'>('list');
   const [entryId, setEntryId] = useState<string | null>(null); // null → new voucher
@@ -179,7 +193,7 @@ export function GoodsNotesSection({
   const [typeFilter, setTypeFilter] = useState<NoteType | undefined>(undefined);
 
   // ---- new-voucher form state ----
-  const [newType, setNewType] = useState<NoteType>('GRN');
+  const [newType, setNewType] = useState<NoteType>(availableNoteTypes[0] ?? 'GRN');
   const [newDate, setNewDate] = useState<Dayjs>(dayjs());
   const [newWarehouseId, setNewWarehouseId] = useState<string | undefined>();
   const [newDescription, setNewDescription] = useState('');
@@ -240,14 +254,14 @@ export function GoodsNotesSection({
     enabled: screen === 'entry' && (!entryId || editingUnlinked),
   });
   useEffect(() => {
-    if (!consignmentEnabled && typeFilter && isConsignmentNoteType(typeFilter)) {
+    if (typeFilter && !availableNoteTypes.includes(typeFilter)) {
       setTypeFilter(undefined);
     }
-    if (!consignmentEnabled && isConsignmentNoteType(newType)) {
-      setNewType('GRN');
+    if (availableNoteTypes.length > 0 && !availableNoteTypes.includes(newType)) {
+      setNewType(availableNoteTypes[0]!);
       setNewWarehouseId(undefined);
     }
-  }, [consignmentEnabled, newType, typeFilter]);
+  }, [availableNoteTypes, newType, typeFilter]);
 
   const itemOptions = items
     .withSelected(lines.map((l) => l.itemId))
@@ -265,7 +279,7 @@ export function GoodsNotesSection({
     );
 
   const openNew = (type: NoteType) => {
-    if (isConsignmentNoteType(type) && !consignmentEnabled) return;
+    if (!canWriteNote(type)) return;
     setEntryId(null);
     setEditingUnlinked(false);
     setNewType(type);
@@ -319,7 +333,12 @@ export function GoodsNotesSection({
           description: newDescription,
           expenseAccountId: newExpenseAccountId,
           costCenterId: newCostCenterId,
-          lines: lines.map((l) => ({ itemId: l.itemId ?? '', qty: l.qty ?? '', unitCost: l.unitCost })),
+          lines: lines.map((l) => ({
+            itemId: l.itemId ?? '',
+            qty: l.qty ?? '',
+            unitCost: l.unitCost,
+            agreedPrice: l.agreedPrice,
+          })),
         }),
       );
       const id = res.data.id;
@@ -426,6 +445,7 @@ export function GoodsNotesSection({
         itemId: line.itemId,
         qty: line.qty,
         unitCost: line.unitCost ?? undefined,
+        agreedPrice: line.agreedPrice ?? undefined,
       })));
       setEditingLoadedId(detail.id);
     }
@@ -476,6 +496,7 @@ export function GoodsNotesSection({
           qty: line.qty ?? '',
           unitCost: line.unitCost,
           description: line.description,
+          agreedPrice: line.agreedPrice,
         })),
       }, openDraft, true),
     });
@@ -514,20 +535,22 @@ export function GoodsNotesSection({
           }
           count={list.total}
           actions={
-          <Dropdown.Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={() => openNew('GRN')}
-            menu={{
-              items: availableNoteTypes.map((vt) => ({
-                key: vt,
-                label: t(TYPE_LABEL[vt]),
-              })),
-              onClick: ({ key }) => openNew(key as NoteType),
-            }}
-          >
-            {t('goods.entryVoucher')}
-          </Dropdown.Button>
+            canCreateNote ? (
+              <Dropdown.Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={() => openNew(availableNoteTypes[0] ?? 'GRN')}
+                menu={{
+                  items: availableNoteTypes.map((vt) => ({
+                    key: vt,
+                    label: t(TYPE_LABEL[vt]),
+                  })),
+                  onClick: ({ key }) => openNew(key as NoteType),
+                }}
+              >
+                {t(TYPE_LABEL[availableNoteTypes[0] ?? 'GRN'])}
+              </Dropdown.Button>
+            ) : null
           }
         />
         <Table
@@ -592,11 +615,9 @@ export function GoodsNotesSection({
               width: 200,
               render: (_: unknown, r: GoodsNote) => (
                 <Space onClick={(ev) => ev.stopPropagation()}>
-                  {r.status === 'DRAFT' && (
+                  {r.status === 'DRAFT' && canWriteNote(r.noteType) && (
                     <>
-                      {can(PERMISSIONS.STOCK_MOVEMENT) && (
-                        <EditRowButton onClick={() => { void openForEdit(r.id).catch(onError); }} />
-                      )}
+                      <EditRowButton onClick={() => { void openForEdit(r.id).catch(onError); }} />
                       <Popconfirm
                         title={t('journal.confirmPost')}
                         onConfirm={() => post.mutate(r.id)}
@@ -660,7 +681,7 @@ export function GoodsNotesSection({
           ) : (
             entry && (
               <>
-                {entry.status === 'DRAFT' && (
+                {entry.status === 'DRAFT' && canWriteNote(entry.noteType) && (
                   <>
                     {linkedDraft && (
                       <Button loading={update.isPending} onClick={saveLinked}>
@@ -904,6 +925,8 @@ export function GoodsNotesSection({
             itemOptions={itemOptions}
             onItemSearch={items.onSearch}
             showCost={newType === 'GRN'}
+            showAgreedPrice={goodsNoteAgreedPriceVisible(newType, canConsignmentPrice)}
+            agreedPriceLabel={t('consignment.agreedPrice')}
             showDescription
           />
         ) : editingUnlinked ? (
@@ -913,6 +936,8 @@ export function GoodsNotesSection({
             itemOptions={itemOptions}
             onItemSearch={items.onSearch}
             showCost={newType === 'GRN'}
+            showAgreedPrice={goodsNoteAgreedPriceVisible(newType, canConsignmentPrice)}
+            agreedPriceLabel={t('consignment.agreedPrice')}
             showDescription
           />
         ) : linkedDraft ? (
@@ -993,6 +1018,16 @@ export function GoodsNotesSection({
                     dataIndex: 'unitCost',
                     width: 110,
                     align: 'right' as const,
+                    render: unitCostCell,
+                  }]
+                : []),
+              ...(entry && goodsNoteAgreedPriceVisible(entry.noteType, canConsignmentPrice)
+                ? [{
+                    title: t('consignment.agreedPrice'),
+                    dataIndex: 'agreedPrice',
+                    width: 140,
+                    align: 'right' as const,
+                    className: 'goods-note-agreed-price',
                     render: unitCostCell,
                   }]
                 : []),

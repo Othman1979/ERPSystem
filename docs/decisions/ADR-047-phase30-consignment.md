@@ -45,3 +45,20 @@ the UI says "استلام مؤقت / Temporary receipt".
 ## Consequence
 Between a sale and the supplier invoice, the sale shows its full margin; the ageing report is the accountant's
 month-end checklist. Golden scenarios TR1–TR8 (BUILD_PLAN §18) are the reference.
+
+## Amendment (agreed price and permissions)
+
+`goods_note_lines.agreed_price` is an optional supplier reference price per base unit on a `CONSIGNMENT_IN` line. It is
+never used by stock posting or journal creation: the receipt remains zero-cost and creates no journal. The open-sales
+view may prefill the latest non-null price from a posted temporary receipt for the same tenant, company, warehouse and
+item on or before the sale date. This is a UI convenience only; settlement still requires an explicit positive unit price
+on every line, which the accountant may edit.
+
+`consignment.receive` authorizes temporary-receipt and supplier-return goods notes; `consignment.settle` authorizes
+open-sales and settlement purchase invoices; `consignment.price` authorizes seeing and entering the reference price.
+Price values are redacted for users without the price permission, and a draft update by such a user preserves prices by
+matching existing lines to the first unused line with the same item. The company `consignment_enabled` gate remains
+applicable before these operations.
+
+OWNER receives all tenant permissions. ACCOUNTANT receives all three consignment permissions; STOREKEEPER receives
+`consignment.receive`; CASHIER and VIEWER receive none. All three permissions are assignable to company-defined roles.

@@ -41,6 +41,9 @@ export const PERMISSIONS = {
   STOCK_ISSUE_WITHOUT_REQUEST: 'stock.issue_without_request',
   /** Post stock movements, e.g. the issue note of an approved issue request (ADR-026 §9). */
   STOCK_MOVEMENT: 'stock.movement',
+  CONSIGNMENT_RECEIVE: 'consignment.receive',
+  CONSIGNMENT_SETTLE: 'consignment.settle',
+  CONSIGNMENT_PRICE: 'consignment.price',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

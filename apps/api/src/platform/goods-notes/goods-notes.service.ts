@@ -79,6 +79,7 @@ interface NoteLineRow {
   itemId: bigint;
   qty: Decimal;
   unitCost: Decimal | null;
+  agreedPrice: Decimal | null;
   poLineId: bigint | null;
   issueRequestLineId: bigint | null;
 }
@@ -238,7 +239,14 @@ export class GoodsNotesService implements OnModuleInit {
       },
     });
     if (!note) throw DomainError.notFound('GoodsNote', id.toString());
-    return note;
+    const canViewAgreedPrice = this.canViewAgreedPrice();
+    return {
+      ...note,
+      lines: note.lines.map((line) => ({
+        ...line,
+        agreedPrice: canViewAgreedPrice ? line.agreedPrice?.toString() ?? null : null,
+      })),
+    };
   }
 
   async create(dto: CreateGoodsNoteDto, auditInTransaction = false) {
@@ -252,6 +260,8 @@ export class GoodsNotesService implements OnModuleInit {
       db.$transaction(async (tx) => {
         const locks = await this.lockSources(tx, tenantId, companyId, orderId, requestId, true);
         const p = await this.prepare(tx, tenantId, companyId, dto, locks, null);
+        this.assertWritePermission(dto.noteType);
+        this.assertAgreedPricePermission(dto.lines);
         const note = await this.writeNote(tx, tenantId, companyId, dto, p, orderId, requestId);
         if (auditInTransaction) {
           await this.audit.log({
@@ -309,7 +319,18 @@ export class GoodsNotesService implements OnModuleInit {
           throw new DomainError(ErrorCode.CONFLICT, 'Only draft notes can be modified');
         }
         assertBranchAllowed(note.branch_id);
+        const existingLines = await tx.goodsNoteLine.findMany({
+          where: { noteId: id },
+          orderBy: { lineNo: 'asc' },
+          select: { itemId: true, agreedPrice: true },
+        });
         const p = await this.prepare(tx, tenantId, companyId, dto, locks, note);
+        this.assertWritePermission(note.note_type);
+        this.assertWritePermission(dto.noteType);
+        this.assertAgreedPricePermission(dto.lines);
+        if (!this.canViewAgreedPrice() && dto.noteType === 'CONSIGNMENT_IN') {
+          p.lines = this.preserveAgreedPrices(p.lines, existingLines);
+        }
         await tx.goodsNoteLine.deleteMany({ where: { noteId: id } });
         await tx.goodsNote.update({
           where: { id },
@@ -333,6 +354,7 @@ export class GoodsNotesService implements OnModuleInit {
 
   async deleteDraft(id: bigint) {
     const { tenantId, db } = this.support.tenant();
+    const companyId = await this.support.companyId(db);
     await db.$transaction(async (tx) => {
       // Locked and re-checked: a delete racing a post of the same draft never
       // deletes a posted note (and the order's received quantities with it).
@@ -341,6 +363,10 @@ export class GoodsNotesService implements OnModuleInit {
         throw new DomainError(ErrorCode.CONFLICT, 'Only draft notes can be deleted');
       }
       assertBranchAllowed(note.branch_id);
+      if (note.note_type === 'CONSIGNMENT_IN' || note.note_type === 'CONSIGNMENT_OUT') {
+        await this.ledger.consignmentSupplierOf(tx, companyId, note.warehouse_id);
+      }
+      this.assertWritePermission(note.note_type);
       await tx.goodsNote.delete({ where: { id } });
     }, POSTING_TX_OPTIONS);
     return { deleted: true };
@@ -594,7 +620,7 @@ export class GoodsNotesService implements OnModuleInit {
         // state and two concurrent requests cannot both post it or both take
         // the same order quantity.
         const locks = await this.lockSources(tx, tenantId, companyId, head.purchaseOrderId, head.issueRequestId, false);
-        const result = await this.postLocked(tx, companyId, id, head, locks);
+        const result = await this.postLocked(tx, companyId, id, head, locks, true);
         await this.auditPost(tx, result);
         return result;
       }, POSTING_TX_OPTIONS),
@@ -634,6 +660,7 @@ export class GoodsNotesService implements OnModuleInit {
     id: bigint,
     head: { purchaseOrderId: bigint | null; issueRequestId: bigint | null },
     locks: { level: ProcurementLevel; order: LockedOrder | null; request: LockedIssueRequest | null },
+    enforceWritePermission = false,
   ): Promise<{ id: bigint; docNo: string; closedRequest: bigint | null }> {
     const { tenantId } = this.support.tenant();
     const userId = this.support.userId();
@@ -661,6 +688,7 @@ export class GoodsNotesService implements OnModuleInit {
     const isConsignmentOut = draft.noteType === 'CONSIGNMENT_OUT';
     const isConsignment = isConsignmentIn || isConsignmentOut;
     const consignmentSupplierId = await this.ledger.consignmentSupplierOf(tx, companyId, draft.warehouseId);
+    if (enforceWritePermission) this.assertWritePermission(draft.noteType);
     if (isConsignment !== (consignmentSupplierId !== null)) {
       throw new DomainError(
         ErrorCode.CONSIGNMENT_WAREHOUSE_NOT_ALLOWED,
@@ -816,6 +844,16 @@ export class GoodsNotesService implements OnModuleInit {
     }
     for (const l of dto.lines) {
       if (new Decimal(l.qty).lte(0)) throw new DomainError(ErrorCode.VALIDATION, 'Line qty must be > 0');
+      if (l.agreedPrice != null) {
+        if (dto.noteType !== 'CONSIGNMENT_IN') {
+          throw new DomainError(ErrorCode.VALIDATION, 'agreedPrice is only accepted on CONSIGNMENT_IN lines', {
+            field: 'agreedPrice',
+          });
+        }
+        if (new Decimal(l.agreedPrice).lte(0)) {
+          throw new DomainError(ErrorCode.VALIDATION, 'agreedPrice must be > 0', { field: 'agreedPrice' });
+        }
+      }
       if (dto.purchaseOrderId) {
         if (!l.poLineId) throw new DomainError(ErrorCode.VALIDATION, 'Every line of a receipt against an order names its order line');
         if (l.unitCost) {
@@ -857,11 +895,60 @@ export class GoodsNotesService implements OnModuleInit {
   }
 
   private async lockNote(tx: Prisma.TransactionClient, tenantId: bigint, id: bigint) {
-    const [row] = await tx.$queryRaw<{ id: bigint; status: string; branch_id: bigint | null; warehouse_id: bigint }[]>`
-      SELECT id, status, branch_id, warehouse_id FROM goods_notes
+    const [row] = await tx.$queryRaw<{
+      id: bigint;
+      status: string;
+      branch_id: bigint | null;
+      warehouse_id: bigint;
+      note_type: string;
+    }[]>`
+      SELECT id, status, branch_id, warehouse_id, note_type FROM goods_notes
        WHERE tenant_id = ${tenantId} ${currentCompanySqlFilter()} AND id = ${id} FOR UPDATE`;
     if (!row) throw DomainError.notFound('GoodsNote', id.toString());
-    return { ...row, branch_id: row.branch_id === null ? null : BigInt(row.branch_id), warehouse_id: BigInt(row.warehouse_id) };
+    return {
+      ...row,
+      branch_id: row.branch_id === null ? null : BigInt(row.branch_id),
+      warehouse_id: BigInt(row.warehouse_id),
+    };
+  }
+
+  private assertWritePermission(noteType: string): void {
+    const permission =
+      noteType === 'CONSIGNMENT_IN' || noteType === 'CONSIGNMENT_OUT'
+        ? PERMISSIONS.CONSIGNMENT_RECEIVE
+        : PERMISSIONS.STOCK_MOVEMENT;
+    if (!ClsServiceManager.getClsService<RequestContext>().get('permissions')?.has(permission)) {
+      throw new DomainError(ErrorCode.FORBIDDEN, `Missing permission: ${permission}`);
+    }
+  }
+
+  private canViewAgreedPrice(): boolean {
+    return (
+      ClsServiceManager.getClsService<RequestContext>().get('permissions')?.has(PERMISSIONS.CONSIGNMENT_PRICE) ??
+      false
+    );
+  }
+
+  private assertAgreedPricePermission(lines: GoodsNoteLineDto[]): void {
+    if (lines.some((line) => line.agreedPrice != null) && !this.canViewAgreedPrice()) {
+      throw new DomainError(ErrorCode.FORBIDDEN, `Missing permission: ${PERMISSIONS.CONSIGNMENT_PRICE}`);
+    }
+  }
+
+  private preserveAgreedPrices(
+    lines: NoteLineRow[],
+    existingLines: { itemId: bigint; agreedPrice: Decimal | null }[],
+  ): NoteLineRow[] {
+    const byItem = new Map<bigint, (Decimal | null)[]>();
+    for (const line of existingLines) {
+      const prices = byItem.get(line.itemId) ?? [];
+      prices.push(line.agreedPrice);
+      byItem.set(line.itemId, prices);
+    }
+    return lines.map((line) => ({
+      ...line,
+      agreedPrice: byItem.get(line.itemId)?.shift() ?? null,
+    }));
   }
 
   /**
@@ -939,6 +1026,7 @@ export class GoodsNotesService implements OnModuleInit {
           qty: new Decimal(l.dto.qty),
           // ADR-026 §5: the order's net price per base unit, 6 dp; never from the body.
           unitCost: orderLineUnitCost(l.poLine),
+          agreedPrice: null,
           poLineId: l.poLine.id,
           issueRequestLineId: null,
         })),
@@ -987,6 +1075,7 @@ export class GoodsNotesService implements OnModuleInit {
         itemId: BigInt(l.itemId),
         qty: new Decimal(l.qty),
         unitCost: dto.noteType === 'GRN' ? new Decimal(l.unitCost!) : null,
+        agreedPrice: dto.noteType === 'CONSIGNMENT_IN' && l.agreedPrice != null ? new Decimal(l.agreedPrice) : null,
         poLineId: null,
         issueRequestLineId: l.issueRequestLineId ? BigInt(l.issueRequestLineId) : null,
       })),
@@ -1163,6 +1252,7 @@ export class GoodsNotesService implements OnModuleInit {
         itemId: l.itemId,
         qty: l.qty,
         unitCost: l.unitCost,
+        agreedPrice: l.agreedPrice,
         poLineId: l.poLineId,
         issueRequestLineId: l.issueRequestLineId,
       })),
