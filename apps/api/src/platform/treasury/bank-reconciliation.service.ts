@@ -224,11 +224,15 @@ export class BankReconciliationService {
   private async references(tx: Tx, tenantId: bigint, entryIds: bigint[]): Promise<Map<bigint, string>> {
     const out = new Map<bigint, string>();
     if (entryIds.length === 0) return out;
-    const where = { tenantId, journalEntryId: { in: [...new Set(entryIds)] }, referenceNo: { not: null } };
+    const where = {
+      tenantId,
+      journalEntryId: { in: [...new Set(entryIds)] },
+      referenceNo: { not: null },
+    };
     const select = { journalEntryId: true, referenceNo: true } as const;
     const [receipts, payments, transfers] = await Promise.all([
-      tx.receipt.findMany({ where, select }),
-      tx.payment.findMany({ where, select }),
+      tx.receipt.findMany({ where: { ...where, status: 'POSTED' }, select }),
+      tx.payment.findMany({ where: { ...where, status: 'POSTED' }, select }),
       tx.cashTransfer.findMany({ where, select }),
     ]);
     for (const row of [...receipts, ...payments, ...transfers]) {
@@ -598,6 +602,23 @@ export class BankReconciliationService {
       });
     }
     const unique = [...new Set(journalLineIds.map((value) => value.toString()))].map((value) => BigInt(value));
+    const requestedLines = await tx.journalLine.findMany({
+      where: { tenantId, id: { in: unique } },
+      select: { journalEntryId: true },
+    });
+    const entryIds = [...new Set(requestedLines.map((item) => item.journalEntryId))];
+    if (entryIds.length > 0) {
+      const entries = (await tx.$queryRaw`
+        SELECT id, status FROM journal_entries
+        WHERE tenant_id = ${tenantId} AND company_id = ${statement.companyId}
+          AND id IN (${Prisma.join(entryIds)})
+        ORDER BY id
+        FOR UPDATE
+      `) as { id: bigint; status: string }[];
+      if (entries.some((entry) => entry.status !== 'POSTED')) {
+        throw new DomainError(ErrorCode.ENTRY_NOT_POSTED, 'Only posted journal entries can be matched');
+      }
+    }
     const open = await this.openBookLines(tx, tenantId, statement, unique);
     if (open.length !== unique.length) {
       const openIds = new Set(open.map((item) => item.id));

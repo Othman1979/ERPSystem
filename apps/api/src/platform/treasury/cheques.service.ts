@@ -50,8 +50,8 @@ function isUniqueViolation(e: unknown, field: string): boolean {
 const chequeInclude = {
   party: { select: { id: true, code: true, nameAr: true, nameEn: true } },
   bankAccount: { select: { id: true, code: true, nameAr: true, nameEn: true } },
-  receipt: { select: { id: true, receiptNo: true, receiptDate: true } },
-  payment: { select: { id: true, paymentNo: true, paymentDate: true } },
+  receipt: { select: { id: true, receiptNo: true, receiptDate: true, status: true } },
+  payment: { select: { id: true, paymentNo: true, paymentDate: true, status: true } },
 } as const;
 
 type ChequeRow = Prisma.ChequeGetPayload<{ include: typeof chequeInclude }>;
@@ -253,7 +253,7 @@ export class ChequesService {
 
   // ----------------------------------------------------------------- reads
 
-  private where(companyId: bigint, f: ChequeListFilter): Prisma.ChequeWhereInput {
+  private where(companyId: bigint, f: ChequeListFilter, postedVoucherOnly = f.open === true): Prisma.ChequeWhereInput {
     const due: Prisma.DateTimeFilter = {};
     if (f.dueFrom) due.gte = new Date(`${f.dueFrom}T00:00:00.000Z`);
     if (f.dueTo) due.lte = new Date(`${f.dueTo}T00:00:00.000Z`);
@@ -270,6 +270,18 @@ export class ChequesService {
       ...(f.dueFrom || f.dueTo ? { dueDate: due } : {}),
       ...(f.partyId ? { partyId: BigInt(f.partyId) } : {}),
       ...(f.q ? { chequeNo: { contains: f.q } } : {}),
+      ...(postedVoucherOnly
+        ? {
+            AND: [
+              {
+                OR: [
+                  { receipt: { is: { status: 'POSTED' } } },
+                  { payment: { is: { status: 'POSTED' } } },
+                ],
+              },
+            ],
+          }
+        : {}),
     };
   }
 
@@ -327,7 +339,7 @@ export class ChequesService {
     const { db } = this.support.tenant();
     const companyId = await this.support.companyId(db);
     const rows = await db.cheque.findMany({
-      where: this.where(companyId, { ...f, open: f.status ? undefined : true }),
+      where: this.where(companyId, { ...f, open: f.status ? undefined : true }, true),
       include: chequeInclude,
       orderBy: [{ dueDate: 'asc' }, { id: 'asc' }],
     });
@@ -386,9 +398,31 @@ export class ChequesService {
       SELECT receipt_id AS receiptId, payment_id AS paymentId FROM cheques
        WHERE tenant_id = ${tenantId} ${currentCompanySqlFilter()} AND id = ${id} FOR UPDATE`) as { receiptId: bigint | null; paymentId: bigint | null }[];
     if (link?.receiptId) {
-      await tx.$queryRaw`SELECT id FROM receipts WHERE tenant_id = ${tenantId} ${currentCompanySqlFilter()} AND id = ${link.receiptId} FOR UPDATE`;
+      const [receipt] = (await tx.$queryRaw`
+        SELECT status, branch_id AS branchId FROM receipts
+        WHERE tenant_id = ${tenantId} ${currentCompanySqlFilter()} AND id = ${link.receiptId}
+        FOR UPDATE
+      `) as { status: string; branchId: bigint | null }[];
+      if (!receipt) {
+        throw new DomainError(ErrorCode.VOUCHER_NOT_POSTED, 'The cheque voucher is not posted');
+      }
+      assertBranchAllowed(receipt.branchId);
+      if (receipt.status !== 'POSTED') {
+        throw new DomainError(ErrorCode.VOUCHER_NOT_POSTED, 'The cheque voucher is not posted');
+      }
     } else if (link?.paymentId) {
-      await tx.$queryRaw`SELECT id FROM payments WHERE tenant_id = ${tenantId} ${currentCompanySqlFilter()} AND id = ${link.paymentId} FOR UPDATE`;
+      const [payment] = (await tx.$queryRaw`
+        SELECT status, branch_id AS branchId FROM payments
+        WHERE tenant_id = ${tenantId} ${currentCompanySqlFilter()} AND id = ${link.paymentId}
+        FOR UPDATE
+      `) as { status: string; branchId: bigint | null }[];
+      if (!payment) {
+        throw new DomainError(ErrorCode.VOUCHER_NOT_POSTED, 'The cheque voucher is not posted');
+      }
+      assertBranchAllowed(payment.branchId);
+      if (payment.status !== 'POSTED') {
+        throw new DomainError(ErrorCode.VOUCHER_NOT_POSTED, 'The cheque voucher is not posted');
+      }
     }
     const c = await tx.cheque.findFirst({ where: { id, companyId } });
     if (!c) throw DomainError.notFound('Cheque', id.toString());
