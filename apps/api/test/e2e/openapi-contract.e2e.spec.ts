@@ -300,9 +300,7 @@ describe('Real answers match their declared schemas', () => {
     ).id;
     await call('GET', '/items', { token });
     await call('GET', '/items/{id}', { token, params: { id: itemId } });
-    // The Items page's edit, through its own body builder (itemUpdateBody), with what
-    // antd hands over: the disabled code, kind and base unit included. The page used to
-    // spread these values, and every edit failed with 400; the spread body is still refused.
+    // The edit form sends code, kind and base unit because those fields are editable.
     const pcsId = units.find((u) => u.code === 'PCS')!.id;
     const editValues = {
       code: 'A', itemKind: 'STOCK', baseUnitId: pcsId, nameAr: 'الصنف أ', nameEn: 'Item A', description: 'Note',
@@ -316,8 +314,8 @@ describe('Real answers match their declared schemas', () => {
     const clearedItem = await call<Record<string, unknown>>('PATCH', '/items/{id}', { token, params: { id: itemId }, body: web.itemUpdateBody(emptied) });
     expect(clearedItem).toMatchObject({ nameEn: null, description: null, taxCategoryId: null, salePrice: null, purchasePrice: null, maxStock: null });
     const spread = await api().patch(`/api/v1/items/${itemId}`).set(auth(token)).send(editValues);
-    expect(spread.status).toBe(400);
-    expect(spread.body.error.code).toBe('VALIDATION');
+    expect(spread.status).toBe(200);
+    expect(spread.body).toMatchObject({ code: 'A', itemKind: 'STOCK', baseUnitId: pcsId });
     await call('GET', '/item-groups', { token });
     customerId = (await call<{ id: string }>('POST', '/parties', { token, body: { code: 'C', nameAr: 'عميل', partyType: 'CUSTOMER' } })).id;
     supplierId = (await call<{ id: string }>('POST', '/parties', { token, body: { code: 'S', nameAr: 'مورد', partyType: 'SUPPLIER' } })).id;

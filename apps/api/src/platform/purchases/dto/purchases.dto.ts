@@ -1,4 +1,4 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
@@ -20,6 +20,40 @@ const DECIMAL = /^\d+(\.\d{1,6})?$/;
 const INT_STRING = /^\d+$/;
 /** A unit cost: at most 12 integer digits and 6 decimals, the range of DECIMAL(18, 6), so a 400 and never a 500. */
 const UNIT_COST = /^\d{1,12}(\.\d{1,6})?$/;
+
+export class PurchasePriceHintLineRequestDto {
+  @ApiProperty()
+  @IsString()
+  @Matches(INT_STRING)
+  itemId!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @Matches(INT_STRING)
+  itemUnitId?: string;
+}
+
+export class PurchasePriceHintsRequestDto {
+  @ApiProperty({ type: PurchasePriceHintLineRequestDto, isArray: true })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => PurchasePriceHintLineRequestDto)
+  lines!: PurchasePriceHintLineRequestDto[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @Matches(INT_STRING)
+  supplierId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @Matches(INT_STRING)
+  warehouseId?: string;
+}
 
 export class PurchaseInvoiceLineDto {
   @ApiPropertyOptional()

@@ -1,5 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { ClsServiceManager } from 'nestjs-cls';
 import { AuditService } from '../../common/audit/audit.service.js';
+import { DEFAULT_TENANT_MODULES, effectiveTenantModules } from '../../common/tenant-modules.js';
+import type { RequestContext } from '../../common/cls/cls.types.js';
+import type { Env } from '../../common/config/env.validation.js';
 import { DomainError } from '../../common/errors/domain.error.js';
 import { ErrorCode } from '../../common/errors/error-codes.js';
 import { findPage, mapPage } from '../../common/paging/find-page.js';
@@ -12,8 +17,10 @@ import {
   CreateSubscriptionDto,
   ExtendTrialDto,
   ListTenantsQueryDto,
+  RejectPendingTenantDto,
   UpdatePlanDto,
   UpdateTenantStatusDto,
+  UpdateTenantModulesDto,
 } from './dto/admin.dto.js';
 
 /**
@@ -28,6 +35,7 @@ export class AdminService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly mirrors: TenantMirrorService,
+    private readonly config: ConfigService<Env, true>,
   ) {}
 
   /**
@@ -55,6 +63,7 @@ export class AdminService {
           where,
           include: {
             plan: { select: { code: true, nameAr: true, nameEn: true } },
+            tenantModules: { select: { module: true } },
             ...(this.prisma.tenancyMode === 'shared'
               ? { _count: { select: { memberships: true, branches: true } } }
               : {}),
@@ -77,6 +86,7 @@ export class AdminService {
           members: stats[index].members,
           branches: stats[index].branches,
           databaseState: stats[index].databaseState,
+          modules: effectiveTenantModules(t.tenantModules.map((row) => row.module)),
           createdAt: t.createdAt,
         })),
       );
@@ -92,6 +102,7 @@ export class AdminService {
         members: t._count.memberships,
         branches: t._count.branches,
         databaseState: null,
+        modules: effectiveTenantModules(t.tenantModules.map((row) => row.module)),
         createdAt: t.createdAt,
       })),
     );
@@ -102,6 +113,7 @@ export class AdminService {
       where: { id },
       include: {
         plan: true,
+        tenantModules: { select: { module: true } },
         subscriptions: { orderBy: { id: 'desc' }, take: 12 },
         ...(this.prisma.tenancyMode === 'shared'
           ? {
@@ -132,30 +144,166 @@ export class AdminService {
       members: stats.members,
       branches: stats.branches,
       databaseState: stats.databaseState,
+      modules: effectiveTenantModules(tenant.tenantModules.map((row) => row.module)),
       subscriptions: tenant.subscriptions,
       createdAt: tenant.createdAt,
     };
   }
 
   async updateStatus(id: bigint, dto: UpdateTenantStatusDto) {
-    const tenant = await this.prisma.client.tenant.findUnique({ where: { id } });
-    if (!tenant) throw DomainError.notFound('Tenant', id.toString());
-    const before = tenant.status;
-    const updated = await this.prisma.client.tenant.update({
-      where: { id },
-      // Grace and post-cancellation retention count from the change (ADR-009).
-      data: { status: dto.status, ...(dto.status !== before ? { statusChangedAt: new Date() } : {}) },
+    const outcome = await this.prisma.control().$transaction(async (tx) => {
+      const tenant = await tx.tenant.findUnique({ where: { id } });
+      if (!tenant) throw DomainError.notFound('Tenant', id.toString());
+      if (tenant.status === 'PENDING_APPROVAL') {
+        throw new DomainError(ErrorCode.CONFLICT, 'Approve or reject this tenant before changing its status');
+      }
+      const now = new Date();
+      const trialEndsAt =
+        dto.status === 'TRIAL' && tenant.trialEndsAt === null
+          ? new Date(now.getTime() + this.config.get('TRIAL_DAYS', { infer: true }) * 24 * 60 * 60 * 1000)
+          : undefined;
+      const updated = await tx.tenant.updateMany({
+        where: { id, status: tenant.status },
+        // Grace and post-cancellation retention count from the change (ADR-009).
+        data: {
+          status: dto.status,
+          ...(dto.status !== tenant.status ? { statusChangedAt: now } : {}),
+          ...(trialEndsAt ? { trialEndsAt } : {}),
+        },
+      });
+      if (updated.count !== 1) {
+        throw new DomainError(ErrorCode.CONFLICT, 'Tenant status changed; reload and retry');
+      }
+      return { before: tenant.status, status: dto.status, trialEndsAt };
     });
     await this.audit.log({
       action: 'admin.tenant_status',
       tenantId: null,
       entityType: 'tenant',
       entityId: id,
-      before: { status: before },
-      after: { status: dto.status, reason: dto.reason },
+      before: { status: outcome.before },
+      after: {
+        status: dto.status,
+        reason: dto.reason,
+        ...(outcome.trialEndsAt ? { trialEndsAt: outcome.trialEndsAt } : {}),
+      },
     });
     await this.syncTenantMirror(id);
-    return { id: updated.id.toString(), status: updated.status };
+    return { id: id.toString(), status: outcome.status };
+  }
+
+  async approveTenant(id: bigint, requestedModules?: readonly import('../../generated/prisma/enums.js').TenantModuleCode[]) {
+    const now = new Date();
+    const trialEndsAt = new Date(now.getTime() + this.config.get('TRIAL_DAYS', { infer: true }) * 24 * 60 * 60 * 1000);
+    const modules = effectiveTenantModules(requestedModules ?? [...DEFAULT_TENANT_MODULES]);
+    const enabledByUserId = ClsServiceManager.getClsService<RequestContext>().get('userId') ?? null;
+    const result = await this.prisma.control().$transaction(async (tx) => {
+      const tenant = await tx.tenant.findUnique({ where: { id }, select: { id: true, status: true } });
+      if (!tenant) throw DomainError.notFound('Tenant', id.toString());
+      if (tenant.status !== 'PENDING_APPROVAL') {
+        throw new DomainError(ErrorCode.CONFLICT, 'Tenant is not pending approval');
+      }
+      const plan = await tx.plan.findFirst({ where: { code: 'TRIAL', isActive: true } });
+      if (!plan) throw new DomainError(ErrorCode.INTERNAL, 'System is not seeded (trial plan missing)');
+      const updated = await tx.tenant.updateMany({
+        where: { id, status: 'PENDING_APPROVAL' },
+        data: { status: 'TRIAL', statusChangedAt: now, trialEndsAt, planId: plan.id },
+      });
+      if (updated.count !== 1) {
+        throw new DomainError(ErrorCode.CONFLICT, 'Tenant is no longer pending approval');
+      }
+      await tx.subscription.create({
+        data: {
+          tenantId: id,
+          planId: plan.id,
+          periodStart: now,
+          periodEnd: trialEndsAt,
+          status: 'ACTIVE',
+          notes: 'Trial period',
+        },
+      });
+      await tx.tenantModule.deleteMany({ where: { tenantId: id } });
+      if (modules.length) {
+        await tx.tenantModule.createMany({
+          data: modules.map((module) => ({ tenantId: id, module, enabledByUserId })),
+        });
+      }
+      return { trialEndsAt };
+    });
+    await this.audit.log({
+      action: 'admin.tenant_approve',
+      tenantId: null,
+      entityType: 'tenant',
+      entityId: id,
+      before: { status: 'PENDING_APPROVAL' },
+      after: { status: 'TRIAL', trialEndsAt: result.trialEndsAt, modules },
+    });
+    await this.syncTenantMirror(id);
+    return { id: id.toString(), status: 'TRIAL' as const };
+  }
+
+  async updateTenantModules(id: bigint, dto: UpdateTenantModulesDto) {
+    const enabledByUserId = ClsServiceManager.getClsService<RequestContext>().get('userId') ?? null;
+    const outcome = await this.prisma.control().$transaction(async (tx) => {
+      const tenant = await tx.tenant.findUnique({ where: { id }, select: { id: true } });
+      if (!tenant) throw DomainError.notFound('Tenant', id.toString());
+      const rows = await tx.tenantModule.findMany({ where: { tenantId: id }, select: { module: true } });
+      const current = rows.map((row) => row.module);
+      if (current.includes('TRADE') && dto.modules.includes('TRADE') && !dto.modules.includes('INVENTORY')) {
+        throw new DomainError(ErrorCode.VALIDATION, 'INVENTORY cannot be disabled while TRADE remains enabled');
+      }
+      const next = effectiveTenantModules(dto.modules);
+      const nextSet = new Set(next);
+      const toRemove = current.filter((module) => !nextSet.has(module));
+      const currentSet = new Set(current);
+      const toAdd = next.filter((module) => !currentSet.has(module));
+      if (toRemove.length) {
+        await tx.tenantModule.deleteMany({ where: { tenantId: id, module: { in: toRemove } } });
+      }
+      if (toAdd.length) {
+        await tx.tenantModule.createMany({
+          data: toAdd.map((module) => ({ tenantId: id, module, enabledByUserId })),
+        });
+      }
+      return { before: effectiveTenantModules(current), modules: next };
+    });
+    await this.audit.log({
+      action: 'tenant.modules.update',
+      tenantId: null,
+      entityType: 'tenant',
+      entityId: id,
+      before: { modules: outcome.before },
+      after: { modules: outcome.modules },
+    });
+    return { id: id.toString(), modules: outcome.modules };
+  }
+
+  async rejectTenant(id: bigint, dto: RejectPendingTenantDto) {
+    const now = new Date();
+    await this.prisma.control().$transaction(async (tx) => {
+      const tenant = await tx.tenant.findUnique({ where: { id }, select: { id: true, status: true } });
+      if (!tenant) throw DomainError.notFound('Tenant', id.toString());
+      if (tenant.status !== 'PENDING_APPROVAL') {
+        throw new DomainError(ErrorCode.CONFLICT, 'Tenant is not pending approval');
+      }
+      const updated = await tx.tenant.updateMany({
+        where: { id, status: 'PENDING_APPROVAL' },
+        data: { status: 'CANCELLED', statusChangedAt: now },
+      });
+      if (updated.count !== 1) {
+        throw new DomainError(ErrorCode.CONFLICT, 'Tenant is no longer pending approval');
+      }
+    });
+    await this.audit.log({
+      action: 'admin.tenant_reject',
+      tenantId: null,
+      entityType: 'tenant',
+      entityId: id,
+      before: { status: 'PENDING_APPROVAL' },
+      after: { status: 'CANCELLED', reason: dto.reason },
+    });
+    await this.syncTenantMirror(id);
+    return { id: id.toString(), status: 'CANCELLED' as const };
   }
 
   async extendTrial(id: bigint, dto: ExtendTrialDto) {
@@ -183,6 +331,9 @@ export class AdminService {
   async createSubscription(id: bigint, dto: CreateSubscriptionDto) {
     const tenant = await this.prisma.client.tenant.findUnique({ where: { id } });
     if (!tenant) throw DomainError.notFound('Tenant', id.toString());
+    if (tenant.status === 'PENDING_APPROVAL') {
+      throw new DomainError(ErrorCode.CONFLICT, 'Approve or reject this tenant before creating a subscription');
+    }
     const plan = await this.prisma.client.plan.findUnique({ where: { code: dto.planCode } });
     if (!plan || !plan.isActive) throw DomainError.notFound('Plan', dto.planCode);
 

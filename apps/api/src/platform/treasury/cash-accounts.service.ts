@@ -4,6 +4,7 @@ import { ErrorCode } from '../../common/errors/error-codes.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import { assertBranchAllowed, hasAllBranches } from '../../common/branch/branch-context.js';
 import type { PrismaService } from '../../prisma/prisma.service.js';
+import { CodeSequenceService } from '../shared/code-sequence.service.js';
 import { DocumentSupportService } from '../shared/document-support.service.js';
 import type {
   CreateBankAccountDto,
@@ -17,6 +18,7 @@ import type {
 export class CashAccountsService {
   constructor(
     private readonly support: DocumentSupportService,
+    private readonly codeSequences: CodeSequenceService,
     private readonly audit: AuditService,
   ) {}
 
@@ -38,18 +40,26 @@ export class CashAccountsService {
     await this.assertCashAccount(db, companyId, dto.accountId, 'CASH');
     // No branch = every branch (the box is not restricted, as for documents).
     const branchId = dto.branchId != null ? await this.assertBoxBranch(db, companyId, dto.branchId) : null;
-    const created = await db.cashBox.create({
-      data: {
-        tenantId,
-        companyId,
-        branchId,
-        code: dto.code,
-        name: dto.name,
-        accountId: BigInt(dto.accountId),
-        isActive: dto.isActive ?? true,
-      },
+    const created = await db.$transaction(async (tx) => {
+      const code = dto.code?.trim() ? dto.code : await this.codeSequences.next(tx, tenantId, companyId, 'CASH_BOX');
+      return tx.cashBox.create({
+        data: {
+          tenantId,
+          companyId,
+          branchId,
+          code,
+          name: dto.name,
+          accountId: BigInt(dto.accountId),
+          isActive: dto.isActive ?? true,
+        },
+      });
     });
-    await this.audit.log({ action: 'cash_box.create', entityType: 'cash_box', entityId: created.id });
+    await this.audit.log({
+      action: 'cash_box.create',
+      entityType: 'cash_box',
+      entityId: created.id,
+      after: { code: created.code },
+    });
     return created;
   }
 

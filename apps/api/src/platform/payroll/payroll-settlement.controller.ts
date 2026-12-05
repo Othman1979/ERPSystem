@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { RequireAllBranches, RequirePermission } from '../../common/decorators/auth.decorators.js';
+import { RequireAllBranches, RequirePermission, RequiresModule } from '../../common/decorators/auth.decorators.js';
 import { RequiresIdempotencyKey } from '../../common/idempotency/requires-idempotency-key.decorator.js';
 import { PERMISSIONS } from '../../common/permissions/permissions.js';
 import {
@@ -15,6 +15,7 @@ import { PayrollSettlementService } from './payroll-settlement.service.js';
 @ApiTags('payroll')
 @Controller('payroll/settlements')
 @RequireAllBranches()
+@RequiresModule('PAYROLL')
 export class PayrollSettlementController {
   constructor(private readonly settlements: PayrollSettlementService) {}
 

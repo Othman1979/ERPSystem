@@ -5,34 +5,55 @@ import { DomainError } from '../../common/errors/domain.error.js';
 import { ErrorCode } from '../../common/errors/error-codes.js';
 import { isForeignKeyViolation } from '../../common/errors/db-errors.js';
 import { AuditService } from '../../common/audit/audit.service.js';
+import { CodeSequenceService } from '../shared/code-sequence.service.js';
 import { DocumentSupportService } from '../shared/document-support.service.js';
 import { findPage } from '../../common/paging/find-page.js';
 import { orderByOf, pageWindow } from '../../common/paging/page-query.dto.js';
 import type { CreatePartyDto, ListPartiesQueryDto, UpdatePartyDto } from './dto/parties.dto.js';
 import { PartyUsageRegistry } from './party-usage.registry.js';
-import { Prisma, type PartyType } from '../../generated/prisma/client.js';
+import {
+  Prisma,
+  type CustomerTaxTreatment,
+  type PartyType,
+  type SupplierTaxTreatment,
+} from '../../generated/prisma/client.js';
 import { POSTING_TX_OPTIONS } from '../../prisma/transaction-options.js';
+import {
+  assertCustomerTaxPartyRequirements,
+  assertCustomerTaxPartyType,
+} from '../shared/customer-tax.js';
+import { assertSupplierTaxPartyType } from '../shared/supplier-tax.js';
+import { PriceListsService } from '../shared/price-lists.service.js';
 
 /** Unified customers/suppliers (docs/BUILD_PLAN.md §7.5, partyType BOTH ok). */
 @Injectable()
 export class PartiesService {
   constructor(
     private readonly support: DocumentSupportService,
+    private readonly codeSequences: CodeSequenceService,
     private readonly audit: AuditService,
     private readonly usage: PartyUsageRegistry,
+    private readonly priceLists: PriceListsService,
   ) {}
 
   /**
    * One numbered page of the company's parties (ADR-022). Master data, so no
-   * branch filter: parties are company master data. `partyType` is an exact match.
+   * branch filter: parties are company master data. Customer and supplier
+   * selections also include parties usable as both.
    */
   async list(query: ListPartiesQueryDto) {
     const { db } = this.support.tenant();
     const companyId = await this.support.companyId(db);
     const q = query.q;
+    const partyTypeFilter: Prisma.PartyWhereInput['partyType'] =
+      query.partyType === 'CUSTOMER'
+        ? { in: ['CUSTOMER', 'BOTH'] }
+        : query.partyType === 'SUPPLIER'
+          ? { in: ['SUPPLIER', 'BOTH'] }
+          : query.partyType;
     const where: Prisma.PartyWhereInput = {
       companyId,
-      ...(query.partyType ? { partyType: query.partyType } : {}),
+      ...(partyTypeFilter ? { partyType: partyTypeFilter } : {}),
       ...(query.isActive ? { isActive: query.isActive === 'true' } : {}),
       ...(q
         ? {
@@ -76,34 +97,57 @@ export class PartiesService {
    * VALIDATION unless `id` is an active supplier (SUPPLIER or BOTH) of the
    * company: the supplier of another module's document (module boundary).
    */
-  async assertActiveSupplier(id: bigint, tx?: Prisma.TransactionClient): Promise<void> {
+  async assertActiveSupplier(id: bigint, tx?: Prisma.TransactionClient): Promise<SupplierTaxTreatment> {
     const { tenantId, db: tenantDb } = this.support.tenant();
     // The caller's transaction (tenant-scoped) when given: its connection, not a second one.
     const db = tx ?? tenantDb;
     const supplier = await db.party.findFirst({
       where: { tenantId, company: { isActive: true }, id, isActive: true },
-      select: { partyType: true },
+      select: { partyType: true, supplierTaxTreatment: true },
     });
     if (!supplier || (supplier.partyType !== 'SUPPLIER' && supplier.partyType !== 'BOTH')) {
       throw new DomainError(ErrorCode.VALIDATION, 'Supplier not found or not a supplier', { supplierId: id.toString() });
     }
+    return supplier.supplierTaxTreatment;
   }
 
   /**
    * VALIDATION unless `id` is an active customer (CUSTOMER or BOTH) of the
    * company: the customer of a sales quote or order (module boundary, ADR-027 §8).
    */
-  async assertActiveCustomer(id: bigint, tx?: Prisma.TransactionClient): Promise<{ creditLimit: string | null }> {
+  async assertActiveCustomer(
+    id: bigint,
+    tx?: Prisma.TransactionClient,
+  ): Promise<{
+    creditLimit: string | null;
+    taxTreatment: CustomerTaxTreatment;
+    taxNumber: string | null;
+    taxExemptionRef: string | null;
+    taxExemptionExpiresAt: Date | null;
+  }> {
     const { tenantId, db: tenantDb } = this.support.tenant();
     const db = tx ?? tenantDb;
     const customer = await db.party.findFirst({
       where: { tenantId, company: { isActive: true }, id, isActive: true },
-      select: { partyType: true, creditLimit: true },
+      select: {
+        partyType: true,
+        creditLimit: true,
+        taxTreatment: true,
+        taxNumber: true,
+        taxExemptionRef: true,
+        taxExemptionExpiresAt: true,
+      },
     });
     if (!customer || (customer.partyType !== 'CUSTOMER' && customer.partyType !== 'BOTH')) {
       throw new DomainError(ErrorCode.VALIDATION, 'Customer not found or not a customer', { customerId: id.toString() });
     }
-    return { creditLimit: customer.creditLimit?.toString() ?? null };
+    return {
+      creditLimit: customer.creditLimit?.toString() ?? null,
+      taxTreatment: customer.taxTreatment,
+      taxNumber: customer.taxNumber,
+      taxExemptionRef: customer.taxExemptionRef,
+      taxExemptionExpiresAt: customer.taxExemptionExpiresAt,
+    };
   }
 
   async get(id: bigint) {
@@ -116,70 +160,194 @@ export class PartiesService {
   async create(dto: CreatePartyDto) {
     const { tenantId, db } = this.support.tenant();
     const companyId = await this.support.companyId(db);
-    const created = await db.party.create({
-      data: {
-        tenantId,
-        companyId,
-        code: dto.code,
-        nameAr: dto.nameAr,
-        nameEn: dto.nameEn ?? null,
-        partyType: dto.partyType,
-        taxNumber: dto.taxNumber ?? null,
-        nationalId: dto.nationalId ?? null,
-        nationalIdKind: dto.nationalIdKind ?? 'NIN',
-        phone: dto.phone ?? null,
-        address: dto.address ?? null,
-        city: dto.city ?? null,
-        creditLimit: dto.creditLimit ?? null,
-        paymentTermsDays: dto.paymentTermsDays ?? null,
-        isCashCustomer: dto.isCashCustomer ?? false,
-        isActive: dto.isActive ?? true,
-        createdBy: this.support.userId() ?? null,
-      },
+    const taxTreatment = dto.taxTreatment ?? 'STANDARD';
+    const supplierTaxTreatment = dto.supplierTaxTreatment ?? 'STANDARD';
+    assertCustomerTaxPartyType(dto.partyType, taxTreatment);
+    assertSupplierTaxPartyType(dto.partyType, supplierTaxTreatment);
+    const defaultPriceListId = dto.defaultPriceListId === undefined
+      ? null
+      : await this.priceLists.validatePartyDefaultPriceList(
+          tenantId,
+          companyId,
+          dto.defaultPriceListId,
+          null,
+          dto.partyType,
+          db,
+        );
+    assertCustomerTaxPartyRequirements({
+      taxTreatment,
+      taxNumber: dto.taxNumber,
+      taxExemptionRef: dto.taxExemptionRef,
+      taxExemptionExpiresAt: dto.taxExemptionExpiresAt,
+    });
+    const created = await db.$transaction(async (tx) => {
+      const code = dto.code?.trim()
+        ? dto.code
+        : await this.codeSequences.next(
+            tx,
+            tenantId,
+            companyId,
+            dto.partyType === 'SUPPLIER' ? 'SUPPLIER' : 'CUSTOMER',
+          );
+      return tx.party.create({
+        data: {
+          tenantId,
+          companyId,
+          code,
+          nameAr: dto.nameAr,
+          nameEn: dto.nameEn ?? null,
+          partyType: dto.partyType,
+          defaultPriceListId,
+          taxNumber: dto.taxNumber ?? null,
+          taxTreatment,
+          supplierTaxTreatment,
+          taxExemptionRef: dto.taxExemptionRef ?? null,
+          taxExemptionExpiresAt: dto.taxExemptionExpiresAt ? new Date(dto.taxExemptionExpiresAt) : null,
+          nationalId: dto.nationalId ?? null,
+          nationalIdKind: dto.nationalIdKind ?? 'NIN',
+          phone: dto.phone ?? null,
+          address: dto.address ?? null,
+          city: dto.city ?? null,
+          creditLimit: dto.creditLimit ?? null,
+          paymentTermsDays: dto.paymentTermsDays ?? null,
+          isCashCustomer: dto.isCashCustomer ?? false,
+          isActive: dto.isActive ?? true,
+          createdBy: this.support.userId() ?? null,
+        },
+      });
     });
     await this.audit.log({
       action: 'party.create',
       entityType: 'party',
       entityId: created.id,
-      after: { code: created.code, partyType: created.partyType },
+      after: {
+        code: created.code,
+        partyType: created.partyType,
+        defaultPriceListId: created.defaultPriceListId?.toString() ?? null,
+      },
     });
     return this.get(created.id);
   }
 
   async update(id: bigint, dto: UpdatePartyDto) {
-    const { db } = this.support.tenant();
+    const { tenantId, db } = this.support.tenant();
     const party = await db.party.findFirst({ where: { id } });
     if (!party) throw DomainError.notFound('Party', id.toString());
-    const updated = await db.party.update({
-      where: { id },
-      data: {
-        ...(dto.nameAr !== undefined ? { nameAr: dto.nameAr } : {}),
-        ...(dto.nameEn !== undefined ? { nameEn: dto.nameEn } : {}),
-        ...(dto.partyType !== undefined ? { partyType: dto.partyType } : {}),
-        ...(dto.taxNumber !== undefined ? { taxNumber: dto.taxNumber } : {}),
-        ...(dto.nationalId !== undefined ? { nationalId: dto.nationalId } : {}),
-        ...(dto.nationalIdKind !== undefined ? { nationalIdKind: dto.nationalIdKind } : {}),
-        ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
-        ...(dto.address !== undefined ? { address: dto.address } : {}),
-        ...(dto.city !== undefined ? { city: dto.city } : {}),
-        ...(dto.creditLimit !== undefined
-          ? { creditLimit: dto.creditLimit === null ? null : new Decimal(dto.creditLimit) }
-          : {}),
-        ...(dto.paymentTermsDays !== undefined
-          ? { paymentTermsDays: dto.paymentTermsDays }
-          : {}),
-        ...(dto.isCashCustomer !== undefined
-          ? { isCashCustomer: dto.isCashCustomer }
-          : {}),
-        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
-        updatedBy: this.support.userId() ?? null,
-      },
+    const code = dto.code?.trim();
+    const taxTreatment = dto.taxTreatment ?? party.taxTreatment;
+    const supplierTaxTreatment = dto.supplierTaxTreatment ?? party.supplierTaxTreatment;
+    const partyType = dto.partyType ?? party.partyType;
+    const defaultPriceListId = await this.priceLists.validatePartyDefaultPriceList(
+      tenantId,
+      party.companyId,
+      dto.defaultPriceListId === undefined ? party.defaultPriceListId?.toString() ?? null : dto.defaultPriceListId,
+      party.defaultPriceListId,
+      partyType,
+      db,
+    );
+    assertCustomerTaxPartyType(partyType, taxTreatment);
+    assertSupplierTaxPartyType(partyType, supplierTaxTreatment);
+    assertCustomerTaxPartyRequirements({
+      taxTreatment,
+      taxNumber: dto.taxNumber !== undefined ? dto.taxNumber : party.taxNumber,
+      taxExemptionRef: dto.taxExemptionRef !== undefined ? dto.taxExemptionRef : party.taxExemptionRef,
+      taxExemptionExpiresAt:
+        dto.taxExemptionExpiresAt !== undefined
+          ? dto.taxExemptionExpiresAt
+          : party.taxExemptionExpiresAt,
     });
+    let updated: typeof party;
+    try {
+      updated = await db.party.update({
+        where: { id },
+        data: {
+          ...(code !== undefined ? { code } : {}),
+          ...(dto.nameAr !== undefined ? { nameAr: dto.nameAr } : {}),
+          ...(dto.nameEn !== undefined ? { nameEn: dto.nameEn } : {}),
+          ...(dto.partyType !== undefined ? { partyType: dto.partyType } : {}),
+          ...(dto.defaultPriceListId !== undefined ? { defaultPriceListId } : {}),
+          ...(dto.taxNumber !== undefined ? { taxNumber: dto.taxNumber } : {}),
+          ...(dto.taxTreatment !== undefined ? { taxTreatment: dto.taxTreatment } : {}),
+          ...(dto.supplierTaxTreatment !== undefined
+            ? { supplierTaxTreatment: dto.supplierTaxTreatment }
+            : {}),
+          ...(dto.taxExemptionRef !== undefined ? { taxExemptionRef: dto.taxExemptionRef } : {}),
+          ...(dto.taxExemptionExpiresAt !== undefined
+            ? {
+                taxExemptionExpiresAt:
+                  dto.taxExemptionExpiresAt === null ? null : new Date(dto.taxExemptionExpiresAt),
+              }
+            : {}),
+          ...(dto.nationalId !== undefined ? { nationalId: dto.nationalId } : {}),
+          ...(dto.nationalIdKind !== undefined ? { nationalIdKind: dto.nationalIdKind } : {}),
+          ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
+          ...(dto.address !== undefined ? { address: dto.address } : {}),
+          ...(dto.city !== undefined ? { city: dto.city } : {}),
+          ...(dto.creditLimit !== undefined
+            ? { creditLimit: dto.creditLimit === null ? null : new Decimal(dto.creditLimit) }
+            : {}),
+          ...(dto.paymentTermsDays !== undefined
+            ? { paymentTermsDays: dto.paymentTermsDays }
+            : {}),
+          ...(dto.isCashCustomer !== undefined
+            ? { isCashCustomer: dto.isCashCustomer }
+            : {}),
+          ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+          updatedBy: this.support.userId() ?? null,
+        },
+      });
+    } catch (err) {
+      if ((err as { code?: string }).code === 'P2002') {
+        throw new DomainError(ErrorCode.CONFLICT, 'Party code already exists', { field: 'code' });
+      }
+      throw err;
+    }
+    const changedFields = [
+      'code',
+      'nameAr',
+      'nameEn',
+      'partyType',
+      'defaultPriceListId',
+      'taxNumber',
+      'taxTreatment',
+      'supplierTaxTreatment',
+      'taxExemptionRef',
+      'taxExemptionExpiresAt',
+      'nationalId',
+      'nationalIdKind',
+      'phone',
+      'address',
+      'city',
+      'creditLimit',
+      'paymentTermsDays',
+      'isCashCustomer',
+      'isActive',
+    ] as const;
+    const before: Record<string, unknown> = {};
+    const after: Record<string, unknown> = {};
+    for (const field of changedFields) {
+      const previous = party[field];
+      const next = updated[field];
+      const auditValue = (value: unknown) =>
+        value instanceof Date
+          ? value.toISOString()
+          : typeof value === 'bigint'
+            ? value.toString()
+            : value instanceof Decimal
+              ? value.toString()
+              : value;
+      const previousValue = auditValue(previous);
+      const nextValue = auditValue(next);
+      if (JSON.stringify(previousValue) === JSON.stringify(nextValue)) continue;
+      before[field] = previousValue;
+      after[field] = nextValue;
+    }
     await this.audit.log({
       action: 'party.update',
       entityType: 'party',
       entityId: id,
-      after: { code: updated.code },
+      before,
+      after,
     });
     return this.get(id);
   }

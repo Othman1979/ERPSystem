@@ -26,7 +26,7 @@ import {
 } from 'antd';
 import { DatePicker } from '../components/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
@@ -35,6 +35,7 @@ import { useEntryDraft } from '../hooks/useEntryDraft';
 import { useDocumentLock } from '../hooks/useDocumentLock';
 import { useDocumentLockStatus } from '../hooks/useDocumentLockStatus';
 import { DocumentLockBanner } from '../components/DocumentLockBanner';
+import { EditRowButton } from '../components/EditRowButton';
 import { AccountFormDialog } from '../components/AccountFormDialog';
 import { PartyFormDialog } from '../components/PartyFormDialog';
 import {
@@ -59,19 +60,22 @@ import { costCenterOptions, useCostCenters } from '../hooks/useCostCenters';
 import { ACCOUNTS_QUERY_KEY, selectPostable, useAccounts, type AccountRow } from '../hooks/useAccounts';
 import {
   ApiError,
-  journalControllerAmend,
   journalControllerCreateDraft,
   journalControllerDeleteDraft,
   journalControllerGet,
   journalControllerList,
+  journalControllerListVoucherKinds,
   journalControllerPost,
   journalControllerReverse,
+  journalControllerUnpost,
+  journalControllerUpdateDraft,
   type JournalControllerListSort,
   type JournalControllerListStatus,
   type JournalControllerListVoucherType,
   type JournalEntryDetailDto,
   type JournalEntryLineDto,
   type JournalEntryListItemDto,
+  type JournalVoucherKindDto,
   type JournalVoucherType,
 } from '@erp/api-client';
 import { idemHeaders } from '../idempotency';
@@ -91,18 +95,20 @@ import { ListToolbar } from '../components/ListToolbar';
 import { usePagedQuery } from '../hooks/usePagedQuery';
 import { LIVE_REFRESH_MS, PICKER_FRESH_MS, refetchIfOlderThan } from '../liveRefresh';
 import { DocField, DocFields, DocLayout, DocValue, useDocShortcuts } from '../components/DocLayout';
-import { codeAndName } from '../i18n/displayName';
+import { codeAndName, displayName } from '../i18n/displayName';
 import { entryDescription } from '../i18n/entryDescription';
 import { formatDate } from '../format/date';
 import { Num } from '../components/Num';
 import { amountCell, amountOrBlankCell } from '../format/cells';
 import { formatMoney } from '../format/number';
+import { apiErrorText } from '../api/errors';
 
 type JournalEntry = JournalEntryDetailDto;
 
 interface JournalEntryDraft {
   entryDate: string;
   voucherType: VoucherType;
+  voucherKindId: string | null;
   description: string;
   lines: JournalLineDraft[];
   accountLabels: Record<string, string>;
@@ -140,6 +146,16 @@ function VoucherTag({ type }: { type?: VoucherType }) {
   return <Tag color={VOUCHER_TAG_COLOR[vt]}>{t(VOUCHER_TYPE_LABEL[vt])}</Tag>;
 }
 
+function EntryVoucherTag({
+  entry,
+}: {
+  entry: { voucherType?: VoucherType; voucherKind?: Pick<JournalVoucherKindDto, 'nameAr' | 'nameEn'> | null };
+}) {
+  return entry.voucherKind
+    ? <Tag color="purple">{displayName(entry.voucherKind)}</Tag>
+    : <VoucherTag type={entry.voucherType} />;
+}
+
 export function JournalPage() {
   const { t } = useTranslation();
   const { can, me, companyId } = useAuth();
@@ -148,24 +164,60 @@ export function JournalPage() {
   const [statusFilter, setStatusFilter] = useState<JournalControllerListStatus | undefined>(
     () => (searchParams.get('status') === 'DRAFT' ? 'DRAFT' : undefined),
   );
-  const [typeFilter, setTypeFilter] = useState<JournalControllerListVoucherType | undefined>(undefined);
+  const [typeFilter, setTypeFilter] = useState<string | undefined>(undefined);
   const [screen, setScreen] = useState<'list' | 'entry'>('list');
   const [entryId, setEntryId] = useState<string | null>(null); // null → new entry
   const [reverseTarget, setReverseTarget] = useState<JournalEntry | null>(null);
-  // ADR-039: a posted manual entry opened in the entry form for a direct edit.
   const [amendTarget, setAmendTarget] = useState<JournalEntry | null>(null);
+  const [unpostTarget, setUnpostTarget] = useState<string | null>(null);
+  const [unpostReason, setUnpostReason] = useState('');
+  const [draftEditRequestedId, setDraftEditRequestedId] = useState<string | null>(null);
+  const draftEditStartedId = useRef<string | null>(null);
+  const draftRefreshStartedId = useRef<string | null>(null);
+  const [draftFreshReady, setDraftFreshReady] = useState(true);
   const editLock = useDocumentLock('JOURNAL_ENTRY', amendTarget?.id, !!amendTarget);
-  useEffect(() => {
-    if (editLock.state.status !== 'locked' || !amendTarget) return;
-    setEntryId(amendTarget.id);
-    setAmendTarget(null);
-  }, [amendTarget, editLock.state]);
   const [reverseDate, setReverseDate] = useState<Dayjs | null>(null);
   const [apiMessage, contextHolder] = message.useMessage();
+  useEffect(() => {
+    if (!amendTarget) return;
+    if (editLock.state.status === 'held') {
+      const id = amendTarget.id;
+      if (draftRefreshStartedId.current === id) return;
+      draftRefreshStartedId.current = id;
+      void journalControllerGet(id)
+        .then(({ data }) => {
+          if (draftRefreshStartedId.current !== id) return;
+          setAmendTarget(data);
+          setNewDate(dayjs(data.entryDate.slice(0, 10)));
+          setNewVoucherType(data.voucherType ?? 'JOURNAL');
+          setNewVoucherKindId(data.voucherKind?.id ?? null);
+          setNewDescription(data.description ?? '');
+          setLines(
+            data.lines.map((line, index) => ({
+              key: index + 1,
+              accountId: line.accountId,
+              debit: line.debit,
+              credit: line.credit,
+              description: line.description ?? undefined,
+              partyId: line.partyId ?? undefined,
+              partyType: line.partyType ?? undefined,
+              costCenterId: line.costCenterId ?? undefined,
+            })),
+          );
+          setDraftFreshReady(true);
+        })
+        .catch(() => apiMessage.error(t('errors.INTERNAL')));
+      return;
+    }
+    if (editLock.state.status !== 'locked') return;
+    setEntryId(amendTarget.id);
+    setAmendTarget(null);
+  }, [amendTarget, apiMessage, editLock.state, t]);
 
   // ---- new-entry form state ----
   const [newDate, setNewDate] = useState<Dayjs>(dayjs());
   const [newVoucherType, setNewVoucherType] = useState<VoucherType>('JOURNAL');
+  const [newVoucherKindId, setNewVoucherKindId] = useState<string | null>(null);
   const [newDescription, setNewDescription] = useState('');
   const [lines, setLines] = useState<JournalLineDraft[]>([emptyLine(1), emptyLine(2)]);
   const [restoredAccountLabels, setRestoredAccountLabels] = useState<Record<string, string>>({});
@@ -184,11 +236,15 @@ export function JournalPage() {
   // Server-paged (ADR-022): search (entry number, description), filters, sort and page go to the API.
   const list = usePagedQuery<
     JournalEntryListItemDto,
-    { status?: JournalControllerListStatus; voucherType?: JournalControllerListVoucherType },
+    { status?: JournalControllerListStatus; voucherType?: JournalControllerListVoucherType; voucherKindId?: string },
     JournalControllerListSort
   >({
     key: ['journal-entries', 'list'],
-    filters: { status: statusFilter, voucherType: typeFilter },
+    filters: {
+      status: statusFilter,
+      voucherType: typeFilter && !typeFilter.startsWith('KIND:') ? typeFilter as JournalControllerListVoucherType : undefined,
+      voucherKindId: typeFilter?.startsWith('KIND:') ? typeFilter.slice(5) : undefined,
+    },
     defaultSort: '-entryDate',
     fetch: (params, signal) => journalControllerList(params, { signal }).then((r) => r.data),
     enabled: screen === 'list',
@@ -196,6 +252,14 @@ export function JournalPage() {
   });
 
   const accountsQuery = useAccounts();
+  const voucherKindsQuery = useQuery({
+    queryKey: ['journal-voucher-kinds'],
+    queryFn: ({ signal }) => journalControllerListVoucherKinds({ signal }).then((res) => res.data),
+    staleTime: PICKER_FRESH_MS,
+  });
+  const voucherKinds = voucherKindsQuery.data ?? [];
+  const customVoucherKinds = voucherKinds.filter((kind) => !kind.isSystem && kind.id);
+  const activeVoucherKinds = voucherKinds.filter((kind) => kind.isActive && !kind.isSystem && kind.id);
   const { data: accounts } = accountsQuery;
   const centres = useCostCenters();
 
@@ -241,6 +305,7 @@ export function JournalPage() {
   const initialEntryDraft = useRef<JournalEntryDraft>({
     entryDate: newDate.format('YYYY-MM-DD'),
     voucherType: 'JOURNAL',
+    voucherKindId: null,
     description: '',
     lines: [emptyLine(1), emptyLine(2)],
     accountLabels: {},
@@ -249,6 +314,7 @@ export function JournalPage() {
   const entryDraftValue: JournalEntryDraft = {
     entryDate: newDate.format('YYYY-MM-DD'),
     voucherType: newVoucherType,
+    voucherKindId: newVoucherKindId,
     description: newDescription,
     lines,
     accountLabels: Object.fromEntries(
@@ -287,6 +353,7 @@ export function JournalPage() {
     onRestore: (draft) => {
       setNewDate(dayjs(draft.entryDate));
       setNewVoucherType(draft.voucherType);
+      setNewVoucherKindId(draft.voucherKindId ?? null);
       setNewDescription(draft.description);
       setLines(draft.lines);
       setRestoredAccountLabels(draft.accountLabels);
@@ -302,21 +369,19 @@ export function JournalPage() {
   // the party checks): say which one. `rowOf` maps it to the row on screen.
   const errorText = (err: unknown, rowOf?: (line: number) => number | undefined): string => {
     if (!(err instanceof ApiError)) return t('errors.INTERNAL');
-    const text = t(`errors.${err.code}`, {
-      userName: String(err.details?.userName ?? ''),
-      defaultValue: err.message,
-    });
+    const text = apiErrorText(t, err);
     const line = err.details?.line;
     return typeof line === 'number' ? t('journal.lineError', { line: rowOf?.(line) ?? line, error: text }) : text;
   };
-  const onError = (err: unknown) => apiMessage.error(errorText(err));
+  const onError = (err: unknown) => void apiMessage.error(errorText(err));
 
-  const openNew = (voucherType: VoucherType = 'JOURNAL') => {
+  const openNew = (voucherType: VoucherType = 'JOURNAL', voucherKindId: string | null = null) => {
     const date = dayjs();
     const initialLines = [emptyLine(1), emptyLine(2)];
     initialEntryDraft.current = {
       entryDate: date.format('YYYY-MM-DD'),
       voucherType,
+      voucherKindId,
       description: '',
       lines: initialLines,
       accountLabels: {},
@@ -324,8 +389,12 @@ export function JournalPage() {
     };
     setEntryId(null);
     setAmendTarget(null);
+    setDraftEditRequestedId(null);
+    draftEditStartedId.current = null;
+    draftRefreshStartedId.current = null;
     setNewDate(date);
     setNewVoucherType(voucherType);
+    setNewVoucherKindId(voucherKindId);
     setNewDescription('');
     setLines(initialLines);
     setRestoredAccountLabels({});
@@ -338,6 +407,16 @@ export function JournalPage() {
   useNewFromUrl(() => openNew('JOURNAL'));
 
   const openEntry = (id: string) => {
+    setDraftEditRequestedId(null);
+    draftEditStartedId.current = null;
+    draftRefreshStartedId.current = null;
+    setEntryId(id);
+    setScreen('entry');
+  };
+
+  const requestDraftEdit = (id: string) => {
+    draftEditStartedId.current = null;
+    setDraftEditRequestedId(id);
     setEntryId(id);
     setScreen('entry');
   };
@@ -346,13 +425,19 @@ export function JournalPage() {
     setScreen('list');
     setEntryId(null);
     setAmendTarget(null);
+    setDraftEditRequestedId(null);
+    draftEditStartedId.current = null;
+    draftRefreshStartedId.current = null;
   };
 
-  const startAmend = (e: JournalEntry) => {
+  const startAmend = useCallback((e: JournalEntry) => {
     setAmendTarget(e);
+    draftRefreshStartedId.current = null;
+    setDraftFreshReady(false);
     // The API's date is midnight UTC: take the calendar day, not the local instant.
     setNewDate(dayjs(e.entryDate.slice(0, 10)));
     setNewVoucherType(e.voucherType ?? 'JOURNAL');
+    setNewVoucherKindId(e.voucherKind?.id ?? null);
     setNewDescription(e.description ?? '');
     setLines(
       e.lines.map((l, i) => ({
@@ -369,8 +454,22 @@ export function JournalPage() {
     setMissingParty(null);
     setMissingCentre(null);
     setEntryId(null);
+    setScreen('entry');
     setGridFocus((g) => g + 1);
-  };
+  }, []);
+
+  useEffect(() => {
+    if (
+      !draftEditRequestedId ||
+      detail?.id !== draftEditRequestedId ||
+      draftEditStartedId.current === draftEditRequestedId
+    ) {
+      return;
+    }
+    draftEditStartedId.current = draftEditRequestedId;
+    setDraftEditRequestedId(null);
+    startAmend(detail);
+  }, [detail, draftEditRequestedId, startAmend]);
 
   const sentLines = () =>
     filledLines(lines).map((l) => ({
@@ -388,6 +487,7 @@ export function JournalPage() {
         entryDate: newDate.format('YYYY-MM-DD'),
         description: newDescription || undefined,
         voucherType: newVoucherType,
+        voucherKindId: newVoucherKindId,
         lines: sentLines(),
       }),
     onSuccess: (res) => {
@@ -398,7 +498,7 @@ export function JournalPage() {
     },
     // The API counts only the rows sent (those with an account); name the row on screen.
     onError: (err) =>
-      apiMessage.error(
+      void apiMessage.error(
         errorText(err, (line) => {
           const sent = filledLines(lines)[line - 1];
           return sent ? lines.indexOf(sent) + 1 : undefined;
@@ -406,19 +506,23 @@ export function JournalPage() {
       ),
   });
 
-  const amendEntry = useMutation({
+  const updateDraft = useMutation({
     mutationFn: (id: string) =>
-      journalControllerAmend(
+      journalControllerUpdateDraft(
         id,
         {
           entryDate: newDate.format('YYYY-MM-DD'),
           description: newDescription || undefined,
+          voucherType: newVoucherType,
+          ...(newVoucherKindId !== (amendTarget?.voucherKind?.id ?? null)
+            ? { voucherKindId: newVoucherKindId }
+            : {}),
           lines: sentLines(),
         },
-        { headers: { ...idemHeaders(), ...editLock.headers } },
+        { headers: editLock.headers },
       ),
     onSuccess: (res) => {
-      apiMessage.success(t('journal.amended'));
+      apiMessage.success(t('common.saved'));
       invalidate();
       setAmendTarget(null);
       setEntryId(res.data.id);
@@ -431,6 +535,47 @@ export function JournalPage() {
         }),
       ),
   });
+
+  const unpost = useMutation({
+    mutationFn: (request: { id: string; reason: string }) =>
+      journalControllerUnpost(request.id, { reason: request.reason }, { headers: idemHeaders() }),
+    onSuccess: (res) => {
+      apiMessage.success(t('journal.unposted'));
+      setUnpostTarget(null);
+      setUnpostReason('');
+      invalidate();
+      startAmend(res.data);
+    },
+    onError: (err) => void apiMessage.error(errorText(err)),
+  });
+
+  const unpostDialog = (
+    <Modal
+      open={unpostTarget !== null}
+      title={t('journal.unpostTitle')}
+      okText={t('journal.unpost')}
+      cancelText={t('common.cancel')}
+      confirmLoading={unpost.isPending}
+      okButtonProps={{ disabled: unpostReason.trim().length < 3 }}
+      onCancel={() => {
+        setUnpostTarget(null);
+        setUnpostReason('');
+      }}
+      onOk={() => {
+        if (unpostTarget && unpostReason.trim().length >= 3) {
+          unpost.mutate({ id: unpostTarget, reason: unpostReason.trim() });
+        }
+      }}
+    >
+      <Input.TextArea
+        autoSize={{ minRows: 3, maxRows: 6 }}
+        maxLength={500}
+        value={unpostReason}
+        onChange={(event) => setUnpostReason(event.target.value)}
+        placeholder={t('journal.unpostReason')}
+      />
+    </Modal>
+  );
 
   const saveNew = () => {
     // The check below is incomplete until the account mappings load (Ctrl+S too).
@@ -448,8 +593,11 @@ export function JournalPage() {
       apiMessage.error(lineProblemText(t, problem));
       return;
     }
-    if (amendTarget) amendEntry.mutate(amendTarget.id);
-    else createDraft.mutate();
+    if (amendTarget) {
+      updateDraft.mutate(amendTarget.id);
+    } else {
+      createDraft.mutate();
+    }
   };
 
   const postEntry = useMutation({
@@ -461,7 +609,7 @@ export function JournalPage() {
     },
     // A refused line of a saved draft can only be fixed by entering the entry again.
     onError: (err) =>
-      apiMessage.error(
+      void apiMessage.error(
         err instanceof ApiError && typeof err.details?.line === 'number'
           ? `${errorText(err)} ${t('journal.fixDraftHint')}`
           : errorText(err),
@@ -498,7 +646,7 @@ export function JournalPage() {
   const { modal } = App.useApp();
   const openDraft = screen === 'entry' && detail?.status === 'DRAFT' ? detail : null;
   useDocShortcuts({
-    onSave: screen === 'entry' && !entryId ? () => !createDraft.isPending && !amendEntry.isPending && saveNew() : undefined,
+    onSave: screen === 'entry' && !entryId ? () => !createDraft.isPending && !updateDraft.isPending && saveNew() : undefined,
     onPost: openDraft
       ? () => {
           if (postEntry.isPending || lockedByOther) return;
@@ -517,6 +665,7 @@ export function JournalPage() {
         <PageHeader title={t('journal.title')} />
         <Card>
         {contextHolder}
+        {unpostDialog}
         <ListToolbar
           search={list.search}
           onSearch={list.setSearch}
@@ -537,10 +686,18 @@ export function JournalPage() {
                   placeholder={t('journal.voucherType')}
                   value={typeFilter}
                   onChange={(v) => setTypeFilter(v)}
-                  options={VOUCHER_TYPES.map((vt) => ({
-                    value: vt,
-                    label: t(VOUCHER_TYPE_LABEL[vt]),
-                  }))}
+                  options={[
+                    ...VOUCHER_TYPES.map((vt) => ({
+                      value: vt,
+                      label: t(VOUCHER_TYPE_LABEL[vt]),
+                    })),
+                    ...customVoucherKinds.map((kind) => ({
+                      value: `KIND:${kind.id!}`,
+                      label: kind.isActive
+                        ? displayName(kind)
+                        : `${displayName(kind)} (${t('journal.voucherKinds.inactive')})`,
+                    })),
+                  ]}
                 />
             </>
           }
@@ -551,11 +708,23 @@ export function JournalPage() {
                 icon={<PlusOutlined />}
                 onClick={() => openNew()}
                 menu={{
-                  items: VOUCHER_TYPES.map((vt) => ({
-                    key: vt,
-                    label: t(VOUCHER_TYPE_LABEL[vt]),
-                  })),
-                  onClick: ({ key }) => openNew(key as VoucherType),
+                  items: [
+                    ...VOUCHER_TYPES.map((vt) => ({
+                      key: vt,
+                      label: t(VOUCHER_TYPE_LABEL[vt]),
+                    })),
+                    ...activeVoucherKinds.map((kind) => ({
+                      key: `KIND:${kind.id!}`,
+                      label: displayName(kind),
+                    })),
+                  ],
+                  onClick: ({ key }) => {
+                    const value = String(key);
+                    openNew(
+                      value.startsWith('KIND:') ? 'JOURNAL' : value as VoucherType,
+                      value.startsWith('KIND:') ? value.slice(5) : null,
+                    );
+                  },
                 }}
               >
                 {t('journal.newEntry')}
@@ -598,10 +767,13 @@ export function JournalPage() {
               ) : (
                 <Tag color="green">{t('journal.postedStatus')}</Tag>
               ),
-            meta: (entry) => [<span>{t(VOUCHER_TYPE_LABEL[entry.voucherType])}</span>],
+            meta: (entry) => [<EntryVoucherTag entry={entry} />],
             actions: (entry) =>
               entry.status === 'DRAFT' ? (
                 <Space>
+                  {can(PERMISSIONS.JOURNAL_MANAGE) && can(PERMISSIONS.JOURNAL_POST) && (
+                    <EditRowButton onClick={() => requestDraftEdit(entry.id)} />
+                  )}
                   <Popconfirm title={t('journal.confirmPost')} onConfirm={() => postEntry.mutate(entry.id)}>
                     <Button size="small" type="primary">
                       {t('journal.post')}
@@ -630,7 +802,7 @@ export function JournalPage() {
               title: t('journal.voucherType'),
               dataIndex: 'voucherType',
               width: 110,
-              render: (v: VoucherType | undefined) => <VoucherTag type={v} />,
+              render: (_v: VoucherType | undefined, entry: JournalEntryListItemDto) => <EntryVoucherTag entry={entry} />,
             },
             {
               title: t('journal.date'),
@@ -675,6 +847,9 @@ export function JournalPage() {
                 <Space onClick={(ev) => ev.stopPropagation()}>
                   {e.status === 'DRAFT' && (
                     <>
+                      {can(PERMISSIONS.JOURNAL_MANAGE) && can(PERMISSIONS.JOURNAL_POST) && (
+                        <EditRowButton onClick={() => requestDraftEdit(e.id)} />
+                      )}
                       <Popconfirm
                         title={t('journal.confirmPost')}
                         onConfirm={() => postEntry.mutate(e.id)}
@@ -693,6 +868,15 @@ export function JournalPage() {
                       </Popconfirm>
                     </>
                   )}
+                  {e.status === 'POSTED' &&
+                    e.sourceType === 'MANUAL_JOURNAL' &&
+                    !e.reversals?.length &&
+                    !e.reversalOfId &&
+                    can(PERMISSIONS.JOURNAL_UNPOST) && (
+                      <Button size="small" onClick={() => setUnpostTarget(e.id)}>
+                        {t('journal.unpost')}
+                      </Button>
+                    )}
                 </Space>
               ),
             },
@@ -722,10 +906,11 @@ export function JournalPage() {
       {entryId && !amendTarget && (
         <DocumentLockBanner docType="JOURNAL_ENTRY" id={entryId} query={lockStatus} />
       )}
-      <DocLayout
-        title={
+        {unpostDialog}
+        <DocLayout
+          title={
           amendTarget
-            ? t('journal.amendTitle')
+            ? t('common.edit')
             : isNew
               ? t('journal.newEntry')
               : t(VOUCHER_TYPE_LABEL[entry?.voucherType ?? 'JOURNAL'])
@@ -738,16 +923,17 @@ export function JournalPage() {
             <Button
               type="primary"
               icon={<SaveOutlined />}
-              loading={createDraft.isPending || amendEntry.isPending}
+              loading={createDraft.isPending || updateDraft.isPending}
               disabled={
                 !partyRules.ready ||
+                (amendTarget !== null && !draftFreshReady) ||
                 (amendTarget !== null &&
                   editLock.state.status !== 'held' &&
                   editLock.state.status !== 'reconnecting')
               }
               onClick={saveNew}
             >
-              {amendTarget ? t('journal.saveAmend') : t('journal.saveDraft')}
+              {t('journal.saveDraft')}
               <span className="doc-kbd">Ctrl+S</span>
             </Button>
           ) : (
@@ -755,6 +941,19 @@ export function JournalPage() {
               <>
                 {entry.status === 'DRAFT' && (
                   <>
+                    {can(PERMISSIONS.JOURNAL_MANAGE) && can(PERMISSIONS.JOURNAL_POST) && (
+                      <Tooltip title={lockActionTooltip}>
+                        <span>
+                          <Button
+                            icon={<EditOutlined />}
+                            disabled={lockedByOther}
+                            onClick={() => startAmend(entry)}
+                          >
+                            {t('common.edit')}
+                          </Button>
+                        </span>
+                      </Tooltip>
+                    )}
                     <Tooltip title={lockActionTooltip}>
                       <span>
                         <Popconfirm
@@ -784,11 +983,17 @@ export function JournalPage() {
                     </Tooltip>
                   </>
                 )}
-                {entry.status === 'POSTED' && !entry.reversals?.length && !entry.reversalOf && entry.sourceType === 'MANUAL_JOURNAL' && (
+                {entry.status === 'POSTED' &&
+                  !entry.reversals?.length &&
+                  !entry.reversalOf &&
+                  !entry.isClosing &&
+                  !entry.isOpening &&
+                  entry.sourceType === 'MANUAL_JOURNAL' &&
+                  can(PERMISSIONS.JOURNAL_UNPOST) && (
                   <Tooltip title={lockActionTooltip}>
                     <span>
-                      <Button icon={<EditOutlined />} disabled={lockedByOther} onClick={() => startAmend(entry)}>
-                        {t('journal.amend')}
+                      <Button disabled={lockedByOther} onClick={() => setUnpostTarget(entry.id)}>
+                        {t('journal.unpost')}
                       </Button>
                     </span>
                   </Tooltip>
@@ -827,13 +1032,29 @@ export function JournalPage() {
               onKeyDown={enterTo(() => focusNamedField('date'))}
             >
               <GridSelect
-                value={newVoucherType}
-                onChange={setNewVoucherType}
-                disabled={!!amendTarget}
-                options={VOUCHER_TYPES.map((vt) => ({
-                  value: vt,
-                  label: t(VOUCHER_TYPE_LABEL[vt]),
-                }))}
+                value={newVoucherKindId ? `KIND:${newVoucherKindId}` : newVoucherType}
+                onChange={(value) => {
+                  if (String(value).startsWith('KIND:')) {
+                    setNewVoucherKindId(String(value).slice(5));
+                    setNewVoucherType('JOURNAL');
+                  } else {
+                    setNewVoucherKindId(null);
+                    setNewVoucherType(value as VoucherType);
+                  }
+                }}
+                options={[
+                  ...VOUCHER_TYPES.map((vt) => ({
+                    value: vt,
+                    label: t(VOUCHER_TYPE_LABEL[vt]),
+                  })),
+                  ...voucherKinds
+                    .filter((kind) => !kind.isSystem && kind.id && (kind.isActive || kind.id === newVoucherKindId))
+                    .map((kind) => ({
+                      value: `KIND:${kind.id!}`,
+                      label: displayName(kind),
+                      disabled: !kind.isActive,
+                    })),
+                ]}
               />
             </DocField>
             <DocField
@@ -860,7 +1081,7 @@ export function JournalPage() {
         ) : (
           <DocFields>
             <DocField label={t('journal.voucherType')}>
-              <DocValue>{entry ? <VoucherTag type={entry.voucherType} /> : '—'}</DocValue>
+              <DocValue>{entry ? <EntryVoucherTag entry={entry} /> : '—'}</DocValue>
             </DocField>
             <DocField label={t('journal.date')}>
               <DocValue>{entry ? formatDate(entry.entryDate) : '—'}</DocValue>

@@ -2,14 +2,15 @@ import { EditOutlined } from '@ant-design/icons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Form, Input, InputNumber, message, Tooltip } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ApiError, treasuryControllerAmendPayment, treasuryControllerAmendReceipt } from '@erp/api-client';
+import { treasuryControllerUpdatePayment, treasuryControllerUpdateReceipt } from '@erp/api-client';
 import { DatePicker } from '../../components/DatePicker';
 import { EnterNav } from '../../components/EnterNav';
 import { FormDialog, FormSection } from '../../components/FormDialog';
 import { useDocumentLock } from '../../hooks/useDocumentLock';
 import { idemHeaders } from '../../idempotency';
+import { apiErrorText } from '../../api/errors';
 
 export interface AmendableVoucher {
   id: string;
@@ -17,16 +18,20 @@ export interface AmendableVoucher {
   amount: string;
   referenceNo?: string | null;
   description?: string | null;
+  cashAccountId?: string;
+  expenseAccountId?: string;
+  costCenterId?: string | null;
 }
 
-/** ADR-039: edits a posted receipt or payment in place (date, amount, reference, description). */
-export function AmendVoucherButton({
+/** Edits an unposted receipt or payment draft. */
+export function DraftVoucherButton({
   kind,
   voucher,
   onDone,
   onDialogOpenChange,
   disabled = false,
   disabledTooltip,
+  autoStart = false,
 }: {
   kind: 'receipt' | 'payment';
   voucher: AmendableVoucher;
@@ -34,6 +39,7 @@ export function AmendVoucherButton({
   onDialogOpenChange?: (open: boolean) => void;
   disabled?: boolean;
   disabledTooltip?: string;
+  autoStart?: boolean;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -43,6 +49,7 @@ export function AmendVoucherButton({
   const [amount, setAmount] = useState<string | null>(null);
   const [referenceNo, setReferenceNo] = useState('');
   const [description, setDescription] = useState('');
+  const autoStartedFor = useRef<string | null>(null);
   const docType = kind === 'receipt' ? 'RECEIPT' : 'PAYMENT';
   const lock = useDocumentLock(docType, voucher.id, open);
   useEffect(() => {
@@ -60,10 +67,19 @@ export function AmendVoucherButton({
     setDescription(voucher.description ?? '');
     setOpen(true);
   };
+  useEffect(() => {
+    if (!autoStart) {
+      autoStartedFor.current = null;
+      return;
+    }
+    if (autoStartedFor.current === voucher.id) return;
+    autoStartedFor.current = voucher.id;
+    start();
+  }, [autoStart, start, voucher.id]);
 
-  const amend = useMutation({
+  const update = useMutation({
     mutationFn: async () => {
-      const fn = kind === 'receipt' ? treasuryControllerAmendReceipt : treasuryControllerAmendPayment;
+      const fn = kind === 'receipt' ? treasuryControllerUpdateReceipt : treasuryControllerUpdatePayment;
       const res = await fn(
         voucher.id,
         {
@@ -77,18 +93,13 @@ export function AmendVoucherButton({
       return res.data;
     },
     onSuccess: () => {
-      api.success(t('treasury.amended'));
+      api.success(t('treasury.updated'));
       setOpen(false);
       onDone();
     },
     onError: (err) =>
-      api.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, {
-              userName: String(err.details?.userName ?? ''),
-              defaultValue: err.message,
-            })
-          : t('errors.INTERNAL'),
+      void api.error(
+        apiErrorText(t, err),
       ),
   });
 
@@ -98,7 +109,7 @@ export function AmendVoucherButton({
       api.error(t('treasury.amendRequired'));
       return;
     }
-    amend.mutate();
+    update.mutate();
   };
 
   return (
@@ -107,16 +118,16 @@ export function AmendVoucherButton({
       <Tooltip title={disabledTooltip}>
         <span>
           <Button icon={<EditOutlined />} onClick={start} disabled={disabled}>
-            {t('journal.amend')}
+            {t('common.edit')}
           </Button>
         </span>
       </Tooltip>
       <FormDialog
         open={open}
-        title={t('treasury.amendTitle')}
+        title={t('treasury.editDraftTitle')}
         onCancel={() => setOpen(false)}
         onSave={save}
-        saving={amend.isPending || lock.state.status === 'acquiring'}
+        saving={update.isPending || lock.state.status === 'acquiring'}
         destroyOnHidden
       >
         {lock.state.status !== 'held' &&
@@ -136,7 +147,7 @@ export function AmendVoucherButton({
             {lock.state.status === 'lost' && (
               <Alert type="error" showIcon message={t('common.documentLockLost')} />
             )}
-            <FormSection title={t('treasury.amendTitle')} icon={<EditOutlined />}>
+            <FormSection title={t('treasury.editDraftTitle')} icon={<EditOutlined />}>
               <Form.Item label={t('treasury.date')} required>
                 <DatePicker value={date} onChange={(d) => setDate(d)} />
               </Form.Item>

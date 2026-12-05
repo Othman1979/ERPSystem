@@ -1,8 +1,7 @@
-# ADR-039: Phase 24 — direct edit of posted entries and vouchers before year close
+# ADR-039: Phase 24 — direct edit of posted entries and vouchers before year close (superseded)
 
-- **Status:** accepted (owner decision 2026-11-20: "direct edit without reversal", over the proposed
-  reverse-and-repost and unpost-to-draft options)
-- **Supersedes:** BUILD_PLAN §19 rule 4 and the CLAUDE.md rule "no update on POSTED", for the documents below only.
+- **Status:** superseded by [ADR-054](ADR-054-unpost.md) (owner decision 2026-12-04).
+- **Historical decision:** accepted 2026-11-20 in favor of direct edit without reversal.
 
 ## Context
 

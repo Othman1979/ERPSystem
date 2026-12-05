@@ -1,6 +1,6 @@
 import { Controller, Get, Param, Query } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { RequireAllBranches, RequirePermission } from '../../common/decorators/auth.decorators.js';
+import { RequireAllBranches, RequirePermission, RequiresModule } from '../../common/decorators/auth.decorators.js';
 import { ApiFileResponse, ApiKeysetResponse } from '../../common/openapi/responses.js';
 import { ParseIdPipe } from '../../common/pipes/parse-id.pipe.js';
 import { PERMISSIONS } from '../../common/permissions/permissions.js';
@@ -26,6 +26,7 @@ import { itemBalancesTable, itemLedgerTable, stockBalancesTable, stockValuationT
 
 @ApiTags('stock-reports')
 @Controller('stock')
+@RequiresModule('INVENTORY')
 export class StockReportsController {
   constructor(
     private readonly reports: StockReportsService,

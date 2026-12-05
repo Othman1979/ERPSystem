@@ -8,7 +8,6 @@ import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import {
-  ApiError,
   branchesControllerList,
   companyControllerCompleteOnboarding,
   fiscalControllerCreateYear,
@@ -26,6 +25,8 @@ import { tableLocale } from '../components/QueryState';
 import { codeAndName, displayName } from '../i18n/displayName';
 import { useAccounts } from '../hooks/useAccounts';
 import { EnterNav } from '../components/EnterNav';
+import { useAuth } from '../auth/AuthContext';
+import { apiErrorText } from '../api/errors';
 
 type TaxCategory = TaxCategoryDto;
 
@@ -47,13 +48,15 @@ function Done({ children }: { children: ReactNode }) {
 export function SetupWizardPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { hasModule } = useAuth();
+  const inventoryEnabled = hasModule('INVENTORY');
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const company = useCompany();
   const [step, setStep] = useState(0);
 
   const onError = (err: unknown) =>
-    message.error(err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'));
+    void message.error(apiErrorText(t, err));
 
   const years = useQuery({
     queryKey: ['fiscal-years'],
@@ -71,6 +74,7 @@ export function SetupWizardPage() {
   const warehouses = useQuery({
     queryKey: ['warehouses'],
     queryFn: ({ signal }) => warehousesControllerList({ signal }).then((r) => r.data),
+    enabled: inventoryEnabled,
   });
   const cashBoxes = useQuery({
     queryKey: ['cash-boxes'],
@@ -129,7 +133,7 @@ export function SetupWizardPage() {
     openYears.length > 0,
     true,
     postable > 0,
-    (warehouses.data?.length ?? 0) > 0 && (cashBoxes.data?.length ?? 0) > 0,
+    (!inventoryEnabled || (warehouses.data?.length ?? 0) > 0) && (cashBoxes.data?.length ?? 0) > 0,
     true,
     true,
   ];
@@ -221,19 +225,21 @@ export function SetupWizardPage() {
     // 5. branch, warehouse, cash box
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Done>{t('setup.branchExists', { names: (branches.data ?? []).map((b) => codeAndName(b)).join('، ') })}</Done>
-      {(warehouses.data?.length ?? 0) > 0 ? (
-        <Done>{t('setup.warehouseExists', { names: (warehouses.data ?? []).map((w) => codeAndName(w)).join('، ') })}</Done>
-      ) : (
-        <EnterNav>
-          <Form form={warehouseForm} layout="inline" initialValues={{ nameAr: t('setup.mainWarehouse') }} onFinish={(v) => createWarehouse.mutate(v)}>
-            <Form.Item name="nameAr" label={t('setup.warehouseName')} rules={[{ required: true }]}>
-              <Input maxLength={191} />
-            </Form.Item>
-            <Button type="primary" htmlType="submit" loading={createWarehouse.isPending}>
-              {t('setup.createWarehouse')}
-            </Button>
-          </Form>
-        </EnterNav>
+      {inventoryEnabled && (
+        (warehouses.data?.length ?? 0) > 0 ? (
+          <Done>{t('setup.warehouseExists', { names: (warehouses.data ?? []).map((w) => codeAndName(w)).join('، ') })}</Done>
+        ) : (
+          <EnterNav>
+            <Form form={warehouseForm} layout="inline" initialValues={{ nameAr: t('setup.mainWarehouse') }} onFinish={(v) => createWarehouse.mutate(v)}>
+              <Form.Item name="nameAr" label={t('setup.warehouseName')} rules={[{ required: true }]}>
+                <Input maxLength={191} />
+              </Form.Item>
+              <Button type="primary" htmlType="submit" loading={createWarehouse.isPending}>
+                {t('setup.createWarehouse')}
+              </Button>
+            </Form>
+          </EnterNav>
+        )
       )}
       {(cashBoxes.data?.length ?? 0) > 0 ? (
         <Done>{t('setup.cashBoxExists', { names: (cashBoxes.data ?? []).map((c) => `${c.code} — ${c.name}`).join('، ') })}</Done>
@@ -273,7 +279,7 @@ export function SetupWizardPage() {
     t('setup.stepYear'),
     t('setup.stepTax'),
     t('setup.stepChart'),
-    t('setup.stepBranch'),
+    t(inventoryEnabled ? 'setup.stepBranch' : 'setup.stepBranchCashBox'),
     t('setup.stepUsers'),
     t('setup.stepOpening'),
   ];

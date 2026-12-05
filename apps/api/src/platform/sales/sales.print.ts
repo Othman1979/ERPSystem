@@ -71,8 +71,16 @@ interface InvoiceLike {
   netTotal: Dec;
   taxTotal: Dec;
   grandTotal: Dec;
+  taxTreatment?: 'STANDARD' | 'EXEMPT_ENTITY' | 'DEVELOPMENT_ZONE' | 'EXPORT';
   invoiceDiscountAmount?: Dec;
-  customer: { code: string; nameAr: string; nameEn: string | null; taxNumber: string | null; phone: string | null } | null;
+  customer: {
+    code: string;
+    nameAr: string;
+    nameEn: string | null;
+    taxNumber: string | null;
+    taxExemptionRef?: string | null;
+    phone: string | null;
+  } | null;
   warehouse: { nameAr: string; nameEn?: string | null } | null;
   lines: {
     lineNo: number;
@@ -95,12 +103,26 @@ export function salesInvoicePrint(inv: InvoiceLike, lang: Lang): DocumentPrint {
   const invoiceDiscountAmount = new Decimal(inv.invoiceDiscountAmount?.toString() ?? 0);
   const invoiceDiscountShare = inv.lines.reduce((s, l) => s.plus(l.invoiceDiscountShare?.toString() ?? 0), new Decimal(0));
   const lineDiscount = discount.minus(invoiceDiscountShare);
+  const treatmentLabel =
+    inv.taxTreatment === 'EXEMPT_ENTITY'
+      ? t(lang, 'جهة معفاة', 'Exempt entity')
+      : inv.taxTreatment === 'DEVELOPMENT_ZONE'
+        ? t(lang, 'منطقة تنموية', 'Development zone')
+        : inv.taxTreatment === 'EXPORT'
+          ? t(lang, 'تصدير', 'Export')
+          : null;
   return {
     title: t(lang, 'فاتورة مبيعات', 'Sales invoice'),
     docNo: inv.invoiceNo,
     status: inv.status,
     fields: [
       { label: t(lang, 'العميل', 'Customer'), value: inv.customer ? `${inv.customer.code} — ${name(lang, inv.customer)}` : null },
+      ...(treatmentLabel
+        ? [
+            { label: t(lang, 'المعاملة الضريبية', 'Tax treatment'), value: treatmentLabel },
+            { label: t(lang, 'مرجع الإعفاء', 'Exemption reference'), value: inv.customer?.taxExemptionRef ?? '—' },
+          ]
+        : []),
       { label: t(lang, 'تاريخ الفاتورة', 'Invoice date'), value: ymd(inv.invoiceDate) },
       { label: t(lang, 'الرقم الضريبي للعميل', 'Customer tax no.'), value: inv.customer?.taxNumber ?? '—' },
       { label: t(lang, 'نوع الدفع', 'Payment'), value: inv.paymentType === 'CASH' ? t(lang, 'نقدي', 'Cash') : t(lang, 'آجل', 'Credit') },

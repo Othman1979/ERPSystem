@@ -17,13 +17,12 @@ import {
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CompaniesTab } from './settings/CompaniesTab';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { CompanyProfileForm } from '../components/CompanyProfileForm';
 import { ActiveTag } from '../components/StatusTag';
 import { SalesSettingsForm } from '../components/SalesSettingsForm';
 import { DataExportCard } from '../components/DataExportCard';
 import {
-  ApiError,
   type CreateTaxCategoryDtoEinvoiceCode,
   type CreateUnitDto,
   type PaymentMethodDto,
@@ -47,8 +46,11 @@ import { Num } from '../components/Num';
 import { formatPercent } from '../format/number';
 import { EInvoiceSettingsTab } from './einvoice/EInvoiceSettingsTab';
 import { CostCentersTab } from './settings/CostCentersTab';
+import { JournalVoucherKindsTab } from './settings/JournalVoucherKindsTab';
+import { PriceListsTab } from './settings/PriceListsTab';
 import { useAuth } from '../auth/AuthContext';
 import { PERMISSIONS } from '../auth/permissions';
+import { apiErrorText } from '../api/errors';
 
 /** JoFotara tax category codes (0005 §6), from the generated enum. */
 type EInvoiceCode = CreateTaxCategoryDtoEinvoiceCode;
@@ -150,10 +152,8 @@ function LookupTable({ kind, title }: { kind: LookupKind; title: string }) {
   const { data, isLoading } = lookupQuery;
 
   const showError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
 
   const save = useMutation({
@@ -328,12 +328,27 @@ function LookupTable({ kind, title }: { kind: LookupKind; title: string }) {
 export function SettingsPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { can, me } = useAuth();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const activeTab =
+    location.pathname === '/settings/voucher-types' ? 'voucherKinds' : searchParams.get('tab') ?? 'company';
+  const { can, hasModule, me } = useAuth();
   return (
     <div>
       <PageHeader title={t('settings.title')} />
       <Card>
       <Tabs
+        activeKey={activeTab}
+        onChange={(key) =>
+          navigate(
+            key === 'voucherKinds'
+              ? '/settings/voucher-types'
+              : key === 'company'
+                ? '/settings'
+                : `/settings?tab=${key}`,
+            { replace: true },
+          )
+        }
         items={[
           {
             key: 'company',
@@ -364,6 +379,10 @@ export function SettingsPage() {
             children: <LookupTable kind="taxCategory" title={t('settings.taxCategories')} />,
           },
           { key: 'costCenters', label: t('costCenters.title'), children: <CostCentersTab /> },
+          ...(hasModule('TRADE')
+            ? [{ key: 'priceLists', label: t('settings.priceLists.title'), children: <PriceListsTab /> }]
+            : []),
+          { key: 'voucherKinds', label: t('nav.voucherTypes'), children: <JournalVoucherKindsTab /> },
           {
             key: 'payments',
             label: t('settings.paymentMethods'),

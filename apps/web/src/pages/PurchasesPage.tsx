@@ -19,7 +19,9 @@ import {
 } from 'antd';
 import { PartyFormDialog } from '../components/PartyFormDialog';
 import { ItemFormDialog } from '../components/ItemFormDialog';
+import { PurchasePriceHint, PurchasePriceHintsProvider } from '../components/PurchasePriceHints';
 import { DatePicker } from '../components/DatePicker';
+import { apiErrorText } from '../components/ExportButtons';
 import { useCompany } from '../components/CompanyProfileForm';
 import dayjs, { type Dayjs } from 'dayjs';
 import { formatDate } from '../format/date';
@@ -42,6 +44,7 @@ import {
 } from '../components/GridSelect';
 import { PageHeader } from '../components/PageHeader';
 import { ResponsiveTable } from '../components/ResponsiveTable';
+import { EditRowButton } from '../components/EditRowButton';
 import { tableLocale } from '../components/QueryState';
 import { DocField, DocFields, DocLayout, DocValue, useDocShortcuts } from '../components/DocLayout';
 import { ListToolbar } from '../components/ListToolbar';
@@ -58,7 +61,6 @@ import { useCostCenters } from '../hooks/useCostCenters';
 import { CostCenterLabel, CostCenterSelect } from '../components/CostCenterField';
 import { PrintPdfButton } from '../components/PrintPdfButton';
 import {
-  ApiError,
   catalogControllerListItems,
   warehousesControllerList,
   partiesControllerList,
@@ -74,6 +76,7 @@ import {
   purchasesControllerPostInvoice,
   purchasesControllerPostReturn,
   purchasesControllerUpdateInvoice,
+  purchasesControllerUpdateReturn,
   settingsControllerListTaxCategories,
   type ItemListItemDto,
   type PurchaseInvoiceDetailDto,
@@ -100,6 +103,7 @@ import { codeAndName, displayName } from '../i18n/displayName';
 import { amountCell, qtyCell, unitCostCell } from '../format/cells';
 import { dec, formatAmount } from '../format/number';
 import { invalidateStockDocument } from '../stockQueries';
+import { useSupplierTaxTreatment } from './purchases/useSupplierTaxTreatment';
 
 // ------------------------------------------------------------------ types
 
@@ -258,7 +262,7 @@ function PurchaseInvoicesTab() {
   const lockStatus = useDocumentLockStatus('PURCHASE_INVOICE', invoiceId, screen === 'view');
   const lockedByOther = !!lockStatus.data?.holder && !lockStatus.data.holder.mine;
   const lockActionTooltip = lockedByOther ? t('common.documentLockActionDisabled') : undefined;
-  const { me: currentUser, companyId } = useAuth();
+  const { can, me: currentUser, companyId } = useAuth();
   const lockHeaders = documentLockHeaders();
   useEffect(() => {
     if (screen !== 'view' || !invoiceId || detailLoading || !detail || detail.status === 'DRAFT') return;
@@ -277,15 +281,7 @@ function PurchaseInvoicesTab() {
   }, [companyId, currentUser?.currentTenant?.tenantId, currentUser?.user.id, detail, detailLoading, invoiceId, screen]);
 
   const invalidate = () => invalidateStockDocument(queryClient, 'purchaseInvoice');
-  const onError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, {
-            userName: String(err.details?.userName ?? ''),
-            defaultValue: err.message,
-          })
-        : t('errors.INTERNAL'),
-    );
+  const onError = (err: unknown) => void apiMessage.error(apiErrorText(t, err));
 
   const post = useMutation({
     mutationFn: (id: string) =>
@@ -370,10 +366,32 @@ function PurchaseInvoicesTab() {
         <Tag color={v === 'POSTED' ? 'green' : 'default'}>{t(`common.${v === 'POSTED' ? 'posted' : 'draft'}`)}</Tag>
       ),
     },
+    {
+      title: t('common.actions'),
+      key: 'actions',
+      width: 72,
+      render: (_: unknown, invoice: PurchaseInvoiceListItemDto) => (
+        <span onClick={(e) => e.stopPropagation()}>
+          {invoice.status === 'DRAFT' && !invoice.purchaseOrderId && can(PERMISSIONS.PURCHASE_MANAGE) && (
+            <EditRowButton
+              onClick={() => {
+                setInvoiceId(invoice.id);
+                setScreen('form');
+              }}
+            />
+          )}
+        </span>
+      ),
+    },
   ];
 
   if (screen === 'form') {
+    if (invoiceId && (detailLoading || !detail)) {
+      return <div className="doc-section" role="status">{t('common.loading')}</div>;
+    }
     return (
+      <>
+        {contextHolder}
       <PurchaseInvoiceForm
         lookups={lookups}
         invoice={invoiceId ? detail : undefined}
@@ -390,12 +408,14 @@ function PurchaseInvoicesTab() {
           setScreen('view');
         }}
       />
+      </>
     );
   }
 
   if (screen === 'view' && invoiceId) {
     return (
       <div>
+        {contextHolder}
         <DocumentLockBanner docType="PURCHASE_INVOICE" id={invoiceId} query={lockStatus} />
         <PurchaseInvoiceView
           invoice={detail}
@@ -496,6 +516,15 @@ function PurchaseInvoicesTab() {
             <span>{t(`purchases.${invoice.paymentType}`)}</span>,
             <span>{t('purchases.paid')}: {amountCell(invoice.paidAmount)}</span>,
           ],
+          actions: (invoice) =>
+            invoice.status === 'DRAFT' && can(PERMISSIONS.PURCHASE_MANAGE) ? (
+              <EditRowButton
+                onClick={() => {
+                  setInvoiceId(invoice.id);
+                  setScreen('form');
+                }}
+              />
+            ) : null,
         }}
       />
     </div>
@@ -551,6 +580,7 @@ function PurchaseInvoiceForm({
     invoice?.dueDate ? dayjs(invoice.dueDate) : null,
   );
   const [supplierId, setSupplierId] = useState<string | undefined>(invoice?.supplierId);
+  const supplierTaxTreatment = useSupplierTaxTreatment(supplierId);
   const [warehouseId, setWarehouseId] = useState<string | undefined>(invoice?.warehouseId ?? undefined);
   const formDefaults = purchaseInvoiceFormDefaults(invoice);
   const [paymentType, setPaymentType] = useState<'CASH' | 'CREDIT'>(formDefaults.paymentType);
@@ -568,6 +598,7 @@ function PurchaseInvoiceForm({
       return invoice.lines.map((l, i) => ({
         key: i + 1,
         itemId: l.itemId,
+        itemUnitId: l.itemUnitId ?? undefined,
         qty: l.qtyBase,
         price: l.unitCost,
         discountPct: l.discountPct,
@@ -741,13 +772,8 @@ function PurchaseInvoiceForm({
       onSaved(res.data.id);
     },
     onError: (err) =>
-      apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, {
-              userName: String(err.details?.userName ?? ''),
-              defaultValue: err.message,
-            })
-          : t('errors.INTERNAL'),
+      void apiMessage.error(
+        apiErrorText(t, err),
       ),
   });
 
@@ -948,20 +974,35 @@ function PurchaseInvoiceForm({
         )}
       </DocFields>
 
-      <InvoiceLinesGrid
-        lines={lines}
-        onChange={setLines}
-        itemOptions={itemOptions}
-        onItemSearch={items.onSearch}
-        onItemOpen={items.onOpen}
-        onCreateItem={
-          can(PERMISSIONS.ITEM_MANAGE) && invoice?.consignmentSettlement !== true
-            ? (lineKey, row, typedText) => setQuickCreate({ kind: 'item', lineKey, row, typedText })
-            : undefined
-        }
-        priceLabel={t(invoice?.consignmentSettlement ? 'consignment.supplierPrice' : 'purchases.unitCost')}
-        lockedItems={invoice?.consignmentSettlement === true}
-      />
+      {supplierTaxTreatment && supplierTaxTreatment !== 'STANDARD' && (
+        <Alert
+          type="info"
+          showIcon
+          message={t('sales.supplierTaxTreatmentZeroRated', {
+            treatment: t(`parties.supplierTaxTreatment_${supplierTaxTreatment}`),
+          })}
+        />
+      )}
+      <PurchasePriceHintsProvider lines={lines} supplierId={supplierId} warehouseId={warehouseId}>
+        <InvoiceLinesGrid
+          lines={lines}
+          onChange={setLines}
+          itemOptions={itemOptions}
+          onItemSearch={items.onSearch}
+          onItemOpen={items.onOpen}
+          onCreateItem={
+            can(PERMISSIONS.ITEM_MANAGE) && invoice?.consignmentSettlement !== true
+              ? (lineKey, row, typedText) => setQuickCreate({ kind: 'item', lineKey, row, typedText })
+              : undefined
+          }
+          priceLabel={t(invoice?.consignmentSettlement ? 'consignment.supplierPrice' : 'purchases.unitCost')}
+          lockedItems={invoice?.consignmentSettlement === true}
+          zeroRated={supplierTaxTreatment !== undefined && supplierTaxTreatment !== 'STANDARD'}
+          renderAfterLine={(line) => (
+            <PurchasePriceHint itemId={line.itemId} itemUnitId={line.itemUnitId} supplierId={supplierId} warehouseId={warehouseId} />
+          )}
+        />
+      </PurchasePriceHintsProvider>
       <PartyFormDialog
         open={quickCreate?.kind === 'party'}
         initialValues={quickCreate?.kind === 'party' ? { nameAr: quickCreate.typedText, partyType: 'SUPPLIER' } : undefined}
@@ -1071,8 +1112,8 @@ function PurchaseInvoiceView({
       void invalidateProcurement(queryClient);
     },
     onError: (err) =>
-      apiMessage.error(
-        err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'),
+      void apiMessage.error(
+        apiErrorText(t, err),
       ),
   });
   // Ctrl+Enter posts a draft, behind the same confirmation as the button.
@@ -1263,9 +1304,11 @@ function PurchaseInvoiceView({
 function PurchaseReturnsTab() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const { can } = useAuth();
   const [statusFilter, setStatusFilter] = useState<PurchasesControllerListReturnsStatus | undefined>(undefined);
   const [modalOpen, setModalOpen] = useState(false);
   const [viewId, setViewId] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
   const costCenters = useCostCenters();
   const [apiMessage, contextHolder] = message.useMessage();
 
@@ -1288,14 +1331,31 @@ function PurchaseReturnsTab() {
       purchasesControllerGetReturn(viewId!, { signal }).then((r) => r.data),
     enabled: !!viewId,
   });
+  const editQuery = useQuery({
+    queryKey: ['purchase-return', editId],
+    queryFn: ({ signal }) => purchasesControllerGetReturn(editId!, { signal }).then((r) => r.data),
+    enabled: !!editId,
+    refetchOnWindowFocus: false,
+    staleTime: Infinity,
+  });
 
   const invalidate = () => invalidateStockDocument(queryClient, 'purchaseReturn');
   const onError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
+  const openForEdit = async (id: string) => {
+    try {
+      await queryClient.fetchQuery({
+        queryKey: ['purchase-return', id],
+        queryFn: ({ signal }) => purchasesControllerGetReturn(id, { signal }).then((r) => r.data),
+        staleTime: 0,
+      });
+      setEditId(id);
+    } catch (err) {
+      onError(err);
+    }
+  };
 
   const post = useMutation({
     mutationFn: (id: string) => purchasesControllerPostReturn(id, { headers: idemHeaders() }),
@@ -1374,6 +1434,9 @@ function PurchaseReturnsTab() {
       render: (_: unknown, r: PurchaseReturnListItemDto) => (
         <Space>
           <Button size="small" onClick={() => setViewId(r.id)}>{t('common.view')}</Button>
+          {r.status === 'DRAFT' && can(PERMISSIONS.PURCHASE_RETURN) && (
+            <EditRowButton onClick={() => void openForEdit(r.id)} />
+          )}
           {r.status === 'DRAFT' && (
             <>
               <Popconfirm title={t('common.confirmPost')} onConfirm={() => post.mutate(r.id)}>
@@ -1396,10 +1459,30 @@ function PurchaseReturnsTab() {
   // A new return and an existing return each open as a full document page.
   if (modalOpen) {
     return (
+      <>
+      {contextHolder}
       <PurchaseReturnForm
         onClose={() => setModalOpen(false)}
         onCreated={() => {
           setModalOpen(false);
+          invalidate();
+        }}
+      />
+      </>
+    );
+  }
+
+  if (editId) {
+    if (editQuery.isFetching || !editQuery.data) {
+      return <div role="status">{t('common.loading')}</div>;
+    }
+    return (
+      <PurchaseReturnForm
+        initialReturn={editQuery.data}
+        onClose={() => setEditId(null)}
+        onCreated={(id) => {
+          setEditId(null);
+          setViewId(id ?? null);
           invalidate();
         }}
       />
@@ -1520,30 +1603,46 @@ function PurchaseReturnsTab() {
 function PurchaseReturnForm({
   onClose,
   onCreated,
+  initialReturn,
 }: {
   onClose: () => void;
-  onCreated: () => void;
+  onCreated: (id?: string) => void;
+  initialReturn?: {
+    id: string;
+    originalInvoiceId: string;
+    warehouseId: string | null;
+    returnDate: string;
+    refundType: 'CASH' | 'CREDIT';
+    cashAccountId: string | null;
+    reason: string | null;
+    costCenterId: string | null;
+    lines: { originalLineId: string; qty: string; qtyBase: string }[];
+  };
 }) {
   const { t } = useTranslation();
   const [apiMessage, contextHolder] = message.useMessage();
-  const [invoiceId, setInvoiceId] = useState<string | undefined>();
-  const [returnDate, setReturnDate] = useState<Dayjs>(dayjs());
-  const [refundType, setRefundType] = useState<'CASH' | 'CREDIT'>('CREDIT');
-  const [cashAccountId, setCashAccountId] = useState<string | undefined>();
-  const [reason, setReason] = useState('');
-  const [qtyByLine, setQtyByLine] = useState<Record<string, string>>({});
+  const [invoiceId, setInvoiceId] = useState<string | undefined>(initialReturn?.originalInvoiceId);
+  const [returnDate, setReturnDate] = useState<Dayjs>(() => initialReturn ? dayjs(initialReturn.returnDate.slice(0, 10)) : dayjs());
+  const [refundType, setRefundType] = useState<'CASH' | 'CREDIT'>(initialReturn?.refundType ?? 'CREDIT');
+  const [cashAccountId, setCashAccountId] = useState<string | undefined>(initialReturn?.cashAccountId ?? undefined);
+  const [reason, setReason] = useState(initialReturn?.reason ?? '');
+  const [qtyByLine, setQtyByLine] = useState<Record<string, string>>(() =>
+    Object.fromEntries((initialReturn?.lines ?? []).map((line) => [line.originalLineId, line.qtyBase])),
+  );
   const costCenters = useCostCenters();
-  const [costCenterId, setCostCenterId] = useState<string | undefined>();
+  const [costCenterId, setCostCenterId] = useState<string | undefined>(initialReturn?.costCenterId ?? undefined);
   // Until the user picks or clears a centre, it follows the original invoice's.
-  const [costCenterTouched, setCostCenterTouched] = useState(false);
+  const [costCenterTouched, setCostCenterTouched] = useState(!!initialReturn);
 
   const lookups = usePurchaseLookups();
-  const { data: invoice } = useQuery({
+  const invoiceQuery = useQuery({
     queryKey: ['purchase-invoice', invoiceId],
     queryFn: ({ signal }) =>
       purchasesControllerGetInvoice(invoiceId!, { signal }).then((r) => r.data),
     enabled: !!invoiceId,
+    refetchOnMount: 'always',
   });
+  const invoice = invoiceQuery.data;
 
   useEffect(() => {
     if (costCenterTouched || !invoice || invoice.id !== invoiceId) return;
@@ -1556,27 +1655,30 @@ function PurchaseReturnForm({
 
   const create = useMutation({
     // Save needs a quantity on a line, and the lines come from the loaded invoice.
-    mutationFn: async () =>
-      purchasesControllerCreateReturn(
-        purchaseReturnBody(invoice!, {
+    mutationFn: async () => {
+      const body = purchaseReturnBody(invoice!, {
           returnDate: returnDate.format('YYYY-MM-DD'),
           refundType,
           cashAccountId,
           // A new return: a centre only while centres are on (the prefill stays hidden otherwise).
-          costCenterId: costCenters.enabled ? costCenterId : undefined,
+          costCenterId: costCenters.enabled
+            ? costCenterId || undefined
+            : initialReturn?.costCenterId ?? undefined,
           reason,
           qtyByLine,
-        }),
-      ),
-    onSuccess: () => {
+        });
+      if (initialReturn) body.warehouseId = initialReturn.warehouseId ?? undefined;
+      return initialReturn
+        ? purchasesControllerUpdateReturn(initialReturn.id, body)
+        : purchasesControllerCreateReturn(body);
+    },
+    onSuccess: (response) => {
       apiMessage.success(t('common.saved'));
-      onCreated();
+      onCreated(response.data.id);
     },
     onError: (err) =>
-      apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+      void apiMessage.error(
+        apiErrorText(t, err),
       ),
   });
 
@@ -1590,10 +1692,8 @@ function PurchaseReturnForm({
       onCreated();
     },
     onError: (err) =>
-      apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+      void apiMessage.error(
+        apiErrorText(t, err),
       ),
   });
 
@@ -1603,6 +1703,14 @@ function PurchaseReturnForm({
   const busy = create.isPending || postCreated.isPending;
   const trySave = (andPost: boolean) => {
     if (busy) return;
+    if (initialReturn) {
+      if (!invoice || invoiceQuery.isFetching || !hasLines) {
+        setTried(true);
+        return;
+      }
+      create.mutate();
+      return;
+    }
     if (!invoiceId || !hasLines) {
       setTried(true);
       if (invoiceId) apiMessage.warning(t('stock.minLines'));
@@ -1614,20 +1722,26 @@ function PurchaseReturnForm({
   useDocShortcuts({ onSave: () => trySave(false) });
   const invoiceError = tried && !invoiceId ? t('common.requiredField') : undefined;
 
+  if (initialReturn && (invoiceQuery.isFetching || !invoice)) {
+    return <div role="status">{t('common.loading')}</div>;
+  }
+
   return (
     <DocLayout
-      title={t('purchases.newReturn')}
+      title={initialReturn ? t('common.edit') : t('purchases.newReturn')}
       status="DRAFT"
       onBack={onClose}
       actions={
         <>
-          <Button loading={create.isPending} onClick={() => trySave(false)}>
+          <Button loading={create.isPending} disabled={!!initialReturn && (invoiceQuery.isFetching || !invoice)} onClick={() => trySave(false)}>
             {t('common.saveDraft')}
             <span className="doc-kbd">Ctrl+S</span>
           </Button>
-          <Button type="primary" loading={postCreated.isPending} onClick={() => trySave(true)}>
-            {t('purchases.createAndPost')}
-          </Button>
+          {!initialReturn && (
+            <Button type="primary" loading={postCreated.isPending} onClick={() => trySave(true)}>
+              {t('purchases.createAndPost')}
+            </Button>
+          )}
         </>
       }
     >
@@ -1650,6 +1764,7 @@ function PurchaseReturnForm({
             }
             status={invoiceError ? 'error' : undefined}
             value={invoiceId}
+            disabled={!!initialReturn}
             onChange={(v) => {
               setInvoiceId(v);
               setQtyByLine({});

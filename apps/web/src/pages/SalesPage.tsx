@@ -18,9 +18,10 @@ import {
   message,
 } from 'antd';
 import { DatePicker } from '../components/DatePicker';
+import { apiErrorText } from '../components/ExportButtons';
 import dayjs, { type Dayjs } from 'dayjs';
 import { formatDate } from '../format/date';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { selectCashBank, useAccounts } from '../hooks/useAccounts';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
@@ -50,6 +51,7 @@ import {
 import { PageHeader } from '../components/PageHeader';
 import { emptyCtaForList, EmptyCta } from '../components/EmptyCta';
 import { ResponsiveTable } from '../components/ResponsiveTable';
+import { EditRowButton } from '../components/EditRowButton';
 import { tableLocale } from '../components/QueryState';
 import { DocField, DocFields, DocLayout, DocValue, useDocShortcuts } from '../components/DocLayout';
 import { ListToolbar } from '../components/ListToolbar';
@@ -65,7 +67,7 @@ import { useCostCenters } from '../hooks/useCostCenters';
 import { CostCenterLabel, CostCenterSelect } from '../components/CostCenterField';
 import { PrintPdfButton } from '../components/PrintPdfButton';
 import { useNewFromUrl } from '../useNewFromUrl';
-import { salesInvoiceBody, salesInvoiceFormDefaults } from './sales/invoicePayload';
+import { salesInvoiceBody, salesInvoiceEnteredQty, salesInvoiceFormDefaults } from './sales/invoicePayload';
 import { warehouseSearchMatches, warehouseSearchText } from './sales/warehouseSearch';
 import { InvoiceDiscountField } from './sales/InvoiceDiscountField';
 import {
@@ -84,6 +86,7 @@ import {
   salesControllerPostInvoice,
   salesControllerPostReturn,
   salesControllerUpdateInvoice,
+  salesControllerUpdateReturn,
   salesControllerPreviewInvoice,
   salesCycleControllerApproveInvoicePrice,
   salesCycleControllerGetOrder,
@@ -98,11 +101,17 @@ import {
   type SalesInvoiceDetailDto,
   type SalesInvoiceListItemDto,
   type SalesInvoicePreviewDto,
+  type CustomerTaxTreatment,
   type SalesReturnLineViewDto,
   type SalesReturnListItemDto,
 } from '@erp/api-client';
 import { idemHeaders } from '../idempotency';
 import { codeAndName, displayName } from '../i18n/displayName';
+import { defaultSalesUnitPrice, redefaultSalesPrices, rememberSalesPriceSuggestion, salesPriceKey } from './sales/customerPricing';
+import { useCustomerTaxTreatment } from './sales/useCustomerTaxTreatment';
+import { useSalesPriceListSelection } from './sales/useSalesPriceListSelection';
+import { useSalesPriceListPrices } from './sales/useSalesPriceListPrices';
+import { SalesPriceHint, SalesPriceHintsProvider } from '../components/SalesPriceHints';
 import { amountCell, qtyCell, unitCostCell } from '../format/cells';
 import { dec, formatAmount } from '../format/number';
 import { invalidateStockDocument } from '../stockQueries';
@@ -126,13 +135,14 @@ type ReturnLine = SalesReturnLineViewDto;
 type ItemRow = Pick<
   ItemListItemDto,
   'id' | 'code' | 'nameAr' | 'nameEn' | 'itemKind' | 'salePrice' | 'taxCategoryId'
-> & { taxRate?: string };
+> & { taxRate?: string; baseUnitId?: string };
 
 interface SalesInvoiceDraft {
   invoiceDate: string;
   dueDate: string | null;
   customerId: string | null;
   customerOption: { value: string; label: string } | null;
+  priceListId: string | null;
   warehouseId: string | null;
   paymentType: 'CASH' | 'CREDIT';
   cashAccountId: string | null;
@@ -322,15 +332,7 @@ function InvoicesTab() {
     invalidateStockDocument(queryClient, 'salesInvoice');
     void invalidateSalesCycle(queryClient);
   };
-  const onError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, {
-            userName: String(err.details?.userName ?? ''),
-            defaultValue: err.message,
-          })
-        : t('errors.INTERNAL'),
-    );
+  const onError = (err: unknown) => void apiMessage.error(apiErrorText(t, err));
 
   const post = useMutation({
     mutationFn: (id: string) =>
@@ -420,32 +422,56 @@ function InvoicesTab() {
         <Tag color={v === 'POSTED' ? 'green' : 'default'}>{t(`common.${v === 'POSTED' ? 'posted' : 'draft'}`)}</Tag>
       ),
     },
+    {
+      title: t('common.actions'),
+      key: 'actions',
+      width: 72,
+      render: (_: unknown, invoice: SalesInvoiceListItemDto) => (
+        <span onClick={(e) => e.stopPropagation()}>
+          {invoice.status === 'DRAFT' && can(PERMISSIONS.SALES_MANAGE) && (
+            <EditRowButton
+              onClick={() => {
+                setInvoiceId(invoice.id);
+                setScreen('form');
+              }}
+            />
+          )}
+        </span>
+      ),
+    },
   ];
 
   if (screen === 'form') {
+    if (invoiceId && (detailLoading || !detail)) {
+      return <div className="doc-section" role="status">{t('common.loading')}</div>;
+    }
     return (
-      <InvoiceForm
-        lookups={lookups}
-        invoice={invoiceId ? detail : undefined}
-        loading={detailLoading}
-        isNew={!invoiceId}
-        onLockBlocked={() => setScreen('view')}
-        onBack={() => {
-          setScreen('list');
-          setInvoiceId(null);
-        }}
-        onSaved={(id) => {
-          invalidate();
-          setInvoiceId(id);
-          setScreen('view');
-        }}
-      />
+      <>
+        {contextHolder}
+        <InvoiceForm
+          lookups={lookups}
+          invoice={invoiceId ? detail : undefined}
+          loading={detailLoading}
+          isNew={!invoiceId}
+          onLockBlocked={() => setScreen('view')}
+          onBack={() => {
+            setScreen('list');
+            setInvoiceId(null);
+          }}
+          onSaved={(id) => {
+            invalidate();
+            setInvoiceId(id);
+            setScreen('view');
+          }}
+        />
+      </>
     );
   }
 
   if (screen === 'view' && invoiceId) {
     return (
       <div>
+        {contextHolder}
         <DocumentLockBanner docType="SALES_INVOICE" id={invoiceId} query={lockStatus} />
         <InvoiceView
           invoice={detail}
@@ -553,6 +579,15 @@ function InvoicesTab() {
             <span>{t(`sales.${invoice.paymentType}`)}</span>,
             <span>{t('sales.paid')}: {amountCell(invoice.paidAmount)}</span>,
           ],
+          actions: (invoice) =>
+            invoice.status === 'DRAFT' && can(PERMISSIONS.SALES_MANAGE) ? (
+              <EditRowButton
+                onClick={() => {
+                  setInvoiceId(invoice.id);
+                  setScreen('form');
+                }}
+              />
+            ) : null,
         }}
       />
     </div>
@@ -578,7 +613,7 @@ function InvoiceForm({
   onSaved: (id: string) => void;
   onLockBlocked?: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const company = useCompany();
   const { can, me, companyId } = useAuth();
   const editLock = useDocumentLock('SALES_INVOICE', isNew ? null : invoice?.id, !isNew && !loading && invoice?.status === 'DRAFT');
@@ -613,6 +648,9 @@ function InvoiceForm({
     invoice?.dueDate ? dayjs(invoice.dueDate) : null,
   );
   const [customerId, setCustomerId] = useState<string | undefined>(invoice?.customerId);
+  const priceList = useSalesPriceListSelection(invoice?.priceListId, customerId);
+  const customerTaxTreatment = useCustomerTaxTreatment(customerId);
+  const taxTreatment = customerTaxTreatment ?? 'STANDARD';
   const [warehouseId, setWarehouseId] = useState<string | undefined>(invoice?.warehouseId);
   const formDefaults = salesInvoiceFormDefaults(invoice);
   const [paymentType, setPaymentType] = useState<'CASH' | 'CREDIT'>(formDefaults.paymentType);
@@ -626,13 +664,19 @@ function InvoiceForm({
       return invoice.lines.map((l, i) => ({
         key: i + 1,
         itemId: l.itemId,
-        qty: l.qtyBase,
+        itemUnitId: l.itemUnitId ?? undefined,
+        qty: salesInvoiceEnteredQty(l),
         price: l.unitPrice,
         discountPct: l.discountPct,
       }));
     }
     return [emptyInvoiceLine(1), emptyInvoiceLine(2)];
   });
+  const resolvedPrices = useSalesPriceListPrices(
+    priceList.priceListId,
+    priceList.selected?.isActive ?? false,
+    lines,
+  );
 
   const warehouseOptions = lookups.warehouses.map((w) => ({
     value: w.id,
@@ -676,18 +720,92 @@ function InvoiceForm({
                 nameAr: l.item.nameAr,
                 nameEn: null,
                 itemKind: l.item.itemKind,
-                salePrice: l.unitPrice,
-                taxCategoryId: null,
+                salePrice: l.item.salePrice ?? null,
+                taxCategoryId: l.item.taxCategoryId ?? null,
                 taxRate: l.taxRate,
+                baseUnitId: l.item.baseUnitId,
               },
             ]
           : [],
       ),
     );
   }, [invoice, rememberItems]);
+  const pricesIncludeTax = invoice?.pricesIncludeTax ?? company.data?.pricesIncludeTax ?? false;
+  const priceOf = useCallback((itemId: string, itemUnitId?: string) => {
+    const item = items.byId(itemId);
+    const mapped = resolvedPrices.prices.get(itemId);
+    const price = mapped ? mapped.get(itemUnitId ?? '') : item?.salePrice;
+    return item
+      ? defaultSalesUnitPrice(
+          { ...item, salePrice: price },
+          taxTreatment,
+          pricesIncludeTax,
+          lookups.taxRateById.get(item.taxCategoryId ?? '') ?? lookups.taxRateById.get(lookups.defaultTaxId ?? '') ?? '0',
+        )
+      : undefined;
+  }, [items.byId, resolvedPrices.prices, taxTreatment, pricesIncludeTax, lookups.taxRateById, lookups.defaultTaxId]);
   const itemOptions = items
     .withSelected(lines.map((l) => l.itemId))
-    .map((row) => itemOption(row, lookups.taxRateById, lookups.defaultTaxId));
+    .map((row) => {
+      const option = itemOption(row, lookups.taxRateById, lookups.defaultTaxId);
+      return {
+        ...option,
+        price: priceOf(row.id) ?? null,
+      };
+    });
+  const previousTreatment = useRef<CustomerTaxTreatment>(invoice?.taxTreatment ?? 'STANDARD');
+  useEffect(() => {
+    previousTreatment.current = invoice?.taxTreatment ?? 'STANDARD';
+  }, [invoice?.id, invoice?.taxTreatment]);
+  useEffect(() => {
+    if (!customerTaxTreatment) return;
+    if (previousTreatment.current && previousTreatment.current !== customerTaxTreatment) {
+      const previous = previousTreatment.current;
+      setLines((current) =>
+        redefaultSalesPrices(
+          current,
+          previous,
+          customerTaxTreatment,
+          pricesIncludeTax,
+          (itemId) => items.byId(itemId),
+          (item) =>
+            lookups.taxRateById.get(item.taxCategoryId ?? '') ??
+            lookups.taxRateById.get(lookups.defaultTaxId ?? '') ??
+            '0',
+        ),
+      );
+    }
+    previousTreatment.current = customerTaxTreatment;
+  }, [customerTaxTreatment, items, lookups.defaultTaxId, lookups.taxRateById, pricesIncludeTax, itemOptions]);
+  const linesRef = useRef(lines);
+  linesRef.current = lines;
+  const previousListPrices = useRef(new Map<string, string | undefined>());
+  const rememberPriceSuggestion = useCallback((itemId: string, itemUnitId: string | undefined, price: string) => {
+    rememberSalesPriceSuggestion(previousListPrices.current, itemId, itemUnitId, price);
+  }, []);
+  useEffect(() => {
+    if (resolvedPrices.isLoading || !priceList.selected?.isActive) return;
+    const suggested = new Map(
+      linesRef.current.flatMap((line) =>
+        line.itemId ? [[salesPriceKey(line.itemId, line.itemUnitId), priceOf(line.itemId, line.itemUnitId)] as const] : [],
+      ),
+    );
+    const previous = previousListPrices.current;
+    setLines((current) =>
+      current.map((line) => {
+        if (!line.itemId) return line;
+        const key = salesPriceKey(line.itemId, line.itemUnitId);
+        const next = suggested.get(key);
+        const previousPrice = previous.get(key);
+        const automatic =
+          line.price == null ||
+          line.price.trim() === '' ||
+          (previousPrice !== undefined && dec(line.price).eq(previousPrice));
+        return next !== undefined && automatic ? { ...line, price: next } : line;
+      }),
+    );
+    previousListPrices.current = suggested;
+  }, [priceList.priceListId, priceList.selected?.isActive, resolvedPrices.isLoading, resolvedPrices.prices, taxTreatment, pricesIncludeTax, lookups.taxRateById, lookups.defaultTaxId, priceOf]);
   const selectedItems = items.withSelected(lines.map((line) => line.itemId)).filter((row) =>
     lines.some((line) => line.itemId === row.id),
   );
@@ -699,6 +817,7 @@ function InvoiceForm({
     dueDate: dueDate?.format('YYYY-MM-DD') ?? null,
     customerId: customerId ?? null,
     customerOption: customerOption ?? null,
+    priceListId: priceList.priceListId ?? null,
     warehouseId: warehouseId ?? null,
     paymentType,
     cashAccountId: cashAccountId ?? null,
@@ -716,6 +835,7 @@ function InvoiceForm({
     invoiceDate: initialDraft.current.invoiceDate,
     dueDate: initialDraft.current.dueDate,
     customerId: initialDraft.current.customerId,
+    priceListId: initialDraft.current.priceListId,
     warehouseId: initialDraft.current.warehouseId,
     paymentType: initialDraft.current.paymentType,
     cashAccountId: initialDraft.current.cashAccountId,
@@ -737,6 +857,7 @@ function InvoiceForm({
       invoiceDate: draftValue.invoiceDate,
       dueDate: draftValue.dueDate,
       customerId: draftValue.customerId,
+      priceListId: draftValue.priceListId,
       warehouseId: draftValue.warehouseId,
       paymentType: draftValue.paymentType,
       cashAccountId: draftValue.cashAccountId,
@@ -753,6 +874,7 @@ function InvoiceForm({
       setDueDate(draft.dueDate ? dayjs(draft.dueDate) : null);
       setCustomerId(draft.customerId ?? undefined);
       setCreatedCustomer(draft.customerOption ?? undefined);
+      priceList.setPriceListId(draft.priceListId ?? undefined, { forCustomerId: draft.customerId });
       setWarehouseId(draft.warehouseId ?? undefined);
       setPaymentType(draft.paymentType);
       setCashAccountId(draft.cashAccountId ?? undefined);
@@ -775,6 +897,7 @@ function InvoiceForm({
     if (previewLineKeys.length === 0 || hasUnpricedLine) return null;
     return {
       ...(invoice?.id ? { invoiceId: invoice.id } : {}),
+      ...(customerId ? { customerId } : {}),
       ...(invoiceDiscountValue?.trim()
         ? invoiceDiscountType === 'PERCENT'
           ? { invoiceDiscountPct: invoiceDiscountValue.trim() }
@@ -791,7 +914,7 @@ function InvoiceForm({
           : [],
       ),
     };
-  }, [invoice?.id, invoiceDiscountType, invoiceDiscountValue, lines, previewLineKeys.length, hasUnpricedLine]);
+  }, [customerId, invoice?.id, invoiceDiscountType, invoiceDiscountValue, lines, previewLineKeys.length, hasUnpricedLine]);
   const preview = useQuery({
     queryKey: ['sales-invoice-preview', previewPayload],
     queryFn: () => {
@@ -815,6 +938,7 @@ function InvoiceForm({
           invoiceDate: invoiceDate.format('YYYY-MM-DD'),
           dueDate: dueDate?.format('YYYY-MM-DD'),
           customerId,
+          priceListId: priceList.priceListId,
           warehouseId,
           paymentType,
           cashAccountId,
@@ -837,13 +961,8 @@ function InvoiceForm({
       onSaved(res.data.id);
     },
     onError: (err) =>
-      apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, {
-              userName: String(err.details?.userName ?? ''),
-              defaultValue: err.message,
-            })
-          : t('errors.INTERNAL'),
+      void apiMessage.error(
+        apiErrorText(t, err),
       ),
   });
 
@@ -954,6 +1073,16 @@ function InvoiceForm({
             createNewLabel={t('parties.new')}
           />
         </DocField>
+        <DocField label={t('sales.priceList')}>
+          <Select
+            value={priceList.priceListId}
+            onChange={(id) => priceList.setPriceListId(id)}
+            options={priceList.lists.map((row) => ({
+              value: row.id,
+              label: `${row.code} — ${displayName(row, i18n.language)}${row.isActive ? '' : ` (${t('common.inactive')})`}`,
+            }))}
+          />
+        </DocField>
         <DocField
           field="warehouse"
           label={t('sales.warehouse')}
@@ -1037,23 +1166,44 @@ function InvoiceForm({
         )}
       </DocFields>
 
-      <InvoiceLinesGrid
-        lines={lines}
-        onChange={setLines}
-        itemOptions={itemOptions}
-        onItemSearch={items.onSearch}
-        onItemOpen={items.onOpen}
-        onCreateItem={
-          can(PERMISSIONS.ITEM_MANAGE)
-            ? (lineKey, row, typedText) => setQuickCreate({ kind: 'item', lineKey, row, typedText })
-            : undefined
-        }
-        lockedItems={orderLinked}
-        maxQtyOf={orderLinked ? (key) => savedQtyByKey.get(key) : undefined}
-        serverAmounts={serverAmounts}
-        serverSummary={serverSummary}
-        serverPreviewRequired
-      />
+      {customerTaxTreatment && customerTaxTreatment !== 'STANDARD' && (
+        <Alert
+          type="info"
+          showIcon
+          message={t('sales.customerTaxTreatmentZeroRated', {
+            treatment: t(`parties.taxTreatment_${customerTaxTreatment}`),
+          })}
+        />
+      )}
+      <SalesPriceHintsProvider lines={lines} customerId={customerId}>
+        <InvoiceLinesGrid
+          lines={lines}
+          onChange={setLines}
+          itemOptions={itemOptions}
+          onItemSearch={items.onSearch}
+          onItemOpen={items.onOpen}
+          onPriceSuggested={rememberPriceSuggestion}
+          onCreateItem={
+            can(PERMISSIONS.ITEM_MANAGE)
+              ? (lineKey, row, typedText) => setQuickCreate({ kind: 'item', lineKey, row, typedText })
+              : undefined
+          }
+          lockedItems={orderLinked}
+          maxQtyOf={orderLinked ? (key) => savedQtyByKey.get(key) : undefined}
+          serverAmounts={serverAmounts}
+          serverSummary={serverSummary}
+          serverPreviewRequired
+          zeroRated={taxTreatment !== 'STANDARD'}
+          renderAfterLine={(line) => (
+            <SalesPriceHint
+              itemId={line.itemId}
+              itemUnitId={line.itemUnitId}
+              customerId={customerId}
+              pricesIncludeTax={pricesIncludeTax}
+            />
+          )}
+        />
+      </SalesPriceHintsProvider>
       <PartyFormDialog
         open={quickCreate?.kind === 'party'}
         initialValues={quickCreate?.kind === 'party' ? { nameAr: quickCreate.typedText, partyType: 'CUSTOMER' } : undefined}
@@ -1087,6 +1237,7 @@ function InvoiceForm({
             itemKind: created.itemKind,
             salePrice: created.salePrice,
             taxCategoryId: created.taxCategoryId,
+            baseUnitId: created.baseUnitId,
           };
           items.remember([row]);
           void queryClient.invalidateQueries({ queryKey: ['items'] });
@@ -1094,10 +1245,16 @@ function InvoiceForm({
           setQuickCreate(null);
           if (pending?.kind === 'item') {
             const option = itemOption(row, lookups.taxRateById, lookups.defaultTaxId);
+            const price = priceList.selected?.isActive
+              ? undefined
+              : defaultSalesUnitPrice(row, taxTreatment, pricesIncludeTax, option.taxRate);
+            if (price != null && lines.find((line) => line.key === pending.lineKey)?.price == null) {
+              rememberPriceSuggestion(created.id, undefined, price);
+            }
             setLines((current) =>
               current.map((line) =>
                 line.key === pending.lineKey
-                  ? { ...line, itemId: created.id, ...(line.price == null && option.price != null ? { price: option.price } : {}) }
+                  ? { ...line, itemId: created.id, ...(line.price == null && price != null ? { price } : {}) }
                   : line,
               ),
             );
@@ -1119,7 +1276,7 @@ function InvoiceForm({
         <Alert
           type="warning"
           showIcon
-          message={t(`errors.${preview.error.code}`, { defaultValue: preview.error.message })}
+          message={apiErrorText(t, preview.error)}
         />
       )}
     </DocLayout>
@@ -1379,9 +1536,11 @@ function InvoiceView({
 function ReturnsTab() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const { can } = useAuth();
   const [statusFilter, setStatusFilter] = useState<SalesControllerListReturnsStatus | undefined>(undefined);
   const [modalOpen, setModalOpen] = useState(false);
   const [viewId, setViewId] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
   const costCenters = useCostCenters();
   const [apiMessage, contextHolder] = message.useMessage();
 
@@ -1405,14 +1564,31 @@ function ReturnsTab() {
     enabled: !!viewId,
     refetchInterval: (query) => (isInFlight(query.state.data?.einvoice?.status) ? 4000 : false),
   });
+  const editQuery = useQuery({
+    queryKey: ['sales-return', editId],
+    queryFn: ({ signal }) => salesControllerGetReturn(editId!, { signal }).then((r) => r.data),
+    enabled: !!editId,
+    refetchOnWindowFocus: false,
+    staleTime: Infinity,
+  });
 
   const invalidate = () => invalidateStockDocument(queryClient, 'salesReturn');
   const onError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
+  const openForEdit = async (id: string) => {
+    try {
+      await queryClient.fetchQuery({
+        queryKey: ['sales-return', id],
+        queryFn: ({ signal }) => salesControllerGetReturn(id, { signal }).then((r) => r.data),
+        staleTime: 0,
+      });
+      setEditId(id);
+    } catch (err) {
+      onError(err);
+    }
+  };
 
   const post = useMutation({
     mutationFn: (id: string) => salesControllerPostReturn(id, { headers: idemHeaders() }),
@@ -1491,6 +1667,9 @@ function ReturnsTab() {
       render: (_: unknown, r: SalesReturnListItemDto) => (
         <Space>
           <Button size="small" onClick={() => setViewId(r.id)}>{t('common.view')}</Button>
+          {r.status === 'DRAFT' && can(PERMISSIONS.SALES_RETURN) && (
+            <EditRowButton onClick={() => void openForEdit(r.id)} />
+          )}
           {r.status === 'DRAFT' && (
             <>
               <Popconfirm title={t('common.confirmPost')} onConfirm={() => post.mutate(r.id)}>
@@ -1513,10 +1692,30 @@ function ReturnsTab() {
   // A new return and an existing return each open as a full document page.
   if (modalOpen) {
     return (
+      <>
+        {contextHolder}
+        <ReturnForm
+          onClose={() => setModalOpen(false)}
+          onCreated={() => {
+            setModalOpen(false);
+            invalidate();
+          }}
+        />
+      </>
+    );
+  }
+
+  if (editId) {
+    if (editQuery.isFetching || !editQuery.data) {
+      return <div role="status">{t('common.loading')}</div>;
+    }
+    return (
       <ReturnForm
-        onClose={() => setModalOpen(false)}
-        onCreated={() => {
-          setModalOpen(false);
+        initialReturn={editQuery.data}
+        onClose={() => setEditId(null)}
+        onCreated={(id) => {
+          setEditId(null);
+          setViewId(id ?? null);
           invalidate();
         }}
       />
@@ -1643,30 +1842,45 @@ function ReturnsTab() {
 function ReturnForm({
   onClose,
   onCreated,
+  initialReturn,
 }: {
   onClose: () => void;
-  onCreated: () => void;
+  onCreated: (id?: string) => void;
+  initialReturn?: {
+    id: string;
+    originalInvoiceId: string;
+    returnDate: string;
+    refundType: 'CASH' | 'CREDIT';
+    cashAccountId: string | null;
+    reason: string | null;
+    costCenterId: string | null;
+    lines: { originalLineId: string; qty: string; qtyBase: string }[];
+  };
 }) {
   const { t } = useTranslation();
   const [apiMessage, contextHolder] = message.useMessage();
-  const [invoiceId, setInvoiceId] = useState<string | undefined>();
-  const [returnDate, setReturnDate] = useState<Dayjs>(dayjs());
-  const [refundType, setRefundType] = useState<'CASH' | 'CREDIT'>('CREDIT');
-  const [cashAccountId, setCashAccountId] = useState<string | undefined>();
-  const [reason, setReason] = useState('');
-  const [qtyByLine, setQtyByLine] = useState<Record<string, string>>({});
+  const [invoiceId, setInvoiceId] = useState<string | undefined>(initialReturn?.originalInvoiceId);
+  const [returnDate, setReturnDate] = useState<Dayjs>(() => initialReturn ? dayjs(initialReturn.returnDate.slice(0, 10)) : dayjs());
+  const [refundType, setRefundType] = useState<'CASH' | 'CREDIT'>(initialReturn?.refundType ?? 'CREDIT');
+  const [cashAccountId, setCashAccountId] = useState<string | undefined>(initialReturn?.cashAccountId ?? undefined);
+  const [reason, setReason] = useState(initialReturn?.reason ?? '');
+  const [qtyByLine, setQtyByLine] = useState<Record<string, string>>(() =>
+    Object.fromEntries((initialReturn?.lines ?? []).map((line) => [line.originalLineId, line.qtyBase])),
+  );
   const costCenters = useCostCenters();
-  const [costCenterId, setCostCenterId] = useState<string | undefined>();
+  const [costCenterId, setCostCenterId] = useState<string | undefined>(initialReturn?.costCenterId ?? undefined);
   // Until the user picks or clears a centre, it follows the original invoice's.
-  const [costCenterTouched, setCostCenterTouched] = useState(false);
+  const [costCenterTouched, setCostCenterTouched] = useState(!!initialReturn);
 
   const lookups = useSalesLookups();
-  const { data: invoice } = useQuery({
+  const invoiceQuery = useQuery({
     queryKey: ['sales-invoice', invoiceId],
     queryFn: ({ signal }) =>
       salesControllerGetInvoice(invoiceId!, { signal }).then((r) => r.data),
     enabled: !!invoiceId,
+    refetchOnMount: 'always',
   });
+  const invoice = invoiceQuery.data;
 
   useEffect(() => {
     if (costCenterTouched || !invoice || invoice.id !== invoiceId) return;
@@ -1680,28 +1894,31 @@ function ReturnForm({
   const create = useMutation({
     mutationFn: async () => {
       if (!invoiceId) throw new Error('return needs an invoice');
-      return salesControllerCreateReturn({
+      const payload = {
         returnDate: returnDate.format('YYYY-MM-DD'),
         originalInvoiceId: invoiceId,
         refundType,
         cashAccountId: refundType === 'CASH' ? cashAccountId : undefined,
         reason: reason || undefined,
         // A new return: a centre only while centres are on (the prefill stays hidden otherwise).
-        costCenterId: costCenters.enabled ? costCenterId || undefined : undefined,
+        costCenterId: costCenters.enabled
+          ? costCenterId || undefined
+          : initialReturn?.costCenterId ?? undefined,
         lines: (invoice?.lines ?? [])
           .filter((l) => dec(qtyByLine[l.id]).gt(0))
           .map((l) => ({ originalLineId: l.id, qty: qtyByLine[l.id] })),
-      });
+      };
+      return initialReturn
+        ? salesControllerUpdateReturn(initialReturn.id, payload)
+        : salesControllerCreateReturn(payload);
     },
-    onSuccess: () => {
+    onSuccess: (response) => {
       apiMessage.success(t('common.saved'));
-      onCreated();
+      onCreated(response.data.id);
     },
     onError: (err) =>
-      apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+      void apiMessage.error(
+        apiErrorText(t, err),
       ),
   });
 
@@ -1715,10 +1932,8 @@ function ReturnForm({
       onCreated();
     },
     onError: (err) =>
-      apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+      void apiMessage.error(
+        apiErrorText(t, err),
       ),
   });
 
@@ -1728,6 +1943,14 @@ function ReturnForm({
   const busy = create.isPending || postCreated.isPending;
   const trySave = (andPost: boolean) => {
     if (busy) return;
+    if (initialReturn) {
+      if (!invoice || invoiceQuery.isFetching || !hasLines) {
+        setTried(true);
+        return;
+      }
+      create.mutate();
+      return;
+    }
     if (!invoiceId || !hasLines) {
       setTried(true);
       if (invoiceId) apiMessage.warning(t('stock.minLines'));
@@ -1739,20 +1962,26 @@ function ReturnForm({
   useDocShortcuts({ onSave: () => trySave(false) });
   const invoiceError = tried && !invoiceId ? t('common.requiredField') : undefined;
 
+  if (initialReturn && (invoiceQuery.isFetching || !invoice)) {
+    return <div role="status">{t('common.loading')}</div>;
+  }
+
   return (
     <DocLayout
-      title={t('sales.newReturn')}
+      title={initialReturn ? t('common.edit') : t('sales.newReturn')}
       status="DRAFT"
       onBack={onClose}
       actions={
         <>
-          <Button loading={create.isPending} onClick={() => trySave(false)}>
+          <Button loading={create.isPending} disabled={!!initialReturn && (invoiceQuery.isFetching || !invoice)} onClick={() => trySave(false)}>
             {t('common.saveDraft')}
             <span className="doc-kbd">Ctrl+S</span>
           </Button>
-          <Button type="primary" loading={postCreated.isPending} onClick={() => trySave(true)}>
-            {t('sales.createAndPost')}
-          </Button>
+          {!initialReturn && (
+            <Button type="primary" loading={postCreated.isPending} onClick={() => trySave(true)}>
+              {t('sales.createAndPost')}
+            </Button>
+          )}
         </>
       }
     >
@@ -1774,6 +2003,7 @@ function ReturnForm({
             }
             status={invoiceError ? 'error' : undefined}
             value={invoiceId}
+            disabled={!!initialReturn}
             onChange={(v) => {
               setInvoiceId(v);
               setQtyByLine({});

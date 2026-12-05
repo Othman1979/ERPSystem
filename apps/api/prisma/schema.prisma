@@ -21,11 +21,18 @@ datasource db {
 // ---------------------------------------------------------------------------
 
 enum TenantStatus {
+  PENDING_APPROVAL
   TRIAL
   ACTIVE
   PAST_DUE
   SUSPENDED
   CANCELLED
+}
+
+enum TenantModuleCode {
+  INVENTORY
+  TRADE
+  PAYROLL
 }
 
 enum TenantDatabaseState {
@@ -414,6 +421,41 @@ model TenantDbPool {
   @@map("tenant_db_pool")
 }
 
+enum PlatformNotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model PlatformSetting {
+  id                   Int      @id @default(1)
+  signupNotifyEnabled  Boolean  @default(false) @map("signup_notify_enabled")
+  signupNotifyEmail    String?  @db.VarChar(254) @map("signup_notify_email")
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  updatedByUserId      BigInt?  @map("updated_by_user_id") @db.UnsignedBigInt
+
+  @@map("platform_settings")
+}
+
+model PlatformNotification {
+  id            BigInt                      @id @default(autoincrement()) @db.UnsignedBigInt
+  kind          String                      @db.VarChar(40)
+  tenantId      BigInt?                     @map("tenant_id") @db.UnsignedBigInt
+  recipient     String                      @db.VarChar(254)
+  subject       String                      @db.VarChar(255)
+  textBody      String                      @map("text_body") @db.Text
+  htmlBody      String                      @map("html_body") @db.Text
+  status        PlatformNotificationStatus  @default(PENDING)
+  attempts      Int                         @default(0)
+  nextAttemptAt DateTime                    @default(now()) @map("next_attempt_at") @db.DateTime(3)
+  lastError     String?                     @map("last_error") @db.Text
+  sentAt        DateTime?                   @map("sent_at") @db.DateTime(3)
+  createdAt     DateTime                    @default(now()) @map("created_at") @db.DateTime(3)
+
+  @@index([status, nextAttemptAt])
+  @@map("platform_notifications")
+}
+
 model UserTenant {
   userId    BigInt   @map("user_id") @db.UnsignedBigInt
   tenantId  BigInt   @map("tenant_id") @db.UnsignedBigInt
@@ -443,6 +485,7 @@ model Tenant {
   updatedAt       DateTime     @updatedAt @map("updated_at") @db.DateTime(3)
 
   plan                    Plan?                    @relation(fields: [planId], references: [id])
+  tenantModules           TenantModule[]
   tenantDatabase          TenantDatabase?
   tenantDbPoolClaim       TenantDbPool? @relation("TenantDbPoolClaim")
   userTenants             UserTenant[]
@@ -465,7 +508,11 @@ model Tenant {
   bankStatementMatches    BankStatementMatch[]
   accounts                Account[]
   documentSequences       DocumentSequence[]
+  codeSequences           CodeSequence[]
+  priceLists              PriceList[]
+  itemPrices              ItemPrice[]
   journalEntries          JournalEntry[]
+  journalVoucherKinds     JournalVoucherKind[]
   journalLines            JournalLine[]
   itemGroups              ItemGroup[]
   items                   Item[]
@@ -544,6 +591,18 @@ model Tenant {
   @@map("tenants")
 }
 
+model TenantModule {
+  tenantId        BigInt           @map("tenant_id") @db.UnsignedBigInt
+  module          TenantModuleCode
+  enabledAt       DateTime         @default(now()) @map("enabled_at") @db.DateTime(3)
+  enabledByUserId BigInt?          @map("enabled_by_user_id") @db.UnsignedBigInt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, module])
+  @@map("tenant_modules")
+}
+
 model Subscription {
   id          BigInt             @id @default(autoincrement()) @db.UnsignedBigInt
   tenantId    BigInt             @map("tenant_id") @db.UnsignedBigInt
@@ -612,7 +671,11 @@ model Company {
   accounts            Account[]
   accountMappings     AccountMapping[]
   documentSequences   DocumentSequence[]
+  codeSequences       CodeSequence[]
+  priceLists          PriceList[]
+  itemPrices          ItemPrice[]
   journalEntries      JournalEntry[]
+  journalVoucherKinds JournalVoucherKind[]
   items               Item[]
   warehouses          Warehouse[]
   stockMovements      StockMovement[]
@@ -954,8 +1017,9 @@ model Unit {
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
-  itemsBase Item[]     @relation("ItemBaseUnit")
-  itemUnits ItemUnit[]
+  itemsBase  Item[]      @relation("ItemBaseUnit")
+  itemUnits  ItemUnit[]
+  itemPrices ItemPrice[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -1159,7 +1223,7 @@ model DocumentSequence {
   companyId    BigInt   @map("company_id") @db.UnsignedBigInt
   documentType String   @map("document_type") @db.VarChar(50)
   fiscalYearId BigInt   @map("fiscal_year_id") @db.UnsignedBigInt
-  prefix       String   @db.VarChar(20)
+  prefix       String   @db.VarChar(40)
   nextNumber   Int      @default(1) @map("next_number")
   padding      Int      @default(6)
   createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(3)
@@ -1172,6 +1236,50 @@ model DocumentSequence {
   @@unique([tenantId, id])
   @@unique([tenantId, companyId, documentType, fiscalYearId])
   @@map("document_sequences")
+}
+
+model JournalVoucherKind {
+  id          BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  tenantId    BigInt   @map("tenant_id") @db.UnsignedBigInt
+  companyId   BigInt   @map("company_id") @db.UnsignedBigInt
+  code        String   @db.VarChar(20)
+  nameAr      String   @map("name_ar") @db.VarChar(100)
+  nameEn      String?  @map("name_en") @db.VarChar(100)
+  prefix      String   @db.VarChar(10)
+  startNumber Int      @default(1) @map("start_number")
+  padding     Int      @default(4)
+  isActive    Boolean  @default(true) @map("is_active")
+  createdBy   BigInt?  @map("created_by") @db.UnsignedBigInt
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  company       Company       @relation(fields: [tenantId, companyId], references: [tenantId, id])
+  journalEntries JournalEntry[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, companyId, code])
+  @@unique([tenantId, companyId, prefix], map: "journal_voucher_kinds_tenant_company_prefix_key")
+  @@map("journal_voucher_kinds")
+}
+
+model CodeSequence {
+  id         BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  tenantId   BigInt   @map("tenant_id") @db.UnsignedBigInt
+  companyId  BigInt   @map("company_id") @db.UnsignedBigInt
+  entityType String   @map("entity_type") @db.VarChar(30)
+  prefix     String   @db.VarChar(20)
+  nextNumber Int      @default(1) @map("next_number")
+  padding    Int      @default(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  company Company @relation(fields: [tenantId, companyId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, companyId, entityType])
+  @@map("code_sequences")
 }
 
 // ---------------------------------------------------------------------------
@@ -1190,6 +1298,7 @@ model JournalEntry {
   sourceId       BigInt?            @map("source_id") @db.UnsignedBigInt
   postingKind    JournalPostingKind @default(POST) @map("posting_kind")
   voucherType    JournalVoucherType @default(JOURNAL) @map("voucher_type")
+  voucherKindId  BigInt?            @map("voucher_kind_id") @db.UnsignedBigInt
   status         JournalEntryStatus @default(DRAFT)
   description    String?            @db.VarChar(500)
   descriptionKey String?            @map("description_key") @db.VarChar(100)
@@ -1209,6 +1318,7 @@ model JournalEntry {
 
   tenant                     Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   company                    Company             @relation(fields: [tenantId, companyId], references: [tenantId, id])
+  voucherKind                JournalVoucherKind? @relation(fields: [tenantId, voucherKindId], references: [tenantId, id])
   branch                     Branch?             @relation(fields: [tenantId, branchId], references: [tenantId, id])
   fiscalPeriod               FiscalPeriod?       @relation(fields: [tenantId, fiscalPeriodId], references: [tenantId, id])
   reversalOf                 JournalEntry?       @relation("EntryReversal", fields: [tenantId, reversalOfId], references: [tenantId, id])
@@ -1249,6 +1359,7 @@ model JournalEntry {
   @@unique([tenantId, reversalOfId])
   @@index([tenantId, companyId, entryDate])
   @@index([tenantId, companyId, entryDate, isClosing], map: "journal_entries_closing_idx")
+  @@index([tenantId, voucherKindId])
   // Reports read posted entries of a company by date (DB-10).
   @@index([tenantId, companyId, status, entryDate])
   @@map("journal_entries")
@@ -1405,6 +1516,7 @@ model Item {
   taxCategory            TaxCategory?            @relation(fields: [tenantId, taxCategoryId], references: [tenantId, id])
   defaultWarehouse       Warehouse?              @relation("ItemDefaultWarehouse", fields: [tenantId, defaultWarehouseId], references: [tenantId, id])
   units                  ItemUnit[]
+  itemPrices             ItemPrice[]
   barcodes               ItemBarcode[]
   movements              StockMovement[]
   balances               StockBalance[]
@@ -1471,6 +1583,59 @@ model ItemUnit {
   @@unique([tenantId, id])
   @@unique([tenantId, itemId, unitId])
   @@map("item_units")
+}
+
+model PriceList {
+  id        BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  tenantId  BigInt   @map("tenant_id") @db.UnsignedBigInt
+  companyId BigInt   @map("company_id") @db.UnsignedBigInt
+  code      String   @db.VarChar(30)
+  nameAr    String   @map("name_ar") @db.VarChar(191)
+  nameEn    String?  @map("name_en") @db.VarChar(191)
+  isSystem  Boolean  @default(false) @map("is_system")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  createdBy BigInt?  @map("created_by") @db.UnsignedBigInt
+
+  tenant            Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  company           Company        @relation(fields: [tenantId, companyId], references: [tenantId, id])
+  itemPrices        ItemPrice[]
+  defaultForParties Party[]
+  salesInvoices     SalesInvoice[]
+  salesQuotes       SalesQuote[]
+  salesOrders       SalesOrder[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, companyId, id])
+  @@unique([tenantId, companyId, code])
+  @@index([tenantId, companyId, isActive])
+  @@map("price_lists")
+}
+
+model ItemPrice {
+  id          BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  tenantId    BigInt   @map("tenant_id") @db.UnsignedBigInt
+  companyId   BigInt   @map("company_id") @db.UnsignedBigInt
+  priceListId BigInt   @map("price_list_id") @db.UnsignedBigInt
+  itemId      BigInt   @map("item_id") @db.UnsignedBigInt
+  unitId      BigInt   @map("unit_id") @db.UnsignedBigInt
+  price       Decimal  @db.Decimal(18, 3)
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  updatedBy   BigInt?  @map("updated_by") @db.UnsignedBigInt
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  company   Company   @relation(fields: [tenantId, companyId], references: [tenantId, id])
+  priceList PriceList @relation(fields: [tenantId, priceListId], references: [tenantId, id], onDelete: Cascade)
+  item      Item      @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: Cascade)
+  unit      Unit      @relation(fields: [tenantId, unitId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, priceListId, itemId, unitId])
+  @@index([tenantId, companyId, itemId])
+  @@index([tenantId, companyId, priceListId])
+  @@map("item_prices")
 }
 
 model ItemBarcode {
@@ -1848,6 +2013,19 @@ enum PartyType {
   BOTH
 }
 
+enum CustomerTaxTreatment {
+  STANDARD
+  EXEMPT_ENTITY
+  DEVELOPMENT_ZONE
+  EXPORT
+}
+
+enum SupplierTaxTreatment {
+  STANDARD
+  ZERO_RATED
+  EXEMPT
+}
+
 enum InvoicePaymentType {
   CASH
   CREDIT
@@ -1868,7 +2046,12 @@ model Party {
   nameAr           String         @map("name_ar") @db.VarChar(191)
   nameEn           String?        @map("name_en") @db.VarChar(191)
   partyType        PartyType      @map("party_type")
+  defaultPriceListId BigInt?      @map("default_price_list_id") @db.UnsignedBigInt
   taxNumber        String?        @map("tax_number") @db.VarChar(50)
+  taxTreatment     CustomerTaxTreatment @default(STANDARD) @map("tax_treatment")
+  supplierTaxTreatment SupplierTaxTreatment @default(STANDARD) @map("supplier_tax_treatment")
+  taxExemptionRef  String?        @map("tax_exemption_ref") @db.VarChar(100)
+  taxExemptionExpiresAt DateTime? @map("tax_exemption_expires_at") @db.Date
   nationalId       String?        @map("national_id") @db.VarChar(50)
   /// JoFotara buyer scheme for national_id (0005 §5): NIN Jordanian, PN non-Jordanian.
   nationalIdKind   NationalIdKind @default(NIN) @map("national_id_kind")
@@ -1886,6 +2069,7 @@ model Party {
 
   tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   company          Company           @relation(fields: [tenantId, companyId], references: [tenantId, id])
+  defaultPriceList PriceList?        @relation(fields: [tenantId, defaultPriceListId], references: [tenantId, id])
   salesInvoices    SalesInvoice[]
   purchaseInvoices PurchaseInvoice[]
   salesReturns     SalesReturn[]
@@ -2046,6 +2230,8 @@ model SalesInvoice {
   invoiceDate           DateTime           @map("invoice_date") @db.Date
   dueDate               DateTime?          @map("due_date") @db.Date
   customerId            BigInt             @map("customer_id") @db.UnsignedBigInt
+  priceListId           BigInt?            @map("price_list_id") @db.UnsignedBigInt
+  taxTreatment          CustomerTaxTreatment @default(STANDARD) @map("tax_treatment")
   warehouseId           BigInt             @map("warehouse_id") @db.UnsignedBigInt
   paymentType           InvoicePaymentType @map("payment_type")
   /// ADR-017: line prices were entered including tax (company setting when the draft was saved).
@@ -2078,6 +2264,7 @@ model SalesInvoice {
   tenant       Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   company      Company            @relation(fields: [tenantId, companyId], references: [tenantId, id])
   customer     Party              @relation(fields: [tenantId, customerId], references: [tenantId, id])
+  priceList    PriceList?         @relation(fields: [tenantId, priceListId], references: [tenantId, id])
   warehouse    Warehouse          @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
   cashAccount  Account?           @relation("SalesInvoiceCashAccount", fields: [tenantId, companyId, cashAccountId], references: [tenantId, companyId, id])
   costCenter   CostCenter?        @relation(fields: [tenantId, companyId, costCenterId], references: [tenantId, companyId, id])
@@ -2183,6 +2370,7 @@ model PurchaseInvoice {
   invoiceDate         DateTime           @map("invoice_date") @db.Date
   dueDate             DateTime?          @map("due_date") @db.Date
   supplierId          BigInt             @map("supplier_id") @db.UnsignedBigInt
+  supplierTaxTreatment SupplierTaxTreatment @default(STANDARD) @map("supplier_tax_treatment")
   supplierInvoiceNo   String?            @map("supplier_invoice_no") @db.VarChar(100)
   supplierInvoiceDate DateTime?          @map("supplier_invoice_date") @db.Date
   warehouseId         BigInt?            @map("warehouse_id") @db.UnsignedBigInt
@@ -2284,6 +2472,7 @@ model SalesReturn {
   returnDate        DateTime           @map("return_date") @db.Date
   originalInvoiceId BigInt             @map("original_invoice_id") @db.UnsignedBigInt
   customerId        BigInt             @map("customer_id") @db.UnsignedBigInt
+  taxTreatment      CustomerTaxTreatment @default(STANDARD) @map("tax_treatment")
   warehouseId       BigInt             @map("warehouse_id") @db.UnsignedBigInt
   refundType        InvoicePaymentType @map("refund_type")
   cashAccountId     BigInt?            @map("cash_account_id") @db.UnsignedBigInt
@@ -2364,6 +2553,7 @@ model PurchaseReturn {
   returnDate        DateTime           @map("return_date") @db.Date
   originalInvoiceId BigInt             @map("original_invoice_id") @db.UnsignedBigInt
   supplierId        BigInt             @map("supplier_id") @db.UnsignedBigInt
+  supplierTaxTreatment SupplierTaxTreatment @default(STANDARD) @map("supplier_tax_treatment")
   warehouseId       BigInt?            @map("warehouse_id") @db.UnsignedBigInt // NULL: service-only invoice (ADR-016 §5)
   refundType        InvoicePaymentType @map("refund_type")
   cashAccountId     BigInt?            @map("cash_account_id") @db.UnsignedBigInt
@@ -2897,6 +3087,7 @@ model PurchaseQuote {
   branchId         BigInt?             @map("branch_id") @db.UnsignedBigInt
   requestId        BigInt              @map("request_id") @db.UnsignedBigInt
   supplierId       BigInt              @map("supplier_id") @db.UnsignedBigInt
+  supplierTaxTreatment SupplierTaxTreatment @default(STANDARD) @map("supplier_tax_treatment")
   quoteNo          String?             @map("quote_no") @db.VarChar(50)
   quoteDate        DateTime            @map("quote_date") @db.Date
   validUntil       DateTime?           @map("valid_until") @db.Date
@@ -2985,6 +3176,7 @@ model PurchaseOrder {
   orderDate        DateTime            @map("order_date") @db.Date
   expectedDate     DateTime?           @map("expected_date") @db.Date
   supplierId       BigInt              @map("supplier_id") @db.UnsignedBigInt
+  supplierTaxTreatment SupplierTaxTreatment @default(STANDARD) @map("supplier_tax_treatment")
   warehouseId      BigInt              @map("warehouse_id") @db.UnsignedBigInt
   /// ADR-025 §12: copied to the invoice in phase 13.
   costCenterId     BigInt?             @map("cost_center_id") @db.UnsignedBigInt
@@ -3215,6 +3407,8 @@ model SalesQuote {
   /// The warehouse the quote is for; the order takes its own at conversion.
   warehouseId      BigInt?          @map("warehouse_id") @db.UnsignedBigInt
   customerId       BigInt           @map("customer_id") @db.UnsignedBigInt
+  priceListId      BigInt?          @map("price_list_id") @db.UnsignedBigInt
+  taxTreatment     CustomerTaxTreatment @default(STANDARD) @map("tax_treatment")
   costCenterId     BigInt?          @map("cost_center_id") @db.UnsignedBigInt
   quoteNo          String?          @map("quote_no") @db.VarChar(50)
   quoteDate        DateTime         @map("quote_date") @db.Date
@@ -3246,6 +3440,7 @@ model SalesQuote {
   branch     Branch?          @relation(fields: [tenantId, branchId], references: [tenantId, id])
   warehouse  Warehouse?       @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
   customer   Party            @relation(fields: [tenantId, customerId], references: [tenantId, id])
+  priceList  PriceList?       @relation(fields: [tenantId, priceListId], references: [tenantId, id])
   costCenter CostCenter?      @relation(fields: [tenantId, companyId, costCenterId], references: [tenantId, companyId, id])
   lines      SalesQuoteLine[]
   orders     SalesOrder[]
@@ -3302,6 +3497,8 @@ model SalesOrder {
   orderDate        DateTime         @map("order_date") @db.Date
   expectedDate     DateTime?        @map("expected_date") @db.Date
   customerId       BigInt           @map("customer_id") @db.UnsignedBigInt
+  priceListId      BigInt?          @map("price_list_id") @db.UnsignedBigInt
+  taxTreatment     CustomerTaxTreatment @default(STANDARD) @map("tax_treatment")
   warehouseId      BigInt           @map("warehouse_id") @db.UnsignedBigInt
   costCenterId     BigInt?          @map("cost_center_id") @db.UnsignedBigInt
   /// The quote it was converted from (once only, ADR-027 §2).
@@ -3340,6 +3537,7 @@ model SalesOrder {
   company    Company          @relation(fields: [tenantId, companyId], references: [tenantId, id])
   branch     Branch?          @relation(fields: [tenantId, branchId], references: [tenantId, id])
   customer   Party            @relation(fields: [tenantId, customerId], references: [tenantId, id])
+  priceList  PriceList?       @relation(fields: [tenantId, priceListId], references: [tenantId, id])
   warehouse  Warehouse        @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
   costCenter CostCenter?      @relation(fields: [tenantId, companyId, costCenterId], references: [tenantId, companyId, id])
   quote      SalesQuote?      @relation(fields: [tenantId, salesQuoteId], references: [tenantId, id])

@@ -30,6 +30,7 @@ import { PageHeader } from '../components/PageHeader';
 import { FormSection } from '../components/FormDialog';
 import { tableLocale } from '../components/QueryState';
 import { EnterNav } from '../components/EnterNav';
+import { apiErrorText } from '../api/errors';
 
 type Invitation = MyInvitationDto;
 
@@ -84,9 +85,7 @@ export function InvitationsPage() {
 
   const onError = (err: unknown) => {
     apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+      apiErrorText(t, err),
     );
   };
 

@@ -1,7 +1,8 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { RequirePermission } from '../../common/decorators/auth.decorators.js';
+import { RequirePermission, RequiresModule } from '../../common/decorators/auth.decorators.js';
 import { ApiFileResponse, ApiPagedResponse, DeletedDto } from '../../common/openapi/responses.js';
+import { ParseIdPipe } from '../../common/pipes/parse-id.pipe.js';
 import { PERMISSIONS } from '../../common/permissions/permissions.js';
 import { RequiresIdempotencyKey } from '../../common/idempotency/requires-idempotency-key.decorator.js';
 import { SalesInvoicesService } from './sales-invoices.service.js';
@@ -16,6 +17,8 @@ import {
 } from './dto/sales.dto.js';
 import { ExportQueryDto } from '../printing/dto/export.dto.js';
 import { PrintingService } from '../printing/printing.service.js';
+import { SalesPriceHintsDto } from '../price-lists/price-lists.dto.js';
+import { SalesPriceHintsResponseDto } from '../price-lists/price-lists-response.dto.js';
 import { salesInvoicePrint, salesReturnPrint } from './sales.print.js';
 import {
   SalesInvoiceDetailDto,
@@ -27,6 +30,7 @@ import {
 
 @ApiTags('sales')
 @Controller()
+@RequiresModule('TRADE')
 export class SalesController {
   constructor(
     private readonly invoices: SalesInvoicesService,
@@ -34,10 +38,19 @@ export class SalesController {
     private readonly printing: PrintingService,
   ) {}
 
+  @Post('sales/price-hints')
+  @HttpCode(200)
+  @RequirePermission(PERMISSIONS.SALES_MANAGE)
+  @ApiOkResponse({ type: SalesPriceHintsResponseDto })
+  salesPriceHints(@Body() dto: SalesPriceHintsDto) {
+    return this.invoices.priceHints(dto);
+  }
+
   // ------------------------------------------------------- sales invoices
 
   /** Numbered page `{ items, page, pageSize, total }` (ADR-022), the caller's branches only. */
   @Get('sales-invoices')
+  @RequiresModule(null)
   @RequirePermission(PERMISSIONS.TENANT_READ)
   @ApiPagedResponse(SalesInvoiceListItemDto)
   listInvoices(@Query() q: ListSalesInvoicesQueryDto) {
@@ -135,6 +148,13 @@ export class SalesController {
   @ApiCreatedResponse({ type: SalesReturnDetailDto })
   createReturn(@Body() dto: CreateSalesReturnDto) {
     return this.returns.create(dto);
+  }
+
+  @Put('sales-returns/:id')
+  @RequirePermission(PERMISSIONS.SALES_RETURN)
+  @ApiOkResponse({ type: SalesReturnDetailDto })
+  updateReturn(@Param('id', ParseIdPipe) id: string, @Body() dto: CreateSalesReturnDto) {
+    return this.returns.update(BigInt(id), dto);
   }
 
   @Delete('sales-returns/:id')

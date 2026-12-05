@@ -2,13 +2,11 @@ import type { CreateItemDto, CreateItemDtoItemKind, UpdateItemDto } from '@erp/a
 import { holdsStock } from './itemKinds';
 
 /**
- * The item form's values, as antd's `onFinish` hands them over. Disabled
- * fields are included: when editing, `code`, `itemKind` and `baseUnitId` are
- * shown disabled but still present. A cleared input is `''`, a cleared
+ * The item form's values, as antd's `onFinish` hands them over. A cleared input is `''`, a cleared
  * number `null`, a cleared select `undefined`.
  */
 export interface ItemFormValues {
-  code: string;
+  code?: string;
   itemKind: CreateItemDtoItemKind;
   nameAr: string;
   nameEn?: string | null;
@@ -31,13 +29,14 @@ const cleared = (v: string | null | undefined): string | null => (v === undefine
 const absent = (v: string | null | undefined): string | undefined => (v === undefined || v === null || v === '' ? undefined : v);
 
 /**
- * The body of PATCH /items/:id. Only UpdateItemDto's fields: the API refuses
- * any other (forbidNonWhitelisted), so spreading the form values, with their
- * fixed code, kind and base unit, made every edit fail with 400. The edit
- * form holds every field, so an empty one is sent as null and clears it.
+ * The body of PATCH /items/:id. The edit form holds every field, so an empty
+ * optional one is sent as null and clears it.
  */
 export function itemUpdateBody(v: ItemFormValues): UpdateItemDto {
   const body: UpdateItemDto = {
+    code: v.code,
+    itemKind: v.itemKind,
+    baseUnitId: v.baseUnitId,
     nameAr: v.nameAr,
     nameEn: cleared(v.nameEn),
     description: cleared(v.description),
@@ -48,17 +47,17 @@ export function itemUpdateBody(v: ItemFormValues): UpdateItemDto {
     // Not nullable in UpdateItemDto: an empty minimum leaves the stored one unchanged.
     minStock: absent(v.minStock),
     maxStock: cleared(v.maxStock),
-    defaultWarehouseId: cleared(v.defaultWarehouseId),
+    defaultWarehouseId: holdsStock(v.itemKind) ? cleared(v.defaultWarehouseId) : null,
     salePriceIncludesTax: v.salePriceIncludesTax,
     imageUrl: cleared(v.imageUrl),
   };
   return body;
 }
 
-/** The body of POST /items: empty optional fields absent, plus code, kind and base unit, fixed after creation. */
+/** The body of POST /items: empty optional fields absent. */
 export function itemCreateBody(v: ItemFormValues): CreateItemDto {
   const body: CreateItemDto = {
-    code: v.code,
+    code: absent(v.code),
     itemKind: v.itemKind,
     baseUnitId: v.baseUnitId,
     nameAr: v.nameAr,

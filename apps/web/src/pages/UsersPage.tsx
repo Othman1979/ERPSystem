@@ -19,7 +19,6 @@ import { formatDateTime } from '../format/date';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   type UserMembershipDto,
   usersControllerInvite,
   usersControllerList,
@@ -46,6 +45,7 @@ import { APPROVE_CODE, PURCHASE_PERMISSIONS } from './users/purchasePermissions'
 import { PageHeader } from '../components/PageHeader';
 import { ListToolbar, matchesSearch } from '../components/ListToolbar';
 import { tableLocale } from '../components/QueryState';
+import { apiErrorText } from '../api/errors';
 
 type Membership = UserMembershipDto;
 
@@ -133,9 +133,7 @@ export function UsersPage() {
 
   const onError = (err: unknown) => {
     apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+      apiErrorText(t, err),
     );
   };
 

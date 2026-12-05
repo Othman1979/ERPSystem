@@ -24,7 +24,8 @@ import {
   ListPaymentsQueryDto,
   ListReceiptsQueryDto,
   ReverseVoucherDto,
-  AmendVoucherDto,
+  UnpostVoucherDto,
+  UpdateVoucherDto,
   UpdateBankAccountDto,
   UpdateCashBoxDto,
 } from './dto/treasury.dto.js';
@@ -200,21 +201,50 @@ export class TreasuryController {
     return this.vouchers.reverseVoucher('payment', BigInt(id), dto);
   }
 
-  /** Direct edit of a posted voucher while its periods are open (ADR-039). */
-  @Post('receipts/:id/amend')
+  @Post('receipts/:id/unpost')
+  @RequiresIdempotencyKey()
+  @RequirePermission(PERMISSIONS.TREASURY_UNPOST)
+  @ApiCreatedResponse({ type: ReceiptDetailDto })
+  unpostReceipt(@Param('id') id: string, @Body() dto: UnpostVoucherDto) {
+    return this.vouchers.unpostVoucher('receipt', BigInt(id), dto);
+  }
+
+  @Post('payments/:id/unpost')
+  @RequiresIdempotencyKey()
+  @RequirePermission(PERMISSIONS.TREASURY_UNPOST)
+  @ApiCreatedResponse({ type: PaymentDetailDto })
+  unpostPayment(@Param('id') id: string, @Body() dto: UnpostVoucherDto) {
+    return this.vouchers.unpostVoucher('payment', BigInt(id), dto);
+  }
+
+  @Put('receipts/:id')
+  @RequirePermission(PERMISSIONS.TREASURY_MANAGE)
+  @ApiOkResponse({ type: ReceiptDetailDto })
+  updateReceipt(@Param('id') id: string, @Body() dto: UpdateVoucherDto) {
+    return this.vouchers.updateDraftVoucher('receipt', BigInt(id), dto);
+  }
+
+  @Put('payments/:id')
+  @RequirePermission(PERMISSIONS.TREASURY_MANAGE)
+  @ApiOkResponse({ type: PaymentDetailDto })
+  updatePayment(@Param('id') id: string, @Body() dto: UpdateVoucherDto) {
+    return this.vouchers.updateDraftVoucher('payment', BigInt(id), dto);
+  }
+
+  @Post('receipts/:id/post')
   @RequiresIdempotencyKey()
   @RequirePermission(PERMISSIONS.TREASURY_MANAGE)
   @ApiCreatedResponse({ type: ReceiptDetailDto })
-  amendReceipt(@Param('id') id: string, @Body() dto: AmendVoucherDto) {
-    return this.vouchers.amendVoucher('receipt', BigInt(id), dto);
+  postReceipt(@Param('id') id: string) {
+    return this.vouchers.postVoucher('receipt', BigInt(id));
   }
 
-  @Post('payments/:id/amend')
+  @Post('payments/:id/post')
   @RequiresIdempotencyKey()
   @RequirePermission(PERMISSIONS.TREASURY_MANAGE)
   @ApiCreatedResponse({ type: PaymentDetailDto })
-  amendPayment(@Param('id') id: string, @Body() dto: AmendVoucherDto) {
-    return this.vouchers.amendVoucher('payment', BigInt(id), dto);
+  postPayment(@Param('id') id: string) {
+    return this.vouchers.postVoucher('payment', BigInt(id));
   }
 
   @Post('receipts/:id/allocations')

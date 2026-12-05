@@ -18,6 +18,7 @@ import { PERMISSIONS } from '../../auth/permissions';
 import { COST_CENTERS_QUERY_KEY, useCostCenters } from '../../hooks/useCostCenters';
 import { codeAndName, displayName } from '../../i18n/displayName';
 import { costCenterTree, type CostCenterNode } from './costCenterTree';
+import { apiErrorText } from '../../api/errors';
 
 interface CentreForm {
   code?: string;
@@ -55,25 +56,28 @@ export function CostCentersTab() {
   const expandedKeys = groupIds.filter((id) => !collapsed.has(id));
 
   const showError = (err: unknown) =>
-    message.error(
-      err instanceof ApiError ? t(`errors.${err.code}`, { defaultValue: err.message }) : t('errors.INTERNAL'),
+    void message.error(
+      apiErrorText(t, err),
     );
   const refresh = () => void queryClient.invalidateQueries({ queryKey: COST_CENTERS_QUERY_KEY });
 
   const save = useMutation({
-    mutationFn: (v: CentreForm): Promise<unknown> => {
+    mutationFn: async (v: CentreForm) => {
       if (dialog?.mode === 'edit') {
-        return costCentersControllerUpdate(dialog.row.id, { nameAr: v.nameAr, nameEn: v.nameEn || null });
+        return (await costCentersControllerUpdate(dialog.row.id, { nameAr: v.nameAr, nameEn: v.nameEn || null })).data;
       }
-      return costCentersControllerCreate({
-        code: v.code ?? '',
+      return (await costCentersControllerCreate({
+        code: v.code?.trim() ? v.code : undefined,
         nameAr: v.nameAr,
         nameEn: v.nameEn || undefined,
         parentId: dialog?.parent?.id,
-      });
+      })).data;
     },
-    onSuccess: () => {
-      message.success(t('costCenters.saved'));
+    onSuccess: (saved) => {
+      const generatedCode = dialog?.mode !== 'edit' && !form.getFieldValue('code')?.trim();
+      message.success(
+        generatedCode ? t('sequences.generatedCode', { code: saved.code }) : t('costCenters.saved'),
+      );
       setDialog(null);
       form.resetFields();
       refresh();
@@ -226,8 +230,8 @@ export function CostCentersTab() {
         <Form form={form} layout="vertical" onFinish={(v) => save.mutate(v)}>
           <FormSection title={t('costCenters.title')} icon={<ApartmentOutlined />}>
             {dialog?.mode !== 'edit' && (
-              <Form.Item name="code" label={t('costCenters.code')} rules={[{ required: true, whitespace: true }]}>
-                <Input maxLength={50} dir="ltr" />
+              <Form.Item name="code" label={t('costCenters.code')}>
+                <Input maxLength={50} dir="ltr" placeholder={t('sequences.automatic')} />
               </Form.Item>
             )}
             {dialog?.mode === 'create' && dialog.parent && (

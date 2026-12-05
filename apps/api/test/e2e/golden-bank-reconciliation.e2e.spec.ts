@@ -352,12 +352,53 @@ describe('R3 — reopen', () => {
 });
 
 describe('concurrency', () => {
-  it('reconciles a statement once under two concurrent requests', async () => {
+  it('hides and refuses unposted lines, then reconciles once under concurrent requests', async () => {
     const march = ((await post(
       'bank-statements',
       { bankAccountId, startDate: '2031-03-01', endDate: '2031-03-31', openingBalance: '1007.500', closingBalance: '1007.500' },
       'create March',
     )) as Detail).id;
+    const entry = (await postJournal('2031-03-15', [
+      { accountId: accounts['1102'], debit: '40.000' },
+      { accountId: accounts['4101'], credit: '40.000' },
+    ])) as { id: string };
+    h.ok(await h.act(token, `journal-entries/${entry.id}/unpost`, { reason: 'Correct bank deposit' }), 201, 'unpost bank entry');
+    const [journalLine] = (await boot.db.query(
+      `SELECT l.id FROM journal_lines l
+       JOIN journal_entries e ON e.tenant_id = l.tenant_id AND e.id = l.journal_entry_id
+       WHERE e.id = ? AND l.account_id = ?`,
+      [entry.id, accounts['1102']],
+    )) as { id: bigint }[];
+    const journalLineId = journalLine!.id.toString();
+    const candidates = h.ok(await h.get(token, `bank-statements/${march}/candidates`), 200, 'March candidates') as {
+      id: string;
+    }[];
+    expect(candidates.map((line) => line.id)).not.toContain(journalLineId);
+    const beforeMatch = await detail(march);
+    expect(
+      [...beforeMatch.outstandingDeposits, ...beforeMatch.outstandingPayments].map((line) => line.id),
+    ).not.toContain(journalLineId);
+
+    const withDraftLine = await addLine(march, {
+      lineDate: '2031-03-15',
+      description: 'Unposted deposit',
+      deposit: '40.000',
+    });
+    const statementLine = withDraftLine.lines[0]!;
+    expect(
+      h.err(
+        await h.api().post(`/api/v1/bank-statements/${march}/matches`).set(h.auth(token)).send({
+          statementLineId: statementLine.id,
+          journalLineIds: [journalLineId],
+        }),
+      ),
+    ).toEqual([409, 'ENTRY_NOT_POSTED']);
+    h.ok(
+      await h.api().delete(`/api/v1/bank-statements/${march}/lines/${statementLine.id}`).set(h.auth(token)),
+      200,
+      'remove test statement line',
+    );
+
     const results = await Promise.all([
       h.act(token, `bank-statements/${march}/reconcile`),
       h.act(token, `bank-statements/${march}/reconcile`),

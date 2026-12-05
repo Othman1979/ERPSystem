@@ -1,11 +1,13 @@
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { Button, InputNumber, Typography } from 'antd';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GridHint } from '../../components/GridHint';
 import { GridSelect } from '../../components/GridSelect';
 import { cellLabel } from '../../components/gridA11y';
 import { UnitCell } from '../../components/UnitCell';
 import type { SalesFormLine } from './salesLines';
+import { dec } from '../../format/number';
 
 /** A line of a sales form, keyed while it is on screen. */
 export interface SalesLineDraft extends SalesFormLine {
@@ -22,33 +24,40 @@ export function SalesLinesGrid({
   itemOptions,
   onItemSearch,
   priceOf,
+  onPriceSuggested,
   nextKey,
   lineError,
   priceGaps,
+  renderAfterLine,
 }: {
   lines: SalesLineDraft[];
   onChange: (lines: SalesLineDraft[]) => void;
   itemOptions: { value: string; label: string }[];
   onItemSearch: (text: string) => void;
   /** Default unit price of an item, used when the line has none yet. */
-  priceOf: (itemId: string) => string | undefined;
+  priceOf: (itemId: string, unitId?: string) => string | undefined;
+  onPriceSuggested?: (itemId: string, itemUnitId: string | undefined, price: string) => void;
   nextKey: () => number;
   lineError?: string;
   /** Row indexes whose unit price is missing; marked as errors. */
   priceGaps: ReadonlySet<number>;
+  renderAfterLine?: (line: SalesLineDraft, row: number) => ReactNode;
 }) {
   const { t } = useTranslation();
 
   const update = (key: number, patch: Partial<SalesLineDraft>) =>
     onChange(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
-  const pickItem = (line: SalesLineDraft, itemId: string) =>
+  const pickItem = (line: SalesLineDraft, itemId: string) => {
+    const suggested = priceOf(itemId);
+    if (!line.unitPrice?.trim() && suggested !== undefined) onPriceSuggested?.(itemId, undefined, suggested);
     update(line.key, {
       itemId,
       // A unit belongs to one item: a new item starts on its base unit.
       itemUnitId: undefined,
-      unitPrice: line.unitPrice?.trim() ? line.unitPrice : (priceOf(itemId) ?? null),
+      unitPrice: line.unitPrice?.trim() ? line.unitPrice : (suggested ?? null),
     });
+  };
 
   const remove = (key: number) => {
     const next = lines.filter((l) => l.key !== key);
@@ -70,9 +79,9 @@ export function SalesLinesGrid({
               <th style={{ width: 36 }} />
             </tr>
           </thead>
-          <tbody>
-            {lines.map((l, row) => (
-              <tr key={l.key}>
+          {lines.map((l, row) => (
+            <tbody key={l.key}>
+              <tr>
                 <td className="row-no">{row + 1}</td>
                 <td>
                   <GridSelect
@@ -92,7 +101,24 @@ export function SalesLinesGrid({
                     itemId={l.itemId}
                     value={l.itemUnitId}
                     label={cellLabel(t, t('procurement.unit'), row)}
-                    onChange={(itemUnitId) => update(l.key, { itemUnitId })}
+                    onChange={(itemUnitId) => {
+                      if (!l.itemId) {
+                        update(l.key, { itemUnitId });
+                        return;
+                      }
+                      const previousDefault = priceOf(l.itemId, l.itemUnitId);
+                      const nextDefault = priceOf(l.itemId, itemUnitId);
+                      const isAutomatic =
+                        !l.unitPrice?.trim() ||
+                        (previousDefault !== undefined && dec(l.unitPrice).eq(previousDefault));
+                      if (isAutomatic && nextDefault !== undefined) {
+                        onPriceSuggested?.(l.itemId, itemUnitId, nextDefault);
+                      }
+                      update(l.key, {
+                        itemUnitId,
+                        ...(isAutomatic && nextDefault !== undefined ? { unitPrice: nextDefault } : {}),
+                      });
+                    }}
                   />
                 </td>
                 <td className="num-cell">
@@ -151,8 +177,13 @@ export function SalesLinesGrid({
                   />
                 </td>
               </tr>
-            ))}
-          </tbody>
+              {renderAfterLine?.(l, row) && (
+                <tr className="invoice-line-hint-row">
+                  <td colSpan={7}>{renderAfterLine(l, row)}</td>
+                </tr>
+              )}
+            </tbody>
+          ))}
         </table>
       </div>
       <div className="entry-grid-footer">

@@ -48,7 +48,7 @@ export function OrderInvoiceModal({
       void invalidateSalesCycle(queryClient);
       onCreated(res.data.id);
     },
-    onError: (err) => apiMessage.error(errorText(t, err)),
+    onError: (err) => void apiMessage.error(errorText(t, err)),
   });
 
   const submit = () => {

@@ -1,8 +1,11 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
+  ArrayUnique,
+  IsArray,
   IsBoolean,
   IsDateString,
+  IsEnum,
   IsIn,
   IsInt,
   IsOptional,
@@ -11,12 +14,15 @@ import {
   Max,
   MaxLength,
   Min,
+  MinLength,
   ValidateIf,
 } from 'class-validator';
 
 import { PageQueryDto, SortParam, sortValues } from '../../../common/paging/page-query.dto.js';
+import { TenantModuleCode } from '../../../generated/prisma/enums.js';
 
-const TENANT_STATUSES = ['TRIAL', 'ACTIVE', 'PAST_DUE', 'SUSPENDED', 'CANCELLED'] as const;
+const TENANT_STATUSES = ['PENDING_APPROVAL', 'TRIAL', 'ACTIVE', 'PAST_DUE', 'SUSPENDED', 'CANCELLED'] as const;
+const STATUS_UPDATE_STATUSES = ['TRIAL', 'ACTIVE', 'PAST_DUE', 'SUSPENDED', 'CANCELLED'] as const;
 
 export const ADMIN_TENANT_SORT_KEYS = ['id', 'name', 'createdAt'] as const;
 export const ADMIN_TENANT_SORTS = sortValues(ADMIN_TENANT_SORT_KEYS);
@@ -40,13 +46,39 @@ export class ListTenantsQueryDto extends PageQueryDto {
 const AMOUNT = /^\d{1,12}(\.\d{1,3})?$/;
 
 export class UpdateTenantStatusDto {
-  @IsIn(TENANT_STATUSES)
-  status!: (typeof TENANT_STATUSES)[number];
+  @ApiProperty({ enum: STATUS_UPDATE_STATUSES })
+  @IsIn(STATUS_UPDATE_STATUSES)
+  status!: (typeof STATUS_UPDATE_STATUSES)[number];
 
   @IsOptional()
   @IsString()
   @MaxLength(500)
   reason?: string;
+}
+
+export class RejectPendingTenantDto {
+  @ApiProperty({ minLength: 1, maxLength: 500 })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(500)
+  reason!: string;
+}
+
+export class ApproveTenantDto {
+  @ApiPropertyOptional({ enum: TenantModuleCode, enumName: 'TenantModuleCode', isArray: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsEnum(TenantModuleCode, { each: true })
+  modules?: TenantModuleCode[];
+}
+
+export class UpdateTenantModulesDto {
+  @ApiProperty({ enum: TenantModuleCode, enumName: 'TenantModuleCode', isArray: true })
+  @IsArray()
+  @ArrayUnique()
+  @IsEnum(TenantModuleCode, { each: true })
+  modules!: TenantModuleCode[];
 }
 
 export class ExtendTrialDto {

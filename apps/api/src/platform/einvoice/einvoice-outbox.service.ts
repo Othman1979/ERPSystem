@@ -51,6 +51,7 @@ export class EInvoiceOutboxService {
       paymentType: 'CASH' | 'CREDIT';
       grandTotal: Decimal.Value;
       buyer: BuyerSource;
+      taxTreatment: 'STANDARD' | 'EXEMPT_ENTITY' | 'DEVELOPMENT_ZONE' | 'EXPORT';
       lines: { taxRate: Decimal.Value; taxAmount: Decimal.Value; einvoiceCode: string | null }[];
     },
   ): Promise<void> {
@@ -58,6 +59,12 @@ export class EInvoiceOutboxService {
     if (!settings) return;
     const r = resolveBuyer(input.buyer, input.paymentType, input.grandTotal);
     if (!r.ok) throw new DomainError(ErrorCode.EINVOICE_BUYER_REQUIRED, r.reason);
+    if (settings.track === 'GENERAL_SALES' && input.taxTreatment === 'DEVELOPMENT_ZONE' && r.buyer.scheme !== 'TN') {
+      throw new DomainError(
+        ErrorCode.EINVOICE_NOT_READY,
+        'A development-zone invoice requires the buyer tax-number scheme TN',
+      );
+    }
     for (const l of input.lines) {
       if (settings.track === 'INCOME') {
         if (!new Decimal(l.taxAmount).isZero()) {

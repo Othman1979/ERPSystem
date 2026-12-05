@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { RequirePermission } from '../../common/decorators/auth.decorators.js';
+import { RequirePermission, RequiresModule } from '../../common/decorators/auth.decorators.js';
 import { PERMISSIONS } from '../../common/permissions/permissions.js';
 import { ListEInvoiceSubmissionsQueryDto, UpdateEInvoiceSettingsDto } from './dto/einvoice.dto.js';
 import { EInvoiceSettingsService } from './einvoice-settings.service.js';
@@ -14,6 +14,7 @@ import {
 /** JoFotara settings and the follow-up screen (Phase 7, docs/decisions/0005). */
 @ApiTags('einvoice')
 @Controller('einvoice')
+@RequiresModule('TRADE')
 export class EInvoiceController {
   constructor(
     private readonly settings: EInvoiceSettingsService,

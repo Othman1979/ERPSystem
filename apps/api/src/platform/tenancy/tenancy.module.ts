@@ -7,9 +7,10 @@ import { TenantProvisioningService } from './tenant-provisioning.service.js';
 import { TenantDbPoolService } from './tenant-db-pool.service.js';
 import { TenantMigrationService } from './tenant-migration.service.js';
 import { TenantFanoutService } from '../../prisma/tenant-fanout.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
 
 @Module({
-  imports: [PrismaModule, AccountingModule],
+  imports: [PrismaModule, AccountingModule, NotificationsModule],
   providers: [
     TenantDatabaseProvisioner,
     TenantMirrorService,

@@ -16,6 +16,7 @@ import { FormDialog, FormSection } from './FormDialog';
 import { codeAndName } from '../i18n/displayName';
 import { ACCOUNTS_QUERY_KEY, useAccounts, type AccountRow } from '../hooks/useAccounts';
 import { useCostCenters } from '../hooks/useCostCenters';
+import { apiErrorText } from '../api/errors';
 
 const CASH_FLOW_ACTIVITIES: CashFlowActivity[] = ['OPERATING', 'INVESTING', 'FINANCING'];
 
@@ -201,7 +202,7 @@ export function AccountFormDialog({
         apiMessage.error(t('accounts.errors.usedInDocuments', { documents }));
         return;
       }
-      apiMessage.error(t(`errors.${err.code}`, { defaultValue: err.message }));
+      apiMessage.error(apiErrorText(t, err));
     },
   });
 

@@ -114,7 +114,10 @@ BACKUP_VERIFY_DATABASE_URL="mysql://<user>:<password>@localhost:3306/<القاع
 BACKUP_ENCRYPTION_KEY="<32 بايتاً عشوائياً base64>"   # احفظه خارج الخادم: فقده = فقد كل النسخ الاحتياطية
 ERROR_LOG_FILE=/home/<user>/erp-data/logs/errors-fallback.log   # الأخطاء التي لم تُكتب في القاعدة
 ALERT_WEBHOOK_URL="https://..."           # اختياري
+SIGNUP_APPROVAL=false                     # اختياري؛ true يعلّق التسجيلات الجديدة حتى موافقة مدير المنصة
 ```
+
+`SIGNUP_APPROVAL` is off by default. Keep it off for Windows LAN deployments unless platform-admin review is intentionally enabled.
 
 - **ما يرفضه الإنتاج** (الرسالة تسمّي المتغير):
   - سرّ فيه `change-me` أو `dev-only` أو `example`، أي قيمة منسوخة من ملف مثال؛
@@ -187,6 +190,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
    PATH=<مجلد node>:/usr/local/bin:/usr/bin:/bin
    30 0 * * *  cd ~/erp/apps/api && node dist/jobs/cli.js tenant-status   >> ~/erp-data/logs/jobs.log 2>&1
    * * * * *   cd ~/erp/apps/api && node dist/jobs/cli.js einvoice-send   > /dev/null 2>> ~/erp-data/logs/jobs.log
+   * * * * *   erp $J.notify.lock node dist/jobs/cli.js notify-send >> $L/notify-send.log 2>&1
    15 2 * * *  cd ~/erp/apps/api && node dist/jobs/cli.js backup          >> ~/erp-data/logs/jobs.log 2>&1
    5 * * * *   cd ~/erp/apps/api && node dist/jobs/cli.js error-digest    >> ~/erp-data/logs/jobs.log 2>&1
    15 3 * * *  cd ~/erp/apps/api && node dist/jobs/cli.js stock-verify    >> ~/erp-data/logs/jobs.log 2>&1

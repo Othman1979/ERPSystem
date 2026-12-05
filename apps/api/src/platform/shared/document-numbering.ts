@@ -28,10 +28,13 @@ export async function allocateDocumentNo(
     },
   });
   if (!fiscalYear) {
-    throw new DomainError(ErrorCode.PERIOD_CLOSED, 'No fiscal year covers this date');
+    const dateOnly = date.toISOString().slice(0, 10);
+    throw new DomainError(ErrorCode.FISCAL_PERIOD_MISSING, 'No fiscal year covers this date', { date: dateOnly });
   }
 
-  const rows = (await tx.$queryRaw`
+  const lockSequence = () => tx.$queryRaw<
+    { id: bigint; prefix: string; next_number: number; padding: number }[]
+  >`
     SELECT id, prefix, next_number, padding
     FROM document_sequences
     WHERE tenant_id = ${tenantId}
@@ -39,7 +42,32 @@ export async function allocateDocumentNo(
       AND document_type = ${documentType}
       AND fiscal_year_id = ${fiscalYear.id}
     FOR UPDATE
-  `) as { id: bigint; prefix: string; next_number: number; padding: number }[];
+  `;
+  let rows = await lockSequence();
+  if (!rows[0] && documentType.startsWith('VK:')) {
+    const code = documentType.slice(3);
+    const kind = await tx.journalVoucherKind.findFirst({
+      where: { tenantId, companyId, code },
+      select: { prefix: true, startNumber: true, padding: true },
+    });
+    if (!kind) throw DomainError.notFound('JournalVoucherKind', code);
+    try {
+      await tx.documentSequence.create({
+        data: {
+          tenantId,
+          companyId,
+          documentType,
+          fiscalYearId: fiscalYear.id,
+          prefix: `${kind.prefix}-${fiscalYear.code}`,
+          nextNumber: kind.startNumber,
+          padding: kind.padding,
+        },
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'P2002') throw error;
+    }
+    rows = await lockSequence();
+  }
 
   const seq = rows[0];
   if (!seq) {

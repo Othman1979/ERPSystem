@@ -8,12 +8,13 @@ import { findPage } from '../../common/paging/find-page.js';
 import { withLineCounts } from '../../common/paging/line-counts.js';
 import { orderByOf, pageWindow } from '../../common/paging/page-query.dto.js';
 import { assertProcurementLevel, lockCompanyProcurement, lockProcurementLevel } from '../../common/procurement/procurement-level.js';
-import { Prisma } from '../../generated/prisma/client.js';
+import { Prisma, type SupplierTaxTreatment } from '../../generated/prisma/client.js';
 import { POSTING_TX_OPTIONS } from '../../prisma/transaction-options.js';
 import { CatalogService } from '../inventory/catalog.service.js';
 import { PartiesService } from '../parties/parties.service.js';
 import { allocateDocumentNo } from '../shared/document-numbering.js';
 import { DocumentSupportService } from '../shared/document-support.service.js';
+import { ensureSupplierTaxCategory, isZeroTaxSupplier } from '../shared/supplier-tax.js';
 import type {
   CreatePurchaseQuoteDto,
   ListPurchaseQuotesQueryDto,
@@ -120,19 +121,28 @@ export class PurchaseQuotesService {
     const { tenantId, db } = this.support.tenant();
     const companyId = await this.support.companyId(db);
     const requestId = BigInt(dto.requestId);
-    await this.parties.assertActiveSupplier(BigInt(dto.supplierId));
+    const supplierId = BigInt(dto.supplierId);
     const created = await this.support.withRetry(() =>
       db.$transaction(async (tx) => {
         const req = await this.lockApprovedRequest(tx, tenantId, companyId, requestId);
+        const supplierTaxTreatment = await this.parties.assertActiveSupplier(supplierId, tx);
+        const supplierTaxCategory = await ensureSupplierTaxCategory(tx, tenantId, supplierTaxTreatment);
         const pricesIncludeTax = req.pricesIncludeTax;
-        const lines = await this.quoteLines(tx, requestId, dto.lines);
+        const lines = await this.quoteLines(
+          tx,
+          requestId,
+          dto.lines,
+          supplierTaxTreatment,
+          supplierTaxCategory?.id ?? null,
+        );
         const quote = await tx.purchaseQuote.create({
           data: {
             tenantId,
             companyId,
             branchId: req.branch_id,
             requestId,
-            supplierId: BigInt(dto.supplierId),
+            supplierId,
+            supplierTaxTreatment,
             quoteDate: new Date(dto.quoteDate),
             validUntil: dto.validUntil ? new Date(dto.validUntil) : null,
             notes: dto.notes ?? null,
@@ -153,17 +163,25 @@ export class PurchaseQuotesService {
     const { tenantId, db } = this.support.tenant();
     const companyId = await this.support.companyId(db);
     const requestId = await this.requestIdOf(id);
-    await this.parties.assertActiveSupplier(BigInt(dto.supplierId));
+    const supplierId = BigInt(dto.supplierId);
     await this.support.withRetry(() =>
       db.$transaction(async (tx) => {
         const { pricesIncludeTax } = await this.lockApprovedRequest(tx, tenantId, companyId, requestId);
         const quote = await lockDocument(tx, 'purchase_quotes', tenantId, id);
         assertBranchAllowed(quote.branch_id);
         assertStatus('quote', quote.status, ['DRAFT'], 'edited');
+        const current = await tx.purchaseQuote.findUnique({
+          where: { id },
+          select: { supplierId: true, supplierTaxTreatment: true },
+        });
+        if (!current) throw DomainError.notFound('PurchaseQuote', id.toString());
+        const supplierTaxTreatment = await this.parties.assertActiveSupplier(supplierId, tx);
+        const supplierTaxCategory = await ensureSupplierTaxCategory(tx, tenantId, supplierTaxTreatment);
         await tx.purchaseQuote.update({
           where: { id },
           data: {
-            supplierId: BigInt(dto.supplierId),
+            supplierId,
+            supplierTaxTreatment,
             quoteDate: new Date(dto.quoteDate),
             validUntil: dto.validUntil ? new Date(dto.validUntil) : null,
             notes: dto.notes ?? null,
@@ -171,8 +189,27 @@ export class PurchaseQuotesService {
             updatedBy: this.support.userId() ?? null,
           },
         });
-        if (dto.lines) {
-          const lines = await this.quoteLines(tx, requestId, dto.lines);
+        if (
+          dto.lines ||
+          current.supplierId !== supplierId ||
+          current.supplierTaxTreatment !== supplierTaxTreatment
+        ) {
+          const wanted = dto.lines ?? (await tx.purchaseQuoteLine.findMany({
+            where: { quoteId: id },
+            orderBy: { lineNo: 'asc' },
+            select: { requestLineId: true, qty: true, note: true },
+          })).map((line) => ({
+            requestLineId: line.requestLineId.toString(),
+            qty: line.qty.toString(),
+            ...(line.note ? { note: line.note } : {}),
+          }));
+          const lines = await this.quoteLines(
+            tx,
+            requestId,
+            wanted,
+            supplierTaxTreatment,
+            supplierTaxCategory?.id ?? null,
+          );
           await tx.purchaseQuoteLine.deleteMany({ where: { quoteId: id } });
           await tx.purchaseQuoteLine.createMany({ data: lines.map((l, i) => ({ tenantId, quoteId: id, lineNo: i + 1, ...l })) });
         }
@@ -217,11 +254,13 @@ export class PurchaseQuotesService {
    * totals are computed here (ADR-017, tax from the item), never taken from the client.
    */
   receive(id: bigint, dto: ReceivePurchaseQuoteDto) {
-    return this.transition(id, 'receive', ['SENT'], true, async (tx) => {
+    return this.transition(id, 'receive', ['SENT'], true, async (tx, tenantId) => {
       const quote = await tx.purchaseQuote.findFirstOrThrow({
         where: { id },
-        select: { pricesIncludeTax: true, lines: { orderBy: { lineNo: 'asc' } } },
+        select: { supplierId: true, pricesIncludeTax: true, lines: { orderBy: { lineNo: 'asc' } } },
       });
+      const supplierTaxTreatment = await this.parties.assertActiveSupplier(quote.supplierId, tx);
+      const supplierTaxCategory = await ensureSupplierTaxCategory(tx, tenantId, supplierTaxTreatment);
       const prices = new Map<bigint, (typeof dto.lines)[number]>();
       for (const l of dto.lines) {
         const lineId = BigInt(l.lineId);
@@ -240,7 +279,17 @@ export class PurchaseQuotesService {
         tx,
       );
       const priced = quote.lines.map((l) => {
-        const item = resolvePurchaseItem(refs, { itemId: l.itemId.toString(), itemUnitId: l.itemUnitId?.toString() ?? null, qty: l.qty.toString() });
+        const resolvedItem = resolvePurchaseItem(refs, {
+          itemId: l.itemId.toString(),
+          itemUnitId: l.itemUnitId?.toString() ?? null,
+          qty: l.qty.toString(),
+        });
+        if (isZeroTaxSupplier(supplierTaxTreatment) && supplierTaxCategory === null) {
+          throw new DomainError(ErrorCode.INTERNAL, 'The supplier tax category was not created');
+        }
+        const item = isZeroTaxSupplier(supplierTaxTreatment)
+          ? { ...resolvedItem, taxCategoryId: supplierTaxCategory!.id, taxRate: new Decimal(0) }
+          : resolvedItem;
         const p = prices.get(l.id)!;
         return { id: l.id, line: priceLine(item, p.unitPrice, p.discountPct, quote.pricesIncludeTax) };
       });
@@ -250,6 +299,7 @@ export class PurchaseQuotesService {
       }
       return {
         status: 'RECEIVED',
+        supplierTaxTreatment,
         ...documentTotals(priced.map((p) => p.line)),
         supplierRef: dto.supplierRef ?? null,
         ...(dto.validUntil ? { validUntil: new Date(dto.validUntil) } : {}),
@@ -350,7 +400,13 @@ export class PurchaseQuotesService {
   }
 
   /** Quote lines from request lines: the given ones (each once), or every line with something left. */
-  private async quoteLines(tx: Prisma.TransactionClient, requestId: bigint, wanted: PurchaseQuoteLineInputDto[] | undefined) {
+  private async quoteLines(
+    tx: Prisma.TransactionClient,
+    requestId: bigint,
+    wanted: PurchaseQuoteLineInputDto[] | undefined,
+    supplierTaxTreatment: SupplierTaxTreatment,
+    supplierTaxCategoryId: bigint | null,
+  ) {
     const reqLines = await tx.purchaseRequestLine.findMany({ where: { requestId }, orderBy: { lineNo: 'asc' } });
     const byId = new Map(reqLines.map((l) => [l.id, l]));
     const picks = wanted
@@ -371,14 +427,17 @@ export class PurchaseQuotesService {
     );
     return picks.map((p) => {
       const item = resolvePurchaseItem(refs, { itemId: p.line.itemId.toString(), itemUnitId: p.line.itemUnitId?.toString() ?? null, qty: p.qty.toString() });
+      if (isZeroTaxSupplier(supplierTaxTreatment) && supplierTaxCategoryId === null) {
+        throw new DomainError(ErrorCode.INTERNAL, 'The supplier tax category was not created');
+      }
       return {
         requestLineId: p.line.id,
         itemId: item.itemId,
         itemUnitId: item.itemUnitId,
         qty: item.qty,
         qtyBase: item.qtyBase,
-        taxCategoryId: item.taxCategoryId,
-        taxRate: item.taxRate,
+        taxCategoryId: isZeroTaxSupplier(supplierTaxTreatment) ? supplierTaxCategoryId : item.taxCategoryId,
+        taxRate: isZeroTaxSupplier(supplierTaxTreatment) ? new Decimal(0) : item.taxRate,
         note: p.note,
       };
     });

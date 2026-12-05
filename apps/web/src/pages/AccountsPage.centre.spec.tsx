@@ -179,4 +179,14 @@ describe('AccountsPage centre-required switch', () => {
     await flush();
     expect(rowOf('4101')?.textContent).not.toContain(i18n.t('costCenters.requiredTag'));
   });
+
+  it('keeps the account statement shortcut in the account list', async () => {
+    renderWithProviders(<AccountsPage />);
+    await flush();
+
+    const statementButton = [...(rowOf('1101')?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(
+      (button) => button.textContent?.includes(i18n.t('reports.accountStatement')),
+    );
+    expect(statementButton).toBeTruthy();
+  });
 });

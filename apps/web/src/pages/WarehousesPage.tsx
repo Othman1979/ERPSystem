@@ -4,7 +4,6 @@ import { Button, Card, Form, Input, Select, Space, Table, Tag, message } from 'a
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ApiError,
   branchesControllerList,
   partiesControllerList,
   warehousesControllerCreate,
@@ -20,6 +19,7 @@ import { tableLocale } from '../components/QueryState';
 import { RemoteSelect, PICKER_PAGE_SIZE } from '../components/RemoteSelect';
 import { useCompany } from '../components/CompanyProfileForm';
 import { codeAndName, displayName } from '../i18n/displayName';
+import { apiErrorText } from '../api/errors';
 
 type Warehouse = WarehouseListItemDto;
 
@@ -45,10 +45,8 @@ export function WarehousesPage() {
   });
 
   const showError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['warehouses'] });
 
@@ -60,7 +58,7 @@ export function WarehousesPage() {
       branchId?: string;
       address?: string;
       consignmentSupplierId?: string;
-    }): Promise<unknown> => {
+    }) => {
       // Update accepts null to clear optional fields; create takes them as omitted (optional, non-null).
       if (editing) {
         const payload: UpdateWarehouseDto = {
@@ -70,10 +68,10 @@ export function WarehousesPage() {
           address: v.address || null,
           ...(consignmentEnabled ? { consignmentSupplierId: v.consignmentSupplierId || null } : {}),
         };
-        return warehousesControllerUpdate(editing.id, payload);
+        return (await warehousesControllerUpdate(editing.id, payload)).data;
       }
-      return warehousesControllerCreate({
-        code: v.code!,
+      return (await warehousesControllerCreate({
+        code: v.code?.trim() ? v.code : undefined,
         nameAr: v.nameAr,
         nameEn: v.nameEn || undefined,
         branchId: v.branchId || undefined,
@@ -81,10 +79,13 @@ export function WarehousesPage() {
         ...(consignmentEnabled && v.consignmentSupplierId
           ? { consignmentSupplierId: v.consignmentSupplierId }
           : {}),
-      });
+      })).data;
     },
-    onSuccess: () => {
-      apiMessage.success(t('common.saved'));
+    onSuccess: (saved) => {
+      const generatedCode = !editing && !form.getFieldValue('code')?.trim();
+      apiMessage.success(
+        generatedCode ? t('sequences.generatedCode', { code: saved.code }) : t('common.saved'),
+      );
       invalidate();
       setModalOpen(false);
       setEditing(null);
@@ -205,8 +206,8 @@ export function WarehousesPage() {
         <Form form={form} layout="vertical" onFinish={(v) => save.mutate(v)}>
           <FormSection title={t('warehouses.details')} icon={<ContainerOutlined />}>
             {!editing && (
-              <Form.Item name="code" label={t('warehouses.code')} rules={[{ required: true }]}>
-                <Input maxLength={50} />
+              <Form.Item name="code" label={t('warehouses.code')}>
+                <Input maxLength={50} placeholder={t('sequences.automatic')} />
               </Form.Item>
             )}
             <Form.Item name="nameAr" label={t('warehouses.nameAr')} rules={[{ required: true }]}>
@@ -239,11 +240,8 @@ export function WarehousesPage() {
                       pageSize: PICKER_PAGE_SIZE,
                       ...(q ? { q } : {}),
                     };
-                    const [suppliers, both] = await Promise.all([
-                      partiesControllerList({ ...params, partyType: 'SUPPLIER' }, { signal }),
-                      partiesControllerList({ ...params, partyType: 'BOTH' }, { signal }),
-                    ]);
-                    return [...suppliers.data.items, ...both.data.items].map((party) => ({
+                    const suppliers = await partiesControllerList({ ...params, partyType: 'SUPPLIER' }, { signal });
+                    return suppliers.data.items.map((party) => ({
                       value: party.id,
                       label: codeAndName(party),
                     }));

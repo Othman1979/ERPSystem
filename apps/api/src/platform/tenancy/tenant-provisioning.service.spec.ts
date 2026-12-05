@@ -15,6 +15,7 @@ describe('TenantProvisioningService', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     const dto = {
       tenantName: 'Tenant',
@@ -49,6 +50,7 @@ describe('TenantProvisioningService', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     const dto = {
       tenantName: 'Tenant',
@@ -80,6 +82,7 @@ describe('TenantProvisioningService', () => {
       plan: { findFirst: async () => ({ id: 1n }) },
       user: { findUnique: async () => null, create: async () => user },
       tenant: { create: async () => tenant },
+      tenantModule: { createMany: async () => undefined },
       subscription: { create: async () => undefined },
     };
     const control = {
@@ -97,6 +100,7 @@ describe('TenantProvisioningService', () => {
         },
       } as never,
       { claimPoolDatabase: async () => null } as never,
+      {} as never,
       {} as never,
       {} as never,
     );

@@ -72,6 +72,10 @@ export class SalesQuoteInputDto {
   @Matches(ID_PATTERN, ID_MESSAGE)
   customerId!: string;
 
+  @IsOptional()
+  @Matches(ID_PATTERN, ID_MESSAGE)
+  priceListId?: string | null;
+
   /** Optional: the warehouse the quote is for (its branch applies, ADR-003). */
   @IsOptional()
   @Matches(ID_PATTERN, ID_MESSAGE)
@@ -173,6 +177,10 @@ export class SalesOrderInputDto {
 
   @Matches(ID_PATTERN, ID_MESSAGE)
   customerId!: string;
+
+  @IsOptional()
+  @Matches(ID_PATTERN, ID_MESSAGE)
+  priceListId?: string | null;
 
   /** The warehouse the goods leave from; the order's branch is its branch (ADR-003). */
   @Matches(ID_PATTERN, ID_MESSAGE)

@@ -65,6 +65,11 @@ export class CreateSalesInvoiceDto {
   @Matches(INT_STRING)
   customerId!: string;
 
+  @IsOptional()
+  @IsString()
+  @Matches(INT_STRING)
+  priceListId?: string | null;
+
   @IsString()
   @Matches(INT_STRING)
   warehouseId!: string;
@@ -116,6 +121,12 @@ export class PreviewSalesInvoiceDto {
   @IsString()
   @Matches(ID_PATTERN)
   invoiceId?: string;
+
+  @IsOptional()
+  @ApiPropertyOptional({ type: String })
+  @IsString()
+  @Matches(ID_PATTERN)
+  customerId?: string;
 
   @IsOptional()
   @ApiPropertyOptional({ type: String, pattern: '^-?\\d+(\\.\\d{1,4})?$' })

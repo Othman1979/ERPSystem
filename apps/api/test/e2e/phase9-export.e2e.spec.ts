@@ -123,6 +123,11 @@ describe('Phase 9.4 — company data export', () => {
     tokenB = regB.body.accessToken;
     tenantB = String((await api().get('/api/v1/me').set(auth(tokenB))).body.currentTenant.tenantId);
 
+    const voucherKind = await api()
+      .post('/api/v1/journal-voucher-kinds')
+      .set(auth(token))
+      .send({ code: 'EXPORT', nameAr: 'نوع للتصدير', prefix: 'EXJ', startNumber: 1, padding: 4 });
+    expect(voucherKind.status).toBe(201);
     await api().post('/api/v1/fiscal-years').set(auth(token)).send({ code: '2025', startDate: '2025-01-01', endDate: '2025-12-31' });
     const party = await api().post('/api/v1/parties').set(auth(token)).send({ code: `C-EXP-${RUN}`, nameAr: 'عميل التصدير', partyType: 'CUSTOMER' });
     expect(party.status).toBe(201);
@@ -173,6 +178,8 @@ describe('Phase 9.4 — company data export', () => {
     const credit = lines.header.indexOf('credit');
     expect(lines.rows.map((r) => r[debit]).filter((v) => v !== 0)).toEqual([12.345]);
     expect(lines.rows.map((r) => r[credit]).filter((v) => v !== 0)).toEqual([12.345]);
+    const voucherKinds = (await sheet(files, '03-journal.xlsx', 'JournalVoucherKind'))!;
+    expect(voucherKinds.rows.map((row) => row[voucherKinds.header.indexOf('code')])).toContain('EXPORT');
 
     const parties = (await sheet(files, '06-parties.xlsx', 'Party'))!;
     expect(parties.rows.map((r) => r[parties.header.indexOf('code')])).toContain(`C-EXP-${RUN}`);
@@ -245,6 +252,7 @@ describe('Phase 9.4 — company data export', () => {
     expect(JSON.stringify(parties)).not.toContain(`C-EXP-${RUN}`);
     const lines = await sheet(b, '03-journal.xlsx', 'JournalLine');
     expect(lines!.header).toEqual(['(empty)']);
+    expect((await sheet(b, '03-journal.xlsx', 'JournalVoucherKind'))!.header).toEqual(['(empty)']);
     const members = (await sheet(b, '01-company.xlsx', 'Members'))!;
     expect(members.rows.map((r) => r[members.header.indexOf('email')])).toEqual([`exb-${RUN}@test.dev`]);
     expect((await sheet(b, '01-company.xlsx', 'MemberPermission'))!.header).toEqual(['(empty)']);

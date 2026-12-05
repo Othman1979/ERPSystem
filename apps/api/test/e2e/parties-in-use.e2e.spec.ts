@@ -12,7 +12,7 @@
  * Also covers tenant isolation for the endpoint, the no-orphans invariant on
  * journal lines, and a balanced trial balance.
  *
- * Real MariaDB (erp_test), built API on :3671. Run `pnpm build` before `pnpm test`.
+ * Real MariaDB (E2E_DB_NAME), built API on :3671. Run `pnpm build` before `pnpm test`.
  */
 import 'dotenv/config';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -607,6 +607,54 @@ describe('party deactivation: delete only when unreferenced', () => {
         [A.tenantId],
       );
       expect(Number(orphans[0].n)).toBe(0);
+    },
+    T,
+  );
+
+  it(
+    'updates party codes, audits changed fields, and keeps code uniqueness tenant-scoped',
+    async () => {
+      const originalCode = `EDIT-OLD-${RUN}`;
+      const updatedCode = `EDIT-NEW-${RUN}`;
+      const editable = await party(A.token, originalCode, 'CUSTOMER');
+      const duplicate = await party(A.token, `EDIT-DUP-${RUN}`, 'CUSTOMER');
+      const update = await api()
+        .put(`/api/v1/parties/${editable}`)
+        .set(auth(A.token))
+        .send({ code: ` ${updatedCode} `, nameAr: `Renamed ${RUN}` });
+      expect(update.status).toBe(200);
+      expect((await getParty(A.token, editable)).body.code).toBe(updatedCode);
+
+      const audits = await sql<{ before_json: unknown; after_json: unknown }>(
+        'SELECT before_json, after_json FROM audit_logs WHERE tenant_id = ? AND action = ? AND entity_id = ? ORDER BY id DESC LIMIT 1',
+        [A.tenantId, 'party.update', editable],
+      );
+      const json = (value: unknown) => typeof value === 'string' ? JSON.parse(value) : value;
+      expect(json(audits[0].before_json)).toMatchObject({
+        code: originalCode,
+        nameAr: originalCode,
+      });
+      expect(json(audits[0].after_json)).toMatchObject({
+        code: updatedCode,
+        nameAr: `Renamed ${RUN}`,
+      });
+      expect(Object.keys(json(audits[0].before_json) as object).sort()).toEqual(['code', 'nameAr']);
+      expect(Object.keys(json(audits[0].after_json) as object).sort()).toEqual(['code', 'nameAr']);
+
+      const conflict = await api()
+        .put(`/api/v1/parties/${editable}`)
+        .set(auth(A.token))
+        .send({ code: `EDIT-DUP-${RUN}` });
+      expect(conflict.status).toBe(409);
+      expect(conflict.body.error).toMatchObject({ code: 'CONFLICT', details: { field: 'code' } });
+      expect(duplicate).toBeTruthy();
+
+      const crossTenant = await api()
+        .put(`/api/v1/parties/${editable}`)
+        .set(auth(B.token))
+        .send({ code: updatedCode });
+      expect(crossTenant.status).toBe(404);
+      expect((await party(B.token, updatedCode, 'CUSTOMER'))).toBeTruthy();
     },
     T,
   );

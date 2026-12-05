@@ -23,7 +23,6 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import {
-  ApiError,
   partiesControllerList,
   procurementControllerCancelQuote,
   procurementControllerCloseQuote,
@@ -53,11 +52,14 @@ import { PERMISSIONS } from '../auth/permissions';
 import { DocField, DocFields, DocLayout, DocValue, useDocShortcuts } from '../components/DocLayout';
 import { FormSection } from '../components/FormDialog';
 import { GridSelect } from '../components/GridSelect';
+import { PurchasePriceHint, PurchasePriceHintsProvider } from '../components/PurchasePriceHints';
 import { ListToolbar } from '../components/ListToolbar';
 import { PageHeader } from '../components/PageHeader';
 import { ResponsiveTable } from '../components/ResponsiveTable';
+import { EditRowButton } from '../components/EditRowButton';
 import { PrintPdfButton } from '../components/PrintPdfButton';
 import { PICKER_PAGE_SIZE, RemoteSelect } from '../components/RemoteSelect';
+import { useSupplierTaxTreatment } from './purchases/useSupplierTaxTreatment';
 import { CostCenterLabel, CostCenterSelect } from '../components/CostCenterField';
 import { StatusTag, type StatusTone } from '../components/StatusTag';
 import { tableLocale } from '../components/QueryState';
@@ -79,6 +81,7 @@ import {
 } from './procurement/quotePayload';
 import { invalidateProcurement, procurementKeys } from './procurement/queryKeys';
 import { EnterNav } from '../components/EnterNav';
+import { apiErrorText } from '../api/errors';
 
 // ------------------------------------------------------------------ shared
 
@@ -235,10 +238,8 @@ function QuotesTab({ initialRequestId }: { initialRequestId?: string }) {
   });
 
   const onError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
   const send = useMutation({
     mutationFn: (id: string) => procurementControllerSendQuote(id, { headers: idemHeaders() }),
@@ -332,6 +333,23 @@ function QuotesTab({ initialRequestId }: { initialRequestId?: string }) {
       width: 120,
       align: 'right' as const,
       render: amountCell,
+    },
+    {
+      title: t('common.actions'),
+      key: 'actions',
+      width: 72,
+      render: (_: unknown, quote: PurchaseQuoteListItemDto) => (
+        <span onClick={(e) => e.stopPropagation()}>
+          {quote.status === 'DRAFT' && canManage && (
+            <EditRowButton
+              onClick={() => {
+                setQuoteId(quote.id);
+                setScreen('form');
+              }}
+            />
+          )}
+        </span>
+      ),
     },
   ];
 
@@ -444,6 +462,15 @@ function QuotesTab({ initialRequestId }: { initialRequestId?: string }) {
             meta: (quote) => [
               <span>{t('procurement.request')}: {quote.request.requestNo ?? `#${quote.request.id}`}</span>,
             ],
+            actions: (quote) =>
+              quote.status === 'DRAFT' && canManage ? (
+                <EditRowButton
+                  onClick={() => {
+                    setQuoteId(quote.id);
+                    setScreen('form');
+                  }}
+                />
+              ) : null,
           }}
         />
       </div>
@@ -465,6 +492,8 @@ interface DraftLine {
   requestLineId: string;
   lineNo: number;
   label: string;
+  itemId: string;
+  itemUnitId?: string;
   qty: string;
 }
 
@@ -476,6 +505,8 @@ function requestDraftLines(request: PurchaseRequestDetailDto): DraftLine[] {
       requestLineId: l.id,
       lineNo: l.lineNo,
       label: codeAndName(l.item) ?? l.itemId,
+      itemId: l.itemId,
+      itemUnitId: l.itemUnitId ?? undefined,
       qty: l.remainingQty,
     }));
 }
@@ -485,6 +516,8 @@ function quoteDraftLines(quote: PurchaseQuoteDetailDto): DraftLine[] {
     requestLineId: l.requestLineId,
     lineNo: l.requestLine.lineNo,
     label: codeAndName(l.item) ?? l.itemId,
+    itemId: l.itemId,
+    itemUnitId: l.itemUnitId ?? undefined,
     qty: l.qty,
   }));
 }
@@ -508,6 +541,7 @@ function QuoteForm({
   const [requestId, setRequestId] = useState<string | undefined>(quote?.requestId ?? initialRequestId);
   const request = useRequestDetail(requestId);
   const [supplierId, setSupplierId] = useState<string | undefined>(quote?.supplierId);
+  const supplierTaxTreatment = useSupplierTaxTreatment(supplierId);
   const [quoteDate, setQuoteDate] = useState<Dayjs>(quote ? dayjs(quote.quoteDate) : dayjs());
   const [validUntil, setValidUntil] = useState<Dayjs | null>(
     quote?.validUntil ? dayjs(quote.validUntil) : null,
@@ -551,10 +585,8 @@ function QuoteForm({
       onSaved(res.data.id);
     },
     onError: (err) =>
-      apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+      void apiMessage.error(
+        apiErrorText(t, err),
       ),
   });
 
@@ -631,16 +663,35 @@ function QuoteForm({
           </DocField>
         </DocFields>
 
-        <Table
-          rowKey="requestLineId"
-          size="small"
-          pagination={false}
-          loading={!!requestId && request.isLoading}
-          dataSource={lines ?? []}
-          locale={{ emptyText: t('procurement.noLinesLeft') }}
-          columns={[
+        {supplierTaxTreatment && supplierTaxTreatment !== 'STANDARD' && (
+          <Alert
+            type="info"
+            showIcon
+            message={t('sales.supplierTaxTreatmentZeroRated', {
+              treatment: t(`parties.supplierTaxTreatment_${supplierTaxTreatment}`),
+            })}
+          />
+        )}
+        <PurchasePriceHintsProvider lines={lines ?? []} supplierId={supplierId}>
+          <Table
+            rowKey="requestLineId"
+            size="small"
+            pagination={false}
+            loading={!!requestId && request.isLoading}
+            dataSource={lines ?? []}
+            locale={{ emptyText: t('procurement.noLinesLeft') }}
+            columns={[
             { title: '#', dataIndex: 'lineNo', width: 50 },
-            { title: t('procurement.item'), dataIndex: 'label' },
+            {
+              title: t('procurement.item'),
+              dataIndex: 'label',
+              render: (label: string, line: DraftLine) => (
+                <div>
+                  {label}
+                  <PurchasePriceHint itemId={line.itemId} itemUnitId={line.itemUnitId} supplierId={supplierId} />
+                </div>
+              ),
+            },
             {
               title: t('procurement.remaining'),
               width: 120,
@@ -680,8 +731,10 @@ function QuoteForm({
                 />
               ),
             },
-          ]}
-         scroll={{ x: 'max-content' }}/>
+            ]}
+            scroll={{ x: 'max-content' }}
+          />
+        </PurchasePriceHintsProvider>
       </EnterNav>
     </DocLayout>
   );
@@ -1075,10 +1128,8 @@ function ComparisonTab({ initialRequestId }: { initialRequestId?: string }) {
       await invalidateProcurement(queryClient);
     },
     onError: (err) =>
-      apiMessage.error(
-        err instanceof ApiError
-          ? t(`errors.${err.code}`, { defaultValue: err.message })
-          : t('errors.INTERNAL'),
+      void apiMessage.error(
+        apiErrorText(t, err),
       ),
   });
 

@@ -15,10 +15,12 @@ import { SettingsService } from './settings.service.js';
 import { YearClosingService } from './year-closing.service.js';
 import { YearClosingDraftRegistry } from './year-closing-draft.registry.js';
 import { CommonModule } from '../../common/common.module.js';
+import { SharedModule } from '../shared/shared.module.js';
+import { CodeSequencesController } from './code-sequences.controller.js';
 
 @Module({
-  imports: [CommonModule, forwardRef(() => JournalModule)],
-  controllers: [AccountingController, FiscalController, SettingsController, CompanyController, CompaniesController],
+  imports: [CommonModule, SharedModule, forwardRef(() => JournalModule)],
+  controllers: [AccountingController, FiscalController, SettingsController, CompanyController, CompaniesController, CodeSequencesController],
   providers: [
     CompaniesService,
     AccountsService,

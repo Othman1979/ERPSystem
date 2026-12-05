@@ -241,6 +241,7 @@ export class PurchaseOrderReceiptsService {
         status: true,
         branchId: true,
         supplierId: true,
+        supplierTaxTreatment: true,
         warehouseId: true,
         costCenterId: true,
         pricesIncludeTax: true,

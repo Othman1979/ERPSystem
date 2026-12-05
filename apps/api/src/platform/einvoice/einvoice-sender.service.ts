@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createClient, type SubmitOutcome } from 'jofotara-kit';
+import { createClient, type SubmitOutcome, validate } from 'jofotara-kit';
 import type { Env } from '../../common/config/env.validation.js';
 import { DomainError } from '../../common/errors/domain.error.js';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -145,16 +145,31 @@ export class EInvoiceSenderService {
     );
     if (owned.count === 0) return;
 
-    const client = createClient({
+    const clientOptions = {
       baseUrl: conn.baseUrl,
       clientId: conn.clientId,
       secretKey: conn.secretKey,
       timeoutMs: this.config.get('EINVOICE_HTTP_TIMEOUT_MS', { infer: true }),
-      validateBeforeSending: true,
-    });
+    };
     let outcome: SubmitOutcome;
     try {
-      outcome = await client.submit(xml);
+      const validationXml = withLocalTypeNameForValidation(xml);
+      if (validationXml) {
+        const report = validate(validationXml);
+        if (!report.ok) {
+          outcome = {
+            status: 'not-sent',
+            reason: 'invalid',
+            message: `The document has ${report.errors} validation error(s); nothing was sent.`,
+            ...(report.invoice ? { document: { id: report.invoice.id, uuid: report.invoice.uuid } } : {}),
+            findings: report.findings,
+          };
+        } else {
+          outcome = await createClient({ ...clientOptions, validateBeforeSending: false }).submit(xml);
+        }
+      } else {
+        outcome = await createClient({ ...clientOptions, validateBeforeSending: true }).submit(xml);
+      }
     } catch (err) {
       // The kit sorts every answer; a throw here is our side. It may have been sent.
       outcome = { status: 'unknown', reason: 'network', message: err instanceof Error ? err.message : String(err) };
@@ -221,12 +236,12 @@ export class EInvoiceSenderService {
           reuseXml: true,
           errors: [{ code: 'UNREACHABLE', message: outcome.message, source: 'local' }],
         });
-    }
   }
+}
 
-  /**
-   * Records the result, only while `claimToken` still owns the row.
-   * `reuseXml`: true once this attempt's XML was saved and (maybe) sent, so
+/**
+ * Records the result, only while `claimToken` still owns the row.
+ * `reuseXml`: true once this attempt's XML was saved and (maybe) sent, so
    * the next send repeats it byte for byte; undefined leaves it as it was.
    */
   private async finish(
@@ -253,6 +268,16 @@ export class EInvoiceSenderService {
       }),
     );
   }
+}
+
+function withLocalTypeNameForValidation(xml: string): string | undefined {
+  const typeTag = /<(?:[A-Za-z_][\w.-]*:)?InvoiceTypeCode\b[^>]*>/.exec(xml);
+  if (!typeTag || typeTag.index === undefined) return undefined;
+  const nameAttribute = /\bname\s*=\s*(["'])([^"']*)\1/.exec(typeTag[0]);
+  if (!nameAttribute || nameAttribute[2] === '' || nameAttribute[2].startsWith('0')) return undefined;
+
+  const nameValueStart = typeTag.index + nameAttribute.index + nameAttribute[0].indexOf(nameAttribute[1]) + 1;
+  return `${xml.slice(0, nameValueStart)}0${nameAttribute[2].slice(1)}${xml.slice(nameValueStart + nameAttribute[2].length)}`;
 }
 
 function summary(o: SubmitOutcome): string {

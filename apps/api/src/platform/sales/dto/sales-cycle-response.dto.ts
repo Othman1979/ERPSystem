@@ -17,6 +17,7 @@ import {
   WarehouseRow,
 } from '../../../common/openapi/prisma-models.js';
 import { SalesOrderStatus, SalesReservation } from '../../../generated/prisma/enums.js';
+import { SalesPriceListRefDto } from './sales-response.dto.js';
 
 // ----------------------------------------------------------- shared refs
 
@@ -27,7 +28,16 @@ export class SalesCycleCustomerRefDto extends PickType(PartyRow, ['id', 'code', 
 export class SalesCycleCustomerDto extends PickType(PartyRow, ['id', 'code', 'nameAr', 'nameEn', 'taxNumber', 'phone', 'address'] as const) {}
 
 /** Item summary on a quote or order line. */
-export class SalesCycleItemRefDto extends PickType(ItemRow, ['id', 'code', 'nameAr', 'nameEn', 'baseUnitId', 'itemKind'] as const) {}
+export class SalesCycleItemRefDto extends PickType(ItemRow, [
+  'id',
+  'code',
+  'nameAr',
+  'nameEn',
+  'baseUnitId',
+  'itemKind',
+  'salePrice',
+  'taxCategoryId',
+] as const) {}
 
 /** Unit summary of an item unit. */
 export class SalesCycleUnitRefDto extends PickType(UnitRow, ['id', 'code', 'nameAr'] as const) {}
@@ -60,6 +70,9 @@ export class SalesCycleQuoteStatusRefDto extends PickType(SalesQuoteRow, ['id', 
 
 /** A sales quote list row (SalesQuotesService.list): customer and line count. */
 export class SalesCycleQuoteListItemDto extends SalesQuoteRow {
+  @ApiProperty({ type: () => SalesPriceListRefDto, nullable: true })
+  priceList!: SalesPriceListRefDto | null;
+
   @ApiProperty({ type: () => SalesCycleCustomerRefDto })
   customer!: SalesCycleCustomerRefDto;
 
@@ -80,6 +93,9 @@ export class SalesCycleQuoteLineViewDto extends SalesQuoteLineRow {
 export class SalesCycleQuoteDetailDto extends SalesQuoteRow {
   @ApiProperty({ type: () => SalesCycleCustomerDto })
   customer!: SalesCycleCustomerDto;
+
+  @ApiProperty({ type: () => SalesPriceListRefDto, nullable: true })
+  priceList!: SalesPriceListRefDto | null;
 
   @ApiProperty({ type: () => SalesCycleWarehouseRefDto, nullable: true })
   warehouse!: SalesCycleWarehouseRefDto | null;
@@ -104,6 +120,9 @@ export class SalesCycleOrderOfQuoteDto extends PickType(SalesOrderRow, ['id', 'o
 
 /** A sales order list row (SalesOrdersService.list): customer, source quote and line count. */
 export class SalesCycleOrderListItemDto extends SalesOrderRow {
+  @ApiProperty({ type: () => SalesPriceListRefDto, nullable: true })
+  priceList!: SalesPriceListRefDto | null;
+
   @ApiProperty({ type: () => SalesCycleCustomerRefDto })
   customer!: SalesCycleCustomerRefDto;
 
@@ -127,6 +146,9 @@ export class SalesCycleOrderLineViewDto extends SalesOrderLineRow {
 export class SalesCycleOrderDetailDto extends SalesOrderRow {
   @ApiProperty({ type: () => SalesCycleCustomerDto })
   customer!: SalesCycleCustomerDto;
+
+  @ApiProperty({ type: () => SalesPriceListRefDto, nullable: true })
+  priceList!: SalesPriceListRefDto | null;
 
   @ApiProperty({ type: () => SalesCycleWarehouseRefDto })
   warehouse!: SalesCycleWarehouseRefDto;

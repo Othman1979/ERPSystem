@@ -25,6 +25,7 @@ import { apiErrorText } from '../../components/ExportButtons';
 import { ListToolbar } from '../../components/ListToolbar';
 import { NoAccess } from '../../components/NoAccess';
 import { PageHeader } from '../../components/PageHeader';
+import { EditRowButton } from '../../components/EditRowButton';
 import { PrintPdfButton } from '../../components/PrintPdfButton';
 import { StatusTag, type StatusTone } from '../../components/StatusTag';
 import { tableLocale } from '../../components/QueryState';
@@ -159,6 +160,18 @@ function VouchersList({ onOpen, onNew }: { onOpen: (id: string) => void; onNew: 
         <Space size={4} wrap>
           <VoucherStatusTag status={v} />
           {r.reversalOfId && <StatusTag tone="warning">{t('manufacturing.prod.reversalTag')}</StatusTag>}
+        </Space>
+      ),
+    },
+    {
+      title: t('common.actions'),
+      key: 'actions',
+      width: 72,
+      render: (_: unknown, voucher: ProductionVoucherListItemDto) => (
+        <Space onClick={(e) => e.stopPropagation()}>
+          {voucher.status === 'DRAFT' && can(PERMISSIONS.STOCK_MOVEMENT) && (
+            <EditRowButton onClick={() => onOpen(voucher.id)} />
+          )}
         </Space>
       ),
     },
@@ -298,7 +311,7 @@ function VoucherView({
       void invalidateManufacturing(queryClient, { stock: true });
       onOpen(res.data.id);
     },
-    onError: (err) => apiMessage.error(apiErrorText(t, err)),
+    onError: (err) => void apiMessage.error(apiErrorText(t, err)),
   });
 
   const columns: ColumnsType<ProductionVoucherLineDetailDto> = [

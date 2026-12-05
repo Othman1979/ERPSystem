@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { RequireAllBranches, RequirePermission } from '../../common/decorators/auth.decorators.js';
 import { ApiFileResponse, ApiPagedResponse, DeletedDto } from '../../common/openapi/responses.js';
@@ -9,20 +9,23 @@ import { DomainError } from '../../common/errors/domain.error.js';
 import { ErrorCode } from '../../common/errors/error-codes.js';
 import { ParseIdPipe } from '../../common/pipes/parse-id.pipe.js';
 import {
-  AmendJournalEntryDto,
   CostCenterStatementQueryDto,
+  CreateJournalVoucherKindDto,
   CreateJournalEntryDto,
   CreateOpeningEntryDto,
   ListJournalEntriesQueryDto,
   ReportQueryDto,
   ReverseJournalEntryDto,
   StatementQueryDto,
+  UpdateJournalVoucherKindDto,
+  UnpostJournalEntryDto,
 } from './dto/journal.dto.js';
 import {
   CostCenterStatementPageDto,
   GeneralLedgerPageDto,
   JournalEntryDetailDto,
   JournalEntryListItemDto,
+  JournalVoucherKindDto,
   PartyStatementPageDto,
   REPORT_FILE_TYPES,
   TrialBalanceDto,
@@ -45,6 +48,27 @@ export class JournalController {
     private readonly costCenters: CostCentersService,
   ) {}
 
+  @Get('journal-voucher-kinds')
+  @RequirePermission(PERMISSIONS.TENANT_READ)
+  @ApiOkResponse({ type: JournalVoucherKindDto, isArray: true })
+  listVoucherKinds() {
+    return this.journal.listVoucherKinds();
+  }
+
+  @Post('journal-voucher-kinds')
+  @RequirePermission(PERMISSIONS.SETTINGS_MANAGE)
+  @ApiCreatedResponse({ type: JournalVoucherKindDto })
+  createVoucherKind(@Body() dto: CreateJournalVoucherKindDto) {
+    return this.journal.createVoucherKind(dto);
+  }
+
+  @Put('journal-voucher-kinds/:id')
+  @RequirePermission(PERMISSIONS.SETTINGS_MANAGE)
+  @ApiOkResponse({ type: JournalVoucherKindDto })
+  updateVoucherKind(@Param('id', ParseIdPipe) id: string, @Body() dto: UpdateJournalVoucherKindDto) {
+    return this.journal.updateVoucherKind(BigInt(id), dto);
+  }
+
   /** Numbered page `{ items, page, pageSize, total }` (ADR-022, LEDGER-08), the caller's branches only. */
   @Get('journal-entries')
   @RequirePermission(PERMISSIONS.TENANT_READ)
@@ -58,6 +82,13 @@ export class JournalController {
   @ApiCreatedResponse({ type: JournalEntryDetailDto })
   createDraft(@Body() dto: CreateJournalEntryDto) {
     return this.journal.createDraft(dto);
+  }
+
+  @Put('journal-entries/:id')
+  @RequirePermission(PERMISSIONS.JOURNAL_MANAGE)
+  @ApiOkResponse({ type: JournalEntryDetailDto })
+  updateDraft(@Param('id', ParseIdPipe) id: string, @Body() dto: CreateJournalEntryDto) {
+    return this.journal.updateDraft(BigInt(id), dto);
   }
 
   @Get('journal-entries/:id')
@@ -82,13 +113,12 @@ export class JournalController {
     return this.journal.postDraft(BigInt(id));
   }
 
-  /** Direct edit of a posted manual entry while its periods are open (ADR-039). */
-  @Post('journal-entries/:id/amend')
+  @Post('journal-entries/:id/unpost')
   @RequiresIdempotencyKey()
-  @RequirePermission(PERMISSIONS.JOURNAL_POST)
+  @RequirePermission(PERMISSIONS.JOURNAL_UNPOST)
   @ApiCreatedResponse({ type: JournalEntryDetailDto })
-  amend(@Param('id', ParseIdPipe) id: string, @Body() dto: AmendJournalEntryDto) {
-    return this.journal.amend(BigInt(id), dto);
+  unpost(@Param('id', ParseIdPipe) id: string, @Body() dto: UnpostJournalEntryDto) {
+    return this.journal.unpost(BigInt(id), dto);
   }
 
   @Post('journal-entries/:id/reverse')

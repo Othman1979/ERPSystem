@@ -14,11 +14,10 @@ import {
 import { DatePicker } from '../components/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
 import { formatDate } from '../format/date';
-import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import {
-  ApiError,
   catalogControllerGetItem,
   catalogControllerListItems,
   procurementControllerApproveRequest,
@@ -44,7 +43,9 @@ import {
 } from '@erp/api-client';
 import { useAuth } from '../auth/AuthContext';
 import { PERMISSIONS } from '../auth/permissions';
+import { useCompany } from '../components/CompanyProfileForm';
 import { DocField, DocFields, DocLayout, DocValue, useDocShortcuts } from '../components/DocLayout';
+import { PurchasePriceHint, PurchasePriceHintsProvider } from '../components/PurchasePriceHints';
 import { GridHint } from '../components/GridHint';
 import {
   enterTo,
@@ -57,6 +58,7 @@ import {
 import { cellLabel } from '../components/gridA11y';
 import { ListToolbar } from '../components/ListToolbar';
 import { PageHeader } from '../components/PageHeader';
+import { EditRowButton } from '../components/EditRowButton';
 import { tableLocale } from '../components/QueryState';
 import { StatusTag, type StatusTone } from '../components/StatusTag';
 import { useNewFromUrl } from '../useNewFromUrl';
@@ -72,6 +74,7 @@ import {
   type RequestAction,
 } from './procurement/requestPayload';
 import { invalidateProcurement, procurementKeys } from './procurement/queryKeys';
+import { apiErrorText } from '../api/errors';
 
 // ------------------------------------------------------------------ helpers
 
@@ -158,10 +161,8 @@ export function PurchaseRequestsPage() {
   const request = detail.data;
 
   const onError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
 
   // One mutation for the state changes on a submitted or approved request (approve, reject,
@@ -257,6 +258,16 @@ export function PurchaseRequestsPage() {
       dataIndex: 'status',
       width: 140,
       render: (v: PurchaseRequestStatus) => <StatusLabel status={v} />,
+    },
+    {
+      title: t('common.actions'),
+      key: 'actions',
+      width: 72,
+      render: (_: unknown, row: PurchaseRequestListItemDto) => (
+        <span onClick={(e) => e.stopPropagation()}>
+          {row.status === 'DRAFT' && canManage && <EditRowButton onClick={() => openRequest(row.id)} />}
+        </span>
+      ),
     },
   ];
 
@@ -371,6 +382,7 @@ function RequestEditor({
 }) {
   const { t } = useTranslation();
   const { can } = useAuth();
+  const company = useCompany();
   const queryClient = useQueryClient();
   const [apiMessage, contextHolder] = message.useMessage();
   const [requestDate, setRequestDate] = useState<Dayjs>(request ? dayjs(request.requestDate) : dayjs());
@@ -420,10 +432,8 @@ function RequestEditor({
   const itemOptions = rows;
 
   const onError = (err: unknown) =>
-    apiMessage.error(
-      err instanceof ApiError
-        ? t(`errors.${err.code}`, { defaultValue: err.message })
-        : t('errors.INTERNAL'),
+    void apiMessage.error(
+      apiErrorText(t, err),
     );
 
   // Creates the request, or updates the draft, with the form as it is now. Returns its id.
@@ -461,7 +471,7 @@ function RequestEditor({
       const id = await persist();
       await procurementControllerSubmitRequest(id, { headers: idemHeaders() });
     },
-    onSuccess: () => apiMessage.success(t('procurement.submitted')),
+    onSuccess: () => void apiMessage.success(t('procurement.submitted')),
     onError,
     onSettled: () => invalidateProcurement(queryClient),
   });
@@ -548,12 +558,15 @@ function RequestEditor({
         </DocField>
       </DocFields>
 
-      <RequestLinesGrid
-        lines={lines}
-        onChange={setLines}
-        itemOptions={itemOptions}
-        onItemSearch={items.onSearch}
-      />
+      <PurchasePriceHintsProvider lines={lines}>
+        <RequestLinesGrid
+          lines={lines}
+          onChange={setLines}
+          itemOptions={itemOptions}
+          onItemSearch={items.onSearch}
+          pricesIncludeTax={company.data?.pricesIncludeTax}
+        />
+      </PurchasePriceHintsProvider>
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
         {t('procurement.noEffectHint')}
       </Typography.Text>
@@ -581,11 +594,13 @@ function RequestLinesGrid({
   onChange,
   itemOptions,
   onItemSearch,
+  pricesIncludeTax,
 }: {
   lines: LineDraft[];
   onChange: (lines: LineDraft[]) => void;
   itemOptions: { value: string; label: string }[];
   onItemSearch: (text: string) => void;
+  pricesIncludeTax?: boolean;
 }) {
   const { t } = useTranslation();
   const gridRef = useRef<HTMLTableElement>(null);
@@ -680,7 +695,8 @@ function RequestLinesGrid({
           </thead>
           <tbody>
             {lines.map((l, row) => (
-              <tr key={l.key}>
+              <Fragment key={l.key}>
+              <tr>
                 <td className="row-no">{row + 1}</td>
                 <td {...cellProps(row, COL_ITEM)}>
                   <GridSelect
@@ -759,6 +775,18 @@ function RequestLinesGrid({
                   )}
                 </td>
               </tr>
+              <tr className="invoice-line-hint-row">
+                <td colSpan={7}>
+                  <PurchasePriceHint
+                    itemId={l.itemId}
+                    itemUnitId={l.itemUnitId}
+                    showSupplier={false}
+                    pricesIncludeTax={pricesIncludeTax}
+                    onUseLastPurchase={(estimatedPrice) => update(l.key, { estimatedPrice })}
+                  />
+                </td>
+              </tr>
+              </Fragment>
             ))}
           </tbody>
         </table>

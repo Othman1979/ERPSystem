@@ -4,6 +4,7 @@ import { Decimal, round3 } from '../../common/decimal/decimal.utils.js';
 import { AuditService } from '../../common/audit/audit.service.js';
 import type { RequestContext } from '../../common/cls/cls.types.js';
 import { currentCompanySqlFilter } from '../../common/cls/current-company.js';
+import type { TenantModule } from '../../common/decorators/auth.decorators.js';
 import { DomainError } from '../../common/errors/domain.error.js';
 import { ErrorCode } from '../../common/errors/error-codes.js';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -17,6 +18,25 @@ import { MappingsService } from './mappings.service.js';
 import { YearClosingDraftRegistry, type YearClosingDraft } from './year-closing-draft.registry.js';
 
 type FiscalYear = Prisma.FiscalYearGetPayload<Record<string, never>>;
+const DRAFT_MODULES: Partial<Record<YearClosingDraft['type'], TenantModule>> = {
+  STOCK_ADJUSTMENT: 'INVENTORY',
+  STOCK_TRANSFER: 'INVENTORY',
+  STOCK_COUNT: 'INVENTORY',
+  SALES_INVOICE: 'TRADE',
+  PURCHASE_INVOICE: 'TRADE',
+  SALES_RETURN: 'TRADE',
+  PURCHASE_RETURN: 'TRADE',
+  GOODS_NOTE: 'INVENTORY',
+  PURCHASE_REQUEST: 'TRADE',
+  PURCHASE_QUOTE: 'TRADE',
+  PURCHASE_ORDER: 'TRADE',
+  ISSUE_REQUEST: 'INVENTORY',
+  SALES_QUOTE: 'TRADE',
+  SALES_ORDER: 'TRADE',
+  PRODUCTION_VOUCHER: 'INVENTORY',
+  PAYROLL_RUN: 'PAYROLL',
+  PAYROLL_SETTLEMENT: 'PAYROLL',
+};
 
 interface ClosingLine {
   accountId: bigint;
@@ -81,7 +101,14 @@ export class YearClosingService {
     companyId: bigint,
     year: Pick<FiscalYear, 'startDate' | 'endDate'>,
   ): Promise<YearClosingDraft[]> {
-    return this.draftRegistry.list(tx, tenantId, companyId, year.startDate, year.endDate);
+    const drafts = await this.draftRegistry.list(tx, tenantId, companyId, year.startDate, year.endDate);
+    const modules = ClsServiceManager.getClsService<RequestContext>().get('modules');
+    return modules
+      ? drafts.filter((draft) => {
+          const required = DRAFT_MODULES[draft.type];
+          return !required || modules.has(required);
+        })
+      : drafts;
   }
 
   private async compute(
