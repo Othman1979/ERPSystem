@@ -6,6 +6,7 @@ import { ErrorCode } from '../../common/errors/error-codes.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { pageWindow } from '../../common/paging/page-query.dto.js';
 import { branchWhere } from '../../common/branch/branch-context.js';
+import { EXPORT_LIMITS } from '../printing/printing.service.js';
 import { DocumentSupportService } from './document-support.service.js';
 import type {
   CreatePriceListDto,
@@ -481,7 +482,9 @@ export class PriceListsService {
     const lists = selectedIds ? allLists.filter((list) => selectedIds.includes(list.id)) : allLists;
     const retailList = allLists.find((list) => list.code === 'RETAIL');
     const priceListIds = [...new Set([...lists.map((list) => list.id), ...(retailList ? [retailList.id] : [])])];
-    const window = pageWindow(query);
+    const exportLimit =
+      query.format === 'pdf' ? EXPORT_LIMITS.pdf : query.format === 'xlsx' ? EXPORT_LIMITS.xlsx : undefined;
+    const window = exportLimit ? { page: 1, pageSize: exportLimit + 1 } : pageWindow(query);
     const where: Prisma.ItemWhereInput = {
       companyId,
       ...(query.includeInactiveItems ? {} : { isActive: true }),
