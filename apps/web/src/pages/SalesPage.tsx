@@ -107,7 +107,7 @@ import {
 } from '@erp/api-client';
 import { idemHeaders } from '../idempotency';
 import { codeAndName, displayName } from '../i18n/displayName';
-import { defaultSalesUnitPrice, redefaultSalesPrices } from './sales/customerPricing';
+import { defaultSalesUnitPrice, redefaultSalesPrices, rememberSalesPriceSuggestion, salesPriceKey } from './sales/customerPricing';
 import { useCustomerTaxTreatment } from './sales/useCustomerTaxTreatment';
 import { useSalesPriceListSelection } from './sales/useSalesPriceListSelection';
 import { useSalesPriceListPrices } from './sales/useSalesPriceListPrices';
@@ -779,18 +779,21 @@ function InvoiceForm({
   const linesRef = useRef(lines);
   linesRef.current = lines;
   const previousListPrices = useRef(new Map<string, string | undefined>());
+  const rememberPriceSuggestion = useCallback((itemId: string, itemUnitId: string | undefined, price: string) => {
+    rememberSalesPriceSuggestion(previousListPrices.current, itemId, itemUnitId, price);
+  }, []);
   useEffect(() => {
     if (resolvedPrices.isLoading || !priceList.selected?.isActive) return;
     const suggested = new Map(
       linesRef.current.flatMap((line) =>
-        line.itemId ? [[`${line.itemId}:${line.itemUnitId ?? ''}`, priceOf(line.itemId, line.itemUnitId)] as const] : [],
+        line.itemId ? [[salesPriceKey(line.itemId, line.itemUnitId), priceOf(line.itemId, line.itemUnitId)] as const] : [],
       ),
     );
     const previous = previousListPrices.current;
     setLines((current) =>
       current.map((line) => {
         if (!line.itemId) return line;
-        const key: `${string}:${string}` = `${line.itemId}:${line.itemUnitId ?? ''}`;
+        const key = salesPriceKey(line.itemId, line.itemUnitId);
         const next = suggested.get(key);
         const previousPrice = previous.get(key);
         const automatic =
@@ -1174,6 +1177,7 @@ function InvoiceForm({
           itemOptions={itemOptions}
           onItemSearch={items.onSearch}
           onItemOpen={items.onOpen}
+          onPriceSuggested={rememberPriceSuggestion}
           onCreateItem={
             can(PERMISSIONS.ITEM_MANAGE)
               ? (lineKey, row, typedText) => setQuickCreate({ kind: 'item', lineKey, row, typedText })
@@ -1239,6 +1243,9 @@ function InvoiceForm({
             const price = priceList.selected?.isActive
               ? undefined
               : defaultSalesUnitPrice(row, taxTreatment, pricesIncludeTax, option.taxRate);
+            if (price != null && lines.find((line) => line.key === pending.lineKey)?.price == null) {
+              rememberPriceSuggestion(created.id, undefined, price);
+            }
             setLines((current) =>
               current.map((line) =>
                 line.key === pending.lineKey

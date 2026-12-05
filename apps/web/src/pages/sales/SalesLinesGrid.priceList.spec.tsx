@@ -19,7 +19,7 @@ vi.mock('../../components/UnitCell', () => ({
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
 
-function Harness() {
+function Harness({ onPriceSuggested }: { onPriceSuggested: (itemId: string, unitId: string | undefined, price: string) => void }) {
   const [lines, setLines] = useState<SalesLineDraft[]>([
     { key: 1, itemId: 'item-1', unitPrice: '1.000' },
   ]);
@@ -34,6 +34,7 @@ function Harness() {
         itemOptions={[{ value: 'item-1', label: 'Item 1' }]}
         onItemSearch={() => undefined}
         priceOf={priceOf}
+        onPriceSuggested={onPriceSuggested}
         nextKey={() => 2}
         priceGaps={new Set()}
       />
@@ -42,19 +43,19 @@ function Harness() {
   );
 }
 
-async function renderGrid() {
+async function renderGrid(onPriceSuggested = vi.fn()) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
   act(() => {
     root!.render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <Harness />
+        <Harness onPriceSuggested={onPriceSuggested} />
       </QueryClientProvider>,
     );
   });
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-  return host;
+  return { container: host, onPriceSuggested };
 }
 
 beforeAll(async () => {
@@ -81,7 +82,7 @@ describe('sales price-list unit resolution', () => {
       },
     ] as never);
 
-    const container = await renderGrid();
+    const { container, onPriceSuggested } = await renderGrid();
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
     expect(apiFetchData).toHaveBeenCalledWith(
@@ -93,5 +94,6 @@ describe('sales price-list unit resolution', () => {
     expect(chooseCarton).toBeDefined();
     await act(() => chooseCarton!.click());
     expect(container.querySelector('[data-testid="line-price"]')?.textContent).toBe('11.500');
+    expect(onPriceSuggested).toHaveBeenCalledWith('item-1', '19', '11.500');
   });
 });

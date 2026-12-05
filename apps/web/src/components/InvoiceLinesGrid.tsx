@@ -43,6 +43,7 @@ interface Props {
   onItemOpen?: () => void;
   onCreateItem?: (lineKey: number, row: number, typedText: string) => void;
   priceOf?: (itemId: string, unitId?: string) => string | undefined;
+  onPriceSuggested?: (itemId: string, itemUnitId: string | undefined, price: string) => void;
   /** Column header for the price field (unit price vs unit cost). */
   priceLabel?: string;
   /** Increment to auto-focus the first cell (e.g. when a form opens). */
@@ -100,6 +101,7 @@ export function InvoiceLinesGrid({
   onItemOpen,
   onCreateItem,
   priceOf,
+  onPriceSuggested,
   priceLabel,
   focusSignal,
   lockedItems = false,
@@ -256,11 +258,13 @@ export function InvoiceLinesGrid({
                   value={l.itemId}
                   onChange={(v) => {
                     const item = itemOptions.find((o) => o.id === v);
+                    const suggestedPrice = priceOf?.(v) ?? item?.price;
+                    if (l.price == null && suggestedPrice != null) onPriceSuggested?.(v, undefined, suggestedPrice);
                     update(l.key, {
                       itemId: v,
                       itemUnitId: undefined,
-                      ...(l.price == null && (priceOf?.(v) ?? item?.price) != null
-                        ? { price: priceOf?.(v) ?? item?.price }
+                      ...(l.price == null && suggestedPrice != null
+                        ? { price: suggestedPrice }
                         : {}),
                     });
                   }}

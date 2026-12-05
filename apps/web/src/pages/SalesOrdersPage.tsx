@@ -57,7 +57,7 @@ import { amountCell, qtyCell, unitCostCell } from '../format/cells';
 import { isAuthoredBy } from './procurement/orderPayload';
 import { salesCycleKeys, invalidateSalesCycle } from './sales/cycleQueryKeys';
 import { CustomerFilter } from './sales/CustomerFilter';
-import { defaultSalesUnitPrice, redefaultSalesPrices, repriceSalesLinesByList, type SalesPriceItem } from './sales/customerPricing';
+import { defaultSalesUnitPrice, redefaultSalesPrices, repriceSalesLinesByList, rememberSalesPriceSuggestion, salesPriceKey, type SalesPriceItem } from './sales/customerPricing';
 import { useCustomerTaxTreatment } from './sales/useCustomerTaxTreatment';
 import { apiErrorText as errorText } from '../components/ExportButtons';
 import { OrderInvoiceModal } from './sales/OrderInvoiceModal';
@@ -438,11 +438,14 @@ function OrderEditor({
   const linesRef = useRef(lines);
   linesRef.current = lines;
   const previousSuggestedPrices = useRef(new Map<string, string | undefined>());
+  const rememberPriceSuggestion = useCallback((itemId: string, itemUnitId: string | undefined, price: string) => {
+    rememberSalesPriceSuggestion(previousSuggestedPrices.current, itemId, itemUnitId, price);
+  }, []);
   useEffect(() => {
     if (resolvedPrices.isLoading || !priceList.selected?.isActive) return;
     const suggestedPrices = new Map(
       linesRef.current.flatMap((line) =>
-        line.itemId ? [[`${line.itemId}:${line.itemUnitId ?? ''}`, priceOf(line.itemId, line.itemUnitId)] as const] : [],
+        line.itemId ? [[salesPriceKey(line.itemId, line.itemUnitId), priceOf(line.itemId, line.itemUnitId)] as const] : [],
       ),
     );
     const previous = previousSuggestedPrices.current;
@@ -667,6 +670,7 @@ function OrderEditor({
           itemOptions={itemOptions}
           onItemSearch={items.onSearch}
           priceOf={priceOf}
+          onPriceSuggested={rememberPriceSuggestion}
           nextKey={() => {
             lineSeq.current += 1;
             return lineSeq.current;

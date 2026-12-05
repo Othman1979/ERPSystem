@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { defaultSalesUnitPrice, redefaultSalesPrices, repriceSalesLinesByList } from './customerPricing';
+import {
+  defaultSalesUnitPrice,
+  redefaultSalesPrices,
+  repriceSalesLinesByList,
+  rememberSalesPriceSuggestion,
+} from './customerPricing';
 
 describe('customer-specific inclusive price defaults', () => {
   const item = { salePrice: '116.000', taxCategoryId: 'T16' };
@@ -53,5 +58,26 @@ describe('customer-specific inclusive price defaults', () => {
       { key: 2, itemId: '1', itemUnitId: 'box', unitPrice: '11.500' },
       { key: 3, itemId: '1', itemUnitId: 'pcs', unitPrice: '0.950' },
     ]);
+  });
+
+  it('re-prices the fallback recorded when an item or unit is selected before list resolution', () => {
+    const previous = new Map<string, string | undefined>();
+    rememberSalesPriceSuggestion(previous, '1', undefined, '1.000');
+    expect(
+      repriceSalesLinesByList(
+        [{ key: 1, itemId: '1', unitPrice: '1.000' }],
+        previous,
+        new Map([['1:', '1.150']]),
+      ),
+    ).toEqual([{ key: 1, itemId: '1', unitPrice: '1.150' }]);
+
+    rememberSalesPriceSuggestion(previous, '1', 'carton', '12.000');
+    expect(
+      repriceSalesLinesByList(
+        [{ key: 2, itemId: '1', itemUnitId: 'carton', unitPrice: '12.000' }],
+        previous,
+        new Map([['1:carton', '11.500']]),
+      ),
+    ).toEqual([{ key: 2, itemId: '1', itemUnitId: 'carton', unitPrice: '11.500' }]);
   });
 });

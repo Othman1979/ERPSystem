@@ -20,6 +20,19 @@ export function defaultSalesUnitPrice(
 
 type SalesPriceLine = { itemId?: string; price?: string | null; unitPrice?: string | null };
 
+export function salesPriceKey(itemId: string, itemUnitId?: string): string {
+  return `${itemId}:${itemUnitId ?? ''}`;
+}
+
+export function rememberSalesPriceSuggestion(
+  suggestions: Map<string, string | undefined>,
+  itemId: string,
+  itemUnitId: string | undefined,
+  price: string | undefined,
+): void {
+  suggestions.set(salesPriceKey(itemId, itemUnitId), price);
+}
+
 export function redefaultSalesPrices<T extends SalesPriceLine>(
   lines: T[],
   previousTreatment: CustomerTaxTreatment | undefined,
@@ -50,7 +63,7 @@ export function repriceSalesLinesByList<T extends SalesFormLinePrice>(
 ): T[] {
   return lines.map((line) => {
     if (!line.itemId) return line;
-    const key = `${line.itemId}:${line.itemUnitId ?? ''}`;
+    const key = salesPriceKey(line.itemId, line.itemUnitId);
     const nextPrice = next.get(key);
     if (nextPrice === undefined) return line;
     const priceKey = 'price' in line ? 'price' : 'unitPrice';
