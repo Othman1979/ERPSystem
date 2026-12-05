@@ -117,23 +117,27 @@ export function ItemFormDialog({
       apiFetchData<ItemPricesData>(`/api/v1/items/${activeEditing!.id}/prices`, { signal }),
   });
   const priceListsForGrid = itemPriceQuery.data?.lists ?? priceLists.data ?? [];
-  const gridUnits = itemPriceQuery.data?.units.length
-    ? itemPriceQuery.data.units
-    : baseUnitId
-      ? [{
-          unitId: baseUnitId,
-          factorToBase: '1',
-          unit: (() => {
-            const unit = units?.find((row) => row.id === baseUnitId);
-            return {
-              id: baseUnitId,
-              code: unit?.code ?? '',
-              nameAr: unit?.nameAr ?? '',
-              nameEn: unit?.nameEn ?? null,
-            };
-          })(),
-        }]
-      : [];
+  const currentBaseUnit = baseUnitId
+    ? {
+        unitId: baseUnitId,
+        factorToBase: '1',
+        unit: (() => {
+          const unit = units?.find((row) => row.id === baseUnitId);
+          return {
+            id: baseUnitId,
+            code: unit?.code ?? '',
+            nameAr: unit?.nameAr ?? '',
+            nameEn: unit?.nameEn ?? null,
+          };
+        })(),
+      }
+    : undefined;
+  const gridUnits = [
+    ...(currentBaseUnit ? [currentBaseUnit] : []),
+    ...(itemPriceQuery.data?.units.filter(
+      (unit) => unit.unitId !== itemPriceQuery.data.baseUnitId && unit.unitId !== baseUnitId,
+    ) ?? []),
+  ];
   const priceColumns = [
     { key: 'priceList', title: t('items.priceList'), render: (_: unknown, row: PriceListRow) => `${row.code} — ${displayName(row, i18n.language)}` },
     ...gridUnits.map((unit) => ({

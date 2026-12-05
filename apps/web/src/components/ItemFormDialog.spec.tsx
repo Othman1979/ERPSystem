@@ -191,6 +191,78 @@ describe('ItemFormDialog kind exclusions', () => {
     expect(resetWholesaleRow?.querySelector<HTMLInputElement>('input')?.value).not.toBe('3.500');
   });
 
+  it('keeps the Retail base price editable after changing the base unit', async () => {
+    const item = {
+      id: 'item-1',
+      code: 'ITEM-1',
+      nameAr: 'Item one',
+      nameEn: null,
+      description: null,
+      itemGroupId: null,
+      itemKind: 'STOCK',
+      baseUnitId: 'unit-pcs',
+      taxCategoryId: null,
+      salePrice: '4.250',
+      purchasePrice: null,
+      minStock: '0',
+      maxStock: null,
+      defaultWarehouseId: null,
+      salePriceIncludesTax: false,
+      imageUrl: null,
+      isActive: true,
+      createdAt: '2025-01-01T00:00:00.000Z',
+      updatedAt: '2025-01-01T00:00:00.000Z',
+      createdBy: null,
+      updatedBy: null,
+      baseUnit: { id: 'unit-pcs', code: 'PCS', nameAr: 'Pieces' },
+      itemGroup: null,
+      taxCategory: null,
+      defaultWarehouse: null,
+      _count: { barcodes: 0, units: 0 },
+    } as unknown as ItemListItemDto;
+    const lists = [
+      { id: 'retail', code: 'RETAIL', nameAr: 'التجزئة', nameEn: 'Retail', isActive: true, isSystem: true },
+      { id: 'wholesale', code: 'WHOLESALE', nameAr: 'الجملة', nameEn: 'Wholesale', isActive: true, isSystem: true },
+    ];
+    api.fetch.mockImplementation((path: string) =>
+      Promise.resolve(path.includes('/prices')
+        ? {
+            baseUnitId: 'unit-pcs',
+            salePrice: '4.250',
+            lists,
+            units: [{
+              unitId: 'unit-pcs',
+              factorToBase: '1',
+              unit: { id: 'unit-pcs', code: 'PCS', nameAr: 'Pieces', nameEn: null },
+            }],
+            items: [],
+            resolved: [],
+          }
+        : lists),
+    );
+    api.update.mockReset().mockResolvedValue(ok({ ...item, baseUnitId: 'unit-box', salePrice: '5.750' }));
+    await renderDialog(undefined, item);
+
+    const baseUnit = [...document.querySelectorAll('.ant-form-item')].find((row) =>
+      row.textContent?.includes(i18n.t('items.baseUnit')),
+    )?.querySelector('.ant-select-selector');
+    await chooseSelectOption(baseUnit!, 'BOX');
+    const retailRow = [...document.querySelectorAll('tr')].find((row) => row.textContent?.includes('RETAIL'));
+    const salePriceInput = retailRow?.querySelector<HTMLInputElement>('input');
+    expect(salePriceInput).toBeDefined();
+    setInputValue(salePriceInput!, '5.750');
+    const save = [...document.querySelectorAll<HTMLButtonElement>('.form-dialog-footer button')].find((button) =>
+      button.textContent?.includes(i18n.t('common.save')),
+    );
+    await act(async () => save?.click());
+    for (let attempt = 0; attempt < 50 && !api.update.mock.calls.length; attempt++) {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+    }
+    expect(api.update).toHaveBeenCalledWith('item-1', expect.objectContaining({
+      baseUnitId: 'unit-box',
+      salePrice: '5.75',
+    }));
+  });
 
   it('keeps code, kind and base unit editable and includes them in an edit request', async () => {
     const item: ItemListItemDto = {
