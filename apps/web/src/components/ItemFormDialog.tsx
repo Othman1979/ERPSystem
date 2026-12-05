@@ -138,6 +138,8 @@ export function ItemFormDialog({
       (unit) => unit.unitId !== itemPriceQuery.data.baseUnitId && unit.unitId !== baseUnitId,
     ) ?? []),
   ];
+  const visibleUnitIds = new Set(gridUnits.map((unit) => unit.unitId));
+  const retailPriceListId = priceListsForGrid.find((list) => list.code === 'RETAIL')?.id;
   const priceColumns = [
     { key: 'priceList', title: t('items.priceList'), render: (_: unknown, row: PriceListRow) => `${row.code} — ${displayName(row, i18n.language)}` },
     ...gridUnits.map((unit) => ({
@@ -155,7 +157,6 @@ export function ItemFormDialog({
         const resolved = itemPriceQuery.data?.resolved.find(
           (price) => price.priceListId === row.id && price.unitId === unit.unitId,
         );
-        const retailPriceListId = priceListsForGrid.find((list) => list.code === 'RETAIL')?.id;
         const storedPrices = Object.entries(priceRows).map(([key, price]) => {
           const [priceListId, unitId] = key.split(':');
           return { priceListId: priceListId!, unitId: unitId!, price };
@@ -249,7 +250,15 @@ export function ItemFormDialog({
       }
       const existingRows = itemPriceQuery.data?.items ?? [];
       const requestedRows = Object.entries(priceRows)
-        .filter(([, price]) => price !== '')
+        .filter(([key, price]) => {
+          const [priceListId, unitId] = key.split(':');
+          return (
+            price !== '' &&
+            unitId !== undefined &&
+            visibleUnitIds.has(unitId) &&
+            !(priceListId === retailPriceListId && unitId === baseUnitId)
+          );
+        })
         .map(([key, price]) => {
           const [priceListId, unitId] = key.split(':');
           return { priceListId: priceListId!, unitId: unitId!, price };
