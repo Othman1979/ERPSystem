@@ -998,8 +998,10 @@ function PurchaseInvoiceForm({
           priceLabel={t(invoice?.consignmentSettlement ? 'consignment.supplierPrice' : 'purchases.unitCost')}
           lockedItems={invoice?.consignmentSettlement === true}
           zeroRated={supplierTaxTreatment !== undefined && supplierTaxTreatment !== 'STANDARD'}
-          renderAfterLine={(line) => (
-            <PurchasePriceHint itemId={line.itemId} itemUnitId={line.itemUnitId} supplierId={supplierId} warehouseId={warehouseId} />
+          wrapItemCell={(line, _row, cell) => (
+            <PurchasePriceHint itemId={line.itemId} itemUnitId={line.itemUnitId} supplierId={supplierId} warehouseId={warehouseId}>
+              {cell}
+            </PurchasePriceHint>
           )}
         />
       </PurchasePriceHintsProvider>

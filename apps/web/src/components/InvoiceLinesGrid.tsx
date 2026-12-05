@@ -1,6 +1,6 @@
 import { DeleteOutlined } from '@ant-design/icons';
 import { Button, InputNumber } from 'antd';
-import { Fragment, useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { lineAmounts, type LineAmounts } from '../format/invoiceMath';
 import { useCompany } from './CompanyProfileForm';
@@ -59,7 +59,7 @@ interface Props {
   serverSummary?: ServerInvoiceSummary;
   serverPreviewRequired?: boolean;
   zeroRated?: boolean;
-  renderAfterLine?: (line: InvoiceLineDraft, row: number) => ReactNode;
+  wrapItemCell?: (line: InvoiceLineDraft, row: number, cell: ReactNode) => ReactNode;
 }
 
 export interface ServerInvoiceLineAmounts {
@@ -110,7 +110,7 @@ export function InvoiceLinesGrid({
   serverSummary,
   serverPreviewRequired = false,
   zeroRated = false,
-  renderAfterLine,
+  wrapItemCell,
 }: Props) {
   const { t } = useTranslation();
   const gridRef = useRef<HTMLTableElement>(null);
@@ -237,41 +237,43 @@ export function InvoiceLinesGrid({
       <tbody>
         {lines.map((l, row) => {
           const a = lineTotals[row];
+          const itemCell = (
+            <GridSelect
+              aria-label={cellLabel(t, t('items.title'), row)}
+              variant="borderless"
+              disabled={lockedItems}
+              placeholder={t('items.title')}
+              options={itemOptions.map((o) => ({
+                value: o.id,
+                label: `${o.label}${o.price != null ? ` — ${formatAmount(o.price)}` : ''}`,
+              }))}
+              onRemoteSearch={onItemSearch}
+              onOpen={onItemOpen}
+              onCreateNew={onCreateItem ? (text) => onCreateItem(l.key, row, text) : undefined}
+              createNewLabel={t('items.add')}
+              value={l.itemId}
+              onChange={(v) => {
+                const item = itemOptions.find((o) => o.id === v);
+                const suggestedPrice = priceOf?.(v) ?? item?.price;
+                if (l.price == null && suggestedPrice != null) onPriceSuggested?.(v, undefined, suggestedPrice);
+                update(l.key, {
+                  itemId: v,
+                  itemUnitId: undefined,
+                  ...(l.price == null && suggestedPrice != null
+                    ? { price: suggestedPrice }
+                    : {}),
+                });
+              }}
+              onEnterSelect={() => advance(row, 1)}
+              style={{ width: '100%' }}
+              size="small"
+            />
+          );
           return (
-            <Fragment key={l.key}>
-            <tr>
+            <tr key={l.key}>
               <td className="row-no">{row + 1}</td>
               <td {...cellProps(row, 1)}>
-                <GridSelect
-                  aria-label={cellLabel(t, t('items.title'), row)}
-                  variant="borderless"
-                  disabled={lockedItems}
-                  placeholder={t('items.title')}
-                  options={itemOptions.map((o) => ({
-                    value: o.id,
-                    label: `${o.label}${o.price != null ? ` — ${formatAmount(o.price)}` : ''}`,
-                  }))}
-                  onRemoteSearch={onItemSearch}
-                  onOpen={onItemOpen}
-                  onCreateNew={onCreateItem ? (text) => onCreateItem(l.key, row, text) : undefined}
-                  createNewLabel={t('items.add')}
-                  value={l.itemId}
-                  onChange={(v) => {
-                    const item = itemOptions.find((o) => o.id === v);
-                    const suggestedPrice = priceOf?.(v) ?? item?.price;
-                    if (l.price == null && suggestedPrice != null) onPriceSuggested?.(v, undefined, suggestedPrice);
-                    update(l.key, {
-                      itemId: v,
-                      itemUnitId: undefined,
-                      ...(l.price == null && suggestedPrice != null
-                        ? { price: suggestedPrice }
-                        : {}),
-                    });
-                  }}
-                  onEnterSelect={() => advance(row, 1)}
-                  style={{ width: '100%' }}
-                  size="small"
-                />
+                {wrapItemCell ? wrapItemCell(l, row, itemCell) : itemCell}
               </td>
               <td className="num-cell" {...cellProps(row, 2)}>
                 <InputNumber<string>
@@ -337,12 +339,6 @@ export function InvoiceLinesGrid({
                 )}
               </td>
             </tr>
-            {renderAfterLine?.(l, row) && (
-              <tr className="invoice-line-hint-row">
-                <td colSpan={9}>{renderAfterLine(l, row)}</td>
-              </tr>
-            )}
-            </Fragment>
           );
         })}
       </tbody>

@@ -29,8 +29,12 @@ async function renderHints(customerId?: string) {
           customerId={customerId}
         >
           <div>
-            <SalesPriceHint itemId="1" customerId={customerId} />
-            <SalesPriceHint itemId="2" itemUnitId="19" customerId={customerId} pricesIncludeTax />
+            <SalesPriceHint itemId="1" customerId={customerId}>
+              <input aria-label="sales item 1" />
+            </SalesPriceHint>
+            <SalesPriceHint itemId="2" itemUnitId="19" customerId={customerId} pricesIncludeTax>
+              <input aria-label="sales item 2" />
+            </SalesPriceHint>
           </div>
         </SalesPriceHintsProvider>
       </QueryClientProvider>,
@@ -102,12 +106,15 @@ describe('SalesPriceHints', () => {
         }),
       }),
     );
-    const hints = [...container.querySelectorAll('[data-testid="sales-price-hint"]')];
-    expect(hints).toHaveLength(2);
-    expect(hints[0]?.textContent).toContain('Last sale: 1.250 (10/11/2026 – CUS-1 — Customer one)');
-    expect(hints[0]?.textContent).toContain('Last sale to this customer: 1.100 (10/11/2026)');
-    expect(hints[1]?.textContent).toContain('Last sale: 2.320 (09/11/2026 – CUS-2 — Customer two)');
-    expect(hints[1]?.textContent).toContain('No previous sales for this customer');
+    expect(document.body.querySelector('.invoice-line-hint-row')).toBeNull();
+    act(() => container.querySelector<HTMLInputElement>('[aria-label="sales item 1"]')!.focus());
+    const firstHint = document.body.querySelector('.ant-popover:not(.ant-zoom-big-leave) [data-testid="sales-price-hint"]');
+    expect(firstHint?.textContent).toContain('Last sale: 1.250 (10/11/2026 – CUS-1 — Customer one)');
+    expect(firstHint?.textContent).toContain('Last sale to this customer: 1.100 (10/11/2026)');
+    act(() => container.querySelector<HTMLInputElement>('[aria-label="sales item 2"]')!.focus());
+    const secondHint = document.body.querySelector('.ant-popover:not(.ant-zoom-big-leave) [data-testid="sales-price-hint"]');
+    expect(secondHint?.textContent).toContain('Last sale: 2.320 (09/11/2026 – CUS-2 — Customer two)');
+    expect(secondHint?.textContent).toContain('No previous sales for this customer');
   });
 
   it('renders nothing when there is no history and no customer', async () => {
@@ -115,6 +122,8 @@ describe('SalesPriceHints', () => {
       lines: [{ itemId: '1', itemUnitId: null, lastSale: null, lastSaleToCustomer: null }],
     } as never);
     const container = await renderHints();
-    expect(container.querySelector('[data-testid="sales-price-hint"]')).toBeNull();
+    act(() => container.querySelector<HTMLInputElement>('[aria-label="sales item 1"]')!.focus());
+    expect(document.body.querySelector('[data-testid="sales-price-hint"]')).toBeNull();
+    expect(document.body.querySelector('.invoice-line-hint-row')).toBeNull();
   });
 });

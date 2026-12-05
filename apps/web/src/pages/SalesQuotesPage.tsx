@@ -670,13 +670,15 @@ function QuoteEditor({
             }}
             lineError={tried && missing.lines ? t('common.requiredField') : undefined}
             priceGaps={new Set(tried ? priceGaps : [])}
-            renderAfterLine={(line) => (
+            wrapItemCell={(line, _row, cell) => (
               <SalesPriceHint
                 itemId={line.itemId}
                 itemUnitId={line.itemUnitId}
                 customerId={customerId}
                 pricesIncludeTax={pricesIncludeTax}
-              />
+              >
+                {cell}
+              </SalesPriceHint>
             )}
           />
         </SalesPriceHintsProvider>

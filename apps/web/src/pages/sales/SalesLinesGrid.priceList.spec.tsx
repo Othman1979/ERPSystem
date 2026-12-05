@@ -90,6 +90,7 @@ describe('sales price-list unit resolution', () => {
       expect.any(Object),
     );
     expect(container.querySelector('[data-testid="line-price"]')?.textContent).toBe('1.000');
+    expect(container.querySelector('.invoice-line-hint-row')).toBeNull();
     const chooseCarton = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Choose carton');
     expect(chooseCarton).toBeDefined();
     await act(() => chooseCarton!.click());

@@ -14,7 +14,7 @@ import {
 import { DatePicker } from '../components/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
 import { formatDate } from '../format/date';
-import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import {
@@ -695,23 +695,30 @@ function RequestLinesGrid({
           </thead>
           <tbody>
             {lines.map((l, row) => (
-              <Fragment key={l.key}>
-              <tr>
+              <tr key={l.key}>
                 <td className="row-no">{row + 1}</td>
                 <td {...cellProps(row, COL_ITEM)}>
-                  <GridSelect
-                    aria-label={cellLabel(t, t('procurement.item'), row)}
-                    variant="borderless"
-                    placeholder={t('procurement.item')}
-                    options={itemOptions}
-                    onRemoteSearch={onItemSearch}
-                    value={l.itemId}
-                    // A new item starts at its base unit.
-                    onChange={(v: string) => update(l.key, { itemId: v, itemUnitId: undefined })}
-                    onEnterSelect={() => advance(row, COL_ITEM)}
-                    style={{ width: '100%' }}
-                    size="small"
-                  />
+                  <PurchasePriceHint
+                    itemId={l.itemId}
+                    itemUnitId={l.itemUnitId}
+                    showSupplier={false}
+                    pricesIncludeTax={pricesIncludeTax}
+                    onUseLastPurchase={(estimatedPrice) => update(l.key, { estimatedPrice })}
+                  >
+                    <GridSelect
+                      aria-label={cellLabel(t, t('procurement.item'), row)}
+                      variant="borderless"
+                      placeholder={t('procurement.item')}
+                      options={itemOptions}
+                      onRemoteSearch={onItemSearch}
+                      value={l.itemId}
+                      // A new item starts at its base unit.
+                      onChange={(v: string) => update(l.key, { itemId: v, itemUnitId: undefined })}
+                      onEnterSelect={() => advance(row, COL_ITEM)}
+                      style={{ width: '100%' }}
+                      size="small"
+                    />
+                  </PurchasePriceHint>
                 </td>
                 <td {...cellProps(row, COL_UNIT)}>
                   <UnitCell
@@ -775,18 +782,6 @@ function RequestLinesGrid({
                   )}
                 </td>
               </tr>
-              <tr className="invoice-line-hint-row">
-                <td colSpan={7}>
-                  <PurchasePriceHint
-                    itemId={l.itemId}
-                    itemUnitId={l.itemUnitId}
-                    showSupplier={false}
-                    pricesIncludeTax={pricesIncludeTax}
-                    onUseLastPurchase={(estimatedPrice) => update(l.key, { estimatedPrice })}
-                  />
-                </td>
-              </tr>
-              </Fragment>
             ))}
           </tbody>
         </table>

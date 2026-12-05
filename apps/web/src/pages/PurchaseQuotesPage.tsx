@@ -686,10 +686,9 @@ function QuoteForm({
               title: t('procurement.item'),
               dataIndex: 'label',
               render: (label: string, line: DraftLine) => (
-                <div>
+                <PurchasePriceHint itemId={line.itemId} itemUnitId={line.itemUnitId} supplierId={supplierId}>
                   {label}
-                  <PurchasePriceHint itemId={line.itemId} itemUnitId={line.itemUnitId} supplierId={supplierId} />
-                </div>
+                </PurchasePriceHint>
               ),
             },
             {
