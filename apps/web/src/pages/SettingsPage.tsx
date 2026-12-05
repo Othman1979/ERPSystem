@@ -347,9 +347,7 @@ export function SettingsPage() {
           navigate(
             key === 'voucherKinds'
               ? '/settings/voucher-types'
-              : key === 'priceLists'
-                ? '/settings/price-lists'
-                : key === 'company'
+              : key === 'company'
                 ? '/settings'
                 : `/settings?tab=${key}`,
             { replace: true },
