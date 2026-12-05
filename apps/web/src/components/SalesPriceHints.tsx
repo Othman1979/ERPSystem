@@ -7,6 +7,7 @@ import { displayName } from '../i18n/displayName';
 import { formatDate } from '../format/date';
 import { formatAmount } from '../format/number';
 import type { SalesFormLine } from '../pages/sales/salesLines';
+import { LineHintPopover } from './LineHintPopover';
 
 interface PriceHint {
   unitPrice: string;
@@ -82,45 +83,52 @@ export function SalesPriceHint({
   itemUnitId,
   customerId,
   pricesIncludeTax = false,
+  children,
 }: {
   itemId?: string;
   itemUnitId?: string;
   customerId?: string;
   pricesIncludeTax?: boolean;
+  children: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const context = useContext(PriceHintsContext);
-  if (!itemId || !context || context.customerId !== customerId) return null;
-  const row = context.byLine.get(lineKey(itemId, itemUnitId));
-  if (!row) {
-    return context.loading ? (
-      <Typography.Text type="secondary">{t('sales.priceHints.loading')}</Typography.Text>
-    ) : null;
+  let content: ReactNode = null;
+  if (itemId && context && context.customerId === customerId) {
+    const row = context.byLine.get(lineKey(itemId, itemUnitId));
+    if (!row) {
+      if (context.loading) content = <Typography.Text type="secondary">{t('sales.priceHints.loading')}</Typography.Text>;
+    } else {
+      const formatHint = (hint: PriceHint) =>
+        t('sales.priceHints.lastSaleRecord', {
+          price: formatAmount(pricesIncludeTax ? hint.unitPriceInclTax : hint.unitPrice),
+          date: formatDate(hint.invoiceDate),
+          customer: `${hint.customer.code} — ${displayName(hint.customer, i18n.language)}`,
+        });
+      const parts: string[] = [];
+      if (row.lastSale) parts.push(formatHint(row.lastSale));
+      if (customerId) {
+        parts.push(
+          row.lastSaleToCustomer
+            ? t('sales.priceHints.lastSaleToCustomerRecord', {
+                price: formatAmount(
+                  pricesIncludeTax ? row.lastSaleToCustomer.unitPriceInclTax : row.lastSaleToCustomer.unitPrice,
+                ),
+                date: formatDate(row.lastSaleToCustomer.invoiceDate),
+              })
+            : t('sales.priceHints.noCustomerHistory'),
+        );
+      }
+      if (parts.length > 0) {
+        content = (
+          <div className="sales-price-hint" data-testid="sales-price-hint">
+            <Typography.Text type="secondary">{parts.join(' • ')}</Typography.Text>
+          </div>
+        );
+      }
+    }
   }
-  const formatHint = (hint: PriceHint) =>
-    t('sales.priceHints.lastSaleRecord', {
-      price: formatAmount(pricesIncludeTax ? hint.unitPriceInclTax : hint.unitPrice),
-      date: formatDate(hint.invoiceDate),
-      customer: `${hint.customer.code} — ${displayName(hint.customer, i18n.language)}`,
-    });
-  const parts: string[] = [];
-  if (row.lastSale) parts.push(formatHint(row.lastSale));
-  if (customerId) {
-    parts.push(
-      row.lastSaleToCustomer
-        ? t('sales.priceHints.lastSaleToCustomerRecord', {
-            price: formatAmount(
-              pricesIncludeTax ? row.lastSaleToCustomer.unitPriceInclTax : row.lastSaleToCustomer.unitPrice,
-            ),
-            date: formatDate(row.lastSaleToCustomer.invoiceDate),
-          })
-        : t('sales.priceHints.noCustomerHistory'),
-    );
-  }
-  if (parts.length === 0) return null;
   return (
-    <div className="sales-price-hint" data-testid="sales-price-hint">
-      <Typography.Text type="secondary">{parts.join(' • ')}</Typography.Text>
-    </div>
+    <LineHintPopover content={content}>{children}</LineHintPopover>
   );
 }

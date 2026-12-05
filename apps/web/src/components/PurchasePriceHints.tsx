@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { formatAmount } from '../format/number';
 import { formatDate } from '../format/date';
+import { LineHintPopover } from './LineHintPopover';
 
 export interface PriceHintRequestLine {
   itemId?: string;
@@ -93,6 +94,7 @@ export function PurchasePriceHint({
   showSupplier = true,
   pricesIncludeTax,
   onUseLastPurchase,
+  children,
 }: {
   itemId?: string;
   itemUnitId?: string;
@@ -101,59 +103,66 @@ export function PurchasePriceHint({
   showSupplier?: boolean;
   pricesIncludeTax?: boolean;
   onUseLastPurchase?: (price: string) => void;
+  children: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const context = useContext(PriceHintsContext);
-  if (!itemId || !context || context.supplierId !== supplierId || context.warehouseId !== warehouseId) return null;
-  const hint = context.byLine.get(lineKey(itemId, itemUnitId));
-  if (!hint) {
-    return context.loading ? <Typography.Text type="secondary">{t('procurement.priceHints.loading')}</Typography.Text> : null;
+  let content: ReactNode = null;
+  if (itemId && context && context.supplierId === supplierId && context.warehouseId === warehouseId) {
+    const hint = context.byLine.get(lineKey(itemId, itemUnitId));
+    if (!hint) {
+      if (context.loading) content = <Typography.Text type="secondary">{t('procurement.priceHints.loading')}</Typography.Text>;
+    } else {
+      const supplierName = (history: PriceHistory) =>
+        i18n.language.startsWith('en') ? history.supplierNameEn || history.supplierName : history.supplierName;
+      const parts = [
+        hint.lastPurchase
+          ? t('procurement.priceHints.lastPurchase', {
+              price: formatAmount(hint.lastPurchase.unitPrice),
+              date: formatDate(hint.lastPurchase.date),
+              supplier: supplierName(hint.lastPurchase),
+            })
+          : t('procurement.priceHints.noPurchase'),
+      ];
+      if (showSupplier && supplierId) {
+        parts.push(
+          hint.lastFromSupplier
+            ? t('procurement.priceHints.lastFromSupplier', {
+                price: formatAmount(hint.lastFromSupplier.unitPrice),
+                date: formatDate(hint.lastFromSupplier.date),
+              })
+            : t('procurement.priceHints.noSupplierHistory'),
+        );
+      }
+      parts.push(
+        hint.avgCost === null
+          ? t('procurement.priceHints.noAverageCost')
+          : t('procurement.priceHints.averageCost', { price: formatAmount(hint.avgCost) }),
+      );
+      const usePrice =
+        hint.lastPurchase && pricesIncludeTax !== undefined
+          ? pricesIncludeTax
+            ? hint.lastPurchase.unitPriceInclTax
+            : hint.lastPurchase.unitPrice
+          : undefined;
+      content = (
+        <div className="purchase-price-hint" data-testid="purchase-price-hint">
+          <Typography.Text type="secondary">{parts.join(' · ')}</Typography.Text>
+          {onUseLastPurchase && usePrice !== undefined && (
+            <Button
+              type="link"
+              size="small"
+              onClick={() => onUseLastPurchase(usePrice)}
+              aria-label={t('procurement.priceHints.useLastPurchase')}
+            >
+              {t('procurement.priceHints.useLastPurchase')}
+            </Button>
+          )}
+        </div>
+      );
+    }
   }
-  const supplierName = (history: PriceHistory) =>
-    i18n.language.startsWith('en') ? history.supplierNameEn || history.supplierName : history.supplierName;
-  const parts = [
-    hint.lastPurchase
-      ? t('procurement.priceHints.lastPurchase', {
-          price: formatAmount(hint.lastPurchase.unitPrice),
-          date: formatDate(hint.lastPurchase.date),
-          supplier: supplierName(hint.lastPurchase),
-        })
-      : t('procurement.priceHints.noPurchase'),
-  ];
-  if (showSupplier && supplierId) {
-    parts.push(
-      hint.lastFromSupplier
-        ? t('procurement.priceHints.lastFromSupplier', {
-            price: formatAmount(hint.lastFromSupplier.unitPrice),
-            date: formatDate(hint.lastFromSupplier.date),
-          })
-        : t('procurement.priceHints.noSupplierHistory'),
-    );
-  }
-  parts.push(
-    hint.avgCost === null
-      ? t('procurement.priceHints.noAverageCost')
-      : t('procurement.priceHints.averageCost', { price: formatAmount(hint.avgCost) }),
-  );
-  const usePrice =
-    hint.lastPurchase && pricesIncludeTax !== undefined
-      ? pricesIncludeTax
-        ? hint.lastPurchase.unitPriceInclTax
-        : hint.lastPurchase.unitPrice
-      : undefined;
   return (
-    <div className="purchase-price-hint" data-testid="purchase-price-hint">
-      <Typography.Text type="secondary">{parts.join(' · ')}</Typography.Text>
-      {onUseLastPurchase && usePrice !== undefined && (
-        <Button
-          type="link"
-          size="small"
-          onClick={() => onUseLastPurchase(usePrice)}
-          aria-label={t('procurement.priceHints.useLastPurchase')}
-        >
-          {t('procurement.priceHints.useLastPurchase')}
-        </Button>
-      )}
-    </div>
+    <LineHintPopover content={content}>{children}</LineHintPopover>
   );
 }

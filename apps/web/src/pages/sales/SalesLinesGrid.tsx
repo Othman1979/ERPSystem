@@ -28,7 +28,7 @@ export function SalesLinesGrid({
   nextKey,
   lineError,
   priceGaps,
-  renderAfterLine,
+  wrapItemCell,
 }: {
   lines: SalesLineDraft[];
   onChange: (lines: SalesLineDraft[]) => void;
@@ -41,7 +41,7 @@ export function SalesLinesGrid({
   lineError?: string;
   /** Row indexes whose unit price is missing; marked as errors. */
   priceGaps: ReadonlySet<number>;
-  renderAfterLine?: (line: SalesLineDraft, row: number) => ReactNode;
+  wrapItemCell?: (line: SalesLineDraft, row: number, cell: ReactNode) => ReactNode;
 }) {
   const { t } = useTranslation();
 
@@ -79,22 +79,26 @@ export function SalesLinesGrid({
               <th style={{ width: 36 }} />
             </tr>
           </thead>
-          {lines.map((l, row) => (
-            <tbody key={l.key}>
+          {lines.map((l, row) => {
+            const itemCell = (
+              <GridSelect
+                aria-label={cellLabel(t, t('procurement.item'), row)}
+                variant="borderless"
+                placeholder={t('procurement.item')}
+                options={itemOptions}
+                onRemoteSearch={onItemSearch}
+                value={l.itemId}
+                onChange={(v: string) => pickItem(l, v)}
+                style={{ width: '100%' }}
+                size="small"
+              />
+            );
+            return (
+              <tbody key={l.key}>
               <tr>
                 <td className="row-no">{row + 1}</td>
                 <td>
-                  <GridSelect
-                    aria-label={cellLabel(t, t('procurement.item'), row)}
-                    variant="borderless"
-                    placeholder={t('procurement.item')}
-                    options={itemOptions}
-                    onRemoteSearch={onItemSearch}
-                    value={l.itemId}
-                    onChange={(v: string) => pickItem(l, v)}
-                    style={{ width: '100%' }}
-                    size="small"
-                  />
+                  {wrapItemCell ? wrapItemCell(l, row, itemCell) : itemCell}
                 </td>
                 <td>
                   <UnitCell
@@ -177,13 +181,9 @@ export function SalesLinesGrid({
                   />
                 </td>
               </tr>
-              {renderAfterLine?.(l, row) && (
-                <tr className="invoice-line-hint-row">
-                  <td colSpan={7}>{renderAfterLine(l, row)}</td>
-                </tr>
-              )}
-            </tbody>
-          ))}
+              </tbody>
+            );
+          })}
         </table>
       </div>
       <div className="entry-grid-footer">

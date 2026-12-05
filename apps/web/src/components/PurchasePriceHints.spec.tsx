@@ -73,17 +73,25 @@ describe('PurchasePriceHint', () => {
     const container = await renderHints(
       ['1', '2'],
       <>
-        <PurchasePriceHint itemId="1" supplierId="supplier" />
-        <PurchasePriceHint itemId="2" supplierId="supplier" />
+        <PurchasePriceHint itemId="1" supplierId="supplier">
+          <input aria-label="purchase item 1" />
+        </PurchasePriceHint>
+        <PurchasePriceHint itemId="2" supplierId="supplier">
+          <input aria-label="purchase item 2" />
+        </PurchasePriceHint>
       </>,
       'supplier',
     );
 
     expect(apiFetchData).toHaveBeenCalledTimes(1);
-    expect(container.textContent).toContain('01/02/2026');
-    expect(container.querySelectorAll('[data-testid="purchase-price-hint"]')).toHaveLength(2);
-    expect(container.textContent).toContain('1.250');
-    expect(container.textContent).toContain('Supplier Two');
+    expect(document.body.querySelector('.invoice-line-hint-row')).toBeNull();
+    act(() => container.querySelector<HTMLInputElement>('[aria-label="purchase item 1"]')!.focus());
+    expect(document.body.textContent).toContain('01/02/2026');
+    expect(document.body.querySelectorAll('.ant-popover:not(.ant-zoom-big-leave) [data-testid="purchase-price-hint"]')).toHaveLength(1);
+    expect(document.body.textContent).toContain('1.250');
+    expect(document.body.textContent).toContain('Supplier Two');
+    act(() => container.querySelector<HTMLInputElement>('[aria-label="purchase item 2"]')!.focus());
+    expect(document.body.querySelectorAll('.ant-popover:not(.ant-zoom-big-leave) [data-testid="purchase-price-hint"]')).toHaveLength(1);
   });
 
   it.each([
@@ -100,14 +108,18 @@ describe('PurchasePriceHint', () => {
         showSupplier={false}
         pricesIncludeTax={pricesIncludeTax}
         onUseLastPurchase={usePrice}
-      />,
+      >
+        <input aria-label="purchase request item" />
+      </PurchasePriceHint>,
     );
 
-    expect(container.textContent).toContain('Last purchase');
-    expect(container.textContent).not.toContain('Last from this supplier');
-    expect(container.textContent).toContain('1.250');
-    expect(container.textContent).not.toContain('1.450');
-    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Use last price"]')?.click());
+    act(() => container.querySelector<HTMLInputElement>('[aria-label="purchase request item"]')!.focus());
+    expect(document.body.textContent).toContain('Last purchase');
+    expect(document.body.textContent).not.toContain('Last from this supplier');
+    expect(document.body.textContent).toContain('1.250');
+    expect(document.body.textContent).not.toContain('1.450');
+    act(() => document.body.querySelector<HTMLButtonElement>('[aria-label="Use last price"]')?.click());
     expect(usePrice).toHaveBeenCalledWith(expectedPrice);
+    expect(document.body.querySelector('.invoice-line-hint-row')).toBeNull();
   });
 });

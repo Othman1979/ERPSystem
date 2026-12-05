@@ -51,6 +51,7 @@ describe('invoice grid server preview', () => {
     expect(host.textContent).toContain('Invoice discount');
     expect(host.textContent).toContain(formatAmount('0.048'));
     expect(host.textContent).not.toContain(formatAmount('1.000') + formatAmount('0.000'));
+    expect(host.querySelector('.invoice-line-hint-row')).toBeNull();
   });
 
   it('shows zero tax for a zero-rated customer even when the item category is 16%', () => {
